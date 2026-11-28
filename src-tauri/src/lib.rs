@@ -556,6 +556,8 @@ pub fn run() {
                 #[cfg(feature = "remote-host")]
                 remote_core::remote_client_send,
                 #[cfg(feature = "remote-host")]
+                remote_core::remote_client_directory_decode,
+                #[cfg(feature = "remote-host")]
                 remote_core::remote_client_accept_host_key,
                 files::list_directory,
                 files::watch::watch_explorer_directories,

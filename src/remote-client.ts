@@ -39,6 +39,8 @@ export interface TunnelBackend {
   op(tunnel: number, op: string, args?: object): Promise<number | null>;
   send(tunnel: number, stream: number, bytes: Uint8Array): Promise<void>;
   acceptHostKey(hostId: string): Promise<void>;
+  /** One message of the Host's directory stream, decoded to JSON by the core. */
+  directoryDecode(bytes: Uint8Array): Promise<unknown>;
 }
 
 export interface DesktopTunnelPort {
@@ -98,6 +100,8 @@ export function createDesktopTunnelPort(
           const stream = await backend.op(tunnel, name, args);
           return (stream === null ? {} : { stream }) as T;
         }
+        case "directoryDecode":
+          return (await backend.directoryDecode(d.bytes as Uint8Array)) as T;
         case "acceptHostKey":
           await backend.acceptHostKey(String(d.hostId));
           return true as T;

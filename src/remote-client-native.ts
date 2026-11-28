@@ -15,6 +15,7 @@ export const nativeTunnelBackend: TunnelBackend = {
     invoke("remote_client_send", bytes, {
       headers: { tunnel: String(tunnel), stream: String(stream) },
     }),
+  directoryDecode: (bytes) => invoke("remote_client_directory_decode", bytes),
   acceptHostKey: (hostId) =>
     invoke("remote_client_accept_host_key", { hostId }),
 };

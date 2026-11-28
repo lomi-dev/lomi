@@ -44,6 +44,12 @@ pub trait Sink {
     fn deliver(&self, frame: Vec<u8>) -> bool;
 }
 
+impl Sink for Box<dyn Sink + Send> {
+    fn deliver(&self, frame: Vec<u8>) -> bool {
+        (**self).deliver(frame)
+    }
+}
+
 /// Routes tunnel records to the sink of their tunnel by handle.
 pub struct Router<S> {
     sinks: HashMap<u32, S>,

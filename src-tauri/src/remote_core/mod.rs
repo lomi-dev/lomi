@@ -9,6 +9,8 @@
 
 pub(crate) mod bridge;
 pub(crate) mod engine;
+#[cfg(debug_assertions)]
+mod probe;
 pub(crate) mod vault;
 
 use crate::auth::controller::CoreIdentity;
@@ -94,7 +96,7 @@ enum Cmd {
         host_id: String,
         device: DeviceInfo,
         seed: zeroize::Zeroizing<Vec<u8>>,
-        sink: TunnelSink,
+        sink: Box<dyn Sink + Send>,
         reply: oneshot::Sender<Result<u32, String>>,
     },
     TunnelOp {
@@ -105,10 +107,13 @@ enum Cmd {
         reply: oneshot::Sender<Result<Option<u32>, String>>,
     },
     AcceptHostKey(String),
+    /// Debug probe: the first Host of the list.
+    #[cfg(debug_assertions)]
+    FirstHost(oneshot::Sender<Option<String>>),
 }
 
 /// The binary Tauri channel of one tunnel.
-pub(crate) struct TunnelSink(IpcChannel<InvokeResponseBody>);
+struct TunnelSink(IpcChannel<InvokeResponseBody>);
 
 impl Sink for TunnelSink {
     fn deliver(&self, frame: Vec<u8>) -> bool {
@@ -203,6 +208,8 @@ impl RemoteCore {
         let actor = Actor::new(auth.clone(), Box::new(vault), Box::new(device), hash, link);
         tauri::async_runtime::spawn(actor.run(rx));
         *slot = Some(tx.clone());
+        #[cfg(debug_assertions)]
+        probe::spawn(tx.clone(), auth.clone());
         Ok(tx)
     }
 
@@ -234,7 +241,7 @@ struct Actor {
     vault: std::sync::mpsc::Sender<VaultJob>,
     link: String,
     subs: Vec<IpcChannel<CoreEvent>>,
-    router: Router<TunnelSink>,
+    router: Router<Box<dyn Sink + Send>>,
     clock: Instant,
     io_tx: mpsc::UnboundedSender<Io>,
     io_rx: Option<mpsc::UnboundedReceiver<Io>>,
@@ -434,6 +441,10 @@ impl Actor {
                         Err(code) => Err(code),
                     },
                 );
+            }
+            #[cfg(debug_assertions)]
+            Cmd::FirstHost(reply) => {
+                let _ = reply.send(self.engine.state().hosts.first().map(|h| h.id.clone()));
             }
             Cmd::AcceptHostKey(host_id) => {
                 let outs = self.engine.accept_host_key(&host_id, self.now());
@@ -909,7 +920,7 @@ pub(crate) async fn remote_client_open(
         host_id,
         device,
         seed,
-        sink: TunnelSink(events),
+        sink: Box::new(TunnelSink(events)),
         reply,
     })
     .await?
@@ -986,6 +997,20 @@ async fn tunnel_op(
         reply,
     })
     .await?
+}
+
+/// One message of the Host's `directory` stream (postcard) as the JSON the core decodes it to.
+#[tauri::command]
+pub(crate) fn remote_client_directory_decode(
+    window: Window,
+    webview: Webview,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    trusted(&window, &webview)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("A raw body is required.".into());
+    };
+    bridge::json_call(0, "directory.decodeMessage", &serde_json::json!({}), bytes)
 }
 
 /// The owner accepted a changed Host key after an explicit decision.
