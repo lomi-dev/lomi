@@ -101,6 +101,39 @@ impl<S: Sink> Router<S> {
     }
 }
 
+/// The queue behind `Actor::apply`: actions run in the order they were produced, and actions
+/// produced while draining go behind the ones already waiting instead of running at once.
+pub struct Pump<T> {
+    queue: std::collections::VecDeque<T>,
+    running: bool,
+}
+
+impl<T> Default for Pump<T> {
+    fn default() -> Self {
+        Self {
+            queue: Default::default(),
+            running: false,
+        }
+    }
+}
+
+impl<T> Pump<T> {
+    /// Queues `items`. True when the caller must drain; false when a drain is already running
+    /// and will reach them.
+    pub fn enter(&mut self, items: impl IntoIterator<Item = T>) -> bool {
+        self.queue.extend(items);
+        !std::mem::replace(&mut self.running, true)
+    }
+
+    pub fn next(&mut self) -> Option<T> {
+        let item = self.queue.pop_front();
+        if item.is_none() {
+            self.running = false;
+        }
+        item
+    }
+}
+
 /// What the keychain item holds: public bundle and secret seed of this install's device.
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -308,6 +341,40 @@ mod tests {
         router.add(5, Rec(Arc::default(), true));
         assert_eq!(router.route(msg(5, 1, b"x")), Some(5));
         assert_eq!(router.len(), 0);
+    }
+
+    /// The same shape as `Actor::apply`: handling `X` yields a follow-up `N` through a
+    /// re-entrant call. Run recursively (the old code) the log is `AXNB`.
+    struct Rig {
+        pump: Pump<char>,
+        log: String,
+    }
+
+    impl Rig {
+        fn apply(&mut self, items: Vec<char>) {
+            if !self.pump.enter(items) {
+                return;
+            }
+            while let Some(c) = self.pump.next() {
+                self.log.push(c);
+                if c == 'X' {
+                    self.apply(vec!['N']);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn actions_produced_while_draining_run_after_the_older_ones() {
+        let mut rig = Rig {
+            pump: Pump::default(),
+            log: String::new(),
+        };
+        rig.apply(vec!['A', 'X', 'B']);
+        assert_eq!(rig.log, "AXBN");
+        // The drain ended: the next call runs at once, and a nested one still queues.
+        rig.apply(vec!['X', 'C']);
+        assert_eq!(rig.log, "AXBNXCN");
     }
 
     struct FakeHttp {

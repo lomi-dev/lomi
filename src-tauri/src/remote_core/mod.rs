@@ -14,7 +14,7 @@ mod probe;
 pub(crate) mod vault;
 
 use crate::auth::controller::CoreIdentity;
-use crate::remote_client::{self, Router, Sink};
+use crate::remote_client::{self, Pump, Router, Sink};
 use engine::{CoreState, DeviceInfo, Engine, Exchange, Ids, NameHint, Out, Status, RETRY_MS};
 use futures_util::{SinkExt, StreamExt};
 use lomi_remote_core::link::Now;
@@ -242,6 +242,7 @@ struct Actor {
     link: String,
     subs: Vec<IpcChannel<CoreEvent>>,
     router: Router<Box<dyn Sink + Send>>,
+    pump: Pump<Out>,
     clock: Instant,
     io_tx: mpsc::UnboundedSender<Io>,
     io_rx: Option<mpsc::UnboundedReceiver<Io>>,
@@ -283,6 +284,7 @@ impl Actor {
             link,
             subs: Vec::new(),
             router: Router::default(),
+            pump: Pump::default(),
             clock: Instant::now(),
             io_tx,
             io_rx: Some(io_rx),
@@ -653,8 +655,15 @@ impl Actor {
         self.apply(outs);
     }
 
+    /// Runs actions in the order the core produced them. A callback that yields more actions
+    /// (a tunnel closed because its window is gone, a token request) re-enters `apply`; those
+    /// actions queue behind the ones still waiting, so a `Send` of a later nonce never overtakes
+    /// an older one (the Host would fail to decrypt).
     fn apply(&mut self, outs: Vec<Out>) {
-        for out in outs {
+        if !self.pump.enter(outs) {
+            return;
+        }
+        while let Some(out) = self.pump.next() {
             match out {
                 Out::Connect => self.connect(),
                 Out::Send(bytes) => {
