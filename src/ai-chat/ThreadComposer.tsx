@@ -3,12 +3,25 @@ import { HardBreak } from "@tiptap/extension-hard-break";
 import { Paragraph } from "@tiptap/extension-paragraph";
 import { Text } from "@tiptap/extension-text";
 import { Placeholder, UndoRedo } from "@tiptap/extensions";
+import type { Transaction } from "@tiptap/pm/state";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ReactNode } from "react";
 import { api, macOS } from "../api";
 import { useT } from "../i18n";
 import { ArrowUp, ListPlus, Paperclip, Square } from "../icons";
+import {
+  dictationState,
+  stopDictation,
+  subscribeDictation,
+} from "../stt/stt-runtime";
 import { IconButton } from "../ui";
 import { PendingAttachments } from "./Attachments";
 import {
@@ -22,6 +35,7 @@ import ComposerQuestion from "./ComposerQuestion";
 import { docToText, textToDoc } from "./composer-doc";
 import { FileMention, SlashCommand } from "./composer-nodes";
 import { mentionQuery, rankFiles } from "./mentions";
+import { spaceForInsert } from "../stt/stt-insert";
 import { threadCommands, type CommandSource } from "./thread-runtime";
 import type { Attachment, Question, ThreadCommand } from "./types";
 
@@ -355,7 +369,7 @@ export default function ThreadComposer({
     )
       return false;
     event.preventDefault();
-    if (canSend) onSend(queue);
+    send(queue);
     return true;
   }
   // The editor reads its handlers through this ref, always from the last render.
@@ -406,8 +420,96 @@ export default function ThreadComposer({
   useLayoutEffect(() => {
     if (focusKey !== undefined) editor?.commands.focus("end");
   }, [focusKey]);
+  const root = useRef<HTMLDivElement>(null);
+  // The thread tab this composer belongs to, for its dictation button.
+  const [thread, setThread] = useState<string | null>(null);
+  // Sending while dictating here finishes the dictation, then sends.
+  const sendAfterDictation = useRef<boolean>(undefined);
+  // Re-renders the send button as dictation starts and ends.
+  useSyncExternalStore(subscribeDictation, dictationState);
+  const [queuedSend, setQueuedSend] = useState<{ queue: boolean }>();
+  useEffect(() => {
+    if (queuedSend) onSend(queuedSend.queue);
+  }, [queuedSend]);
+  function dictatingHere() {
+    const { phase, target } = dictationState();
+    return (
+      (phase === "starting" || phase === "recording") &&
+      target?.kind === "thread" &&
+      target.id === thread
+    );
+  }
+  function send(queue: boolean) {
+    if (dictatingHere()) {
+      sendAfterDictation.current = queue;
+      stopDictation();
+    } else if (canSend) onSend(queue);
+  }
+  useEffect(() => {
+    setThread(
+      root.current
+        ?.closest("[data-thread-tab-id]")
+        ?.getAttribute("data-thread-tab-id") ?? null,
+    );
+  }, []);
+  // Dictation results (src/stt/stt-runtime.ts) arrive as sanitized plain text.
+  useEffect(() => {
+    // Not editor.view: Tiptap throws when it is read before the view mounts.
+    const host = root.current?.closest("[data-thread-tab-id]");
+    if (!editor || !host) return;
+    // Where the cursor was when dictation started, mapped through every edit
+    // made while recording, so typing on does not move the insertion point.
+    let anchor: { from: number; to: number } | undefined;
+    const track = ({ transaction }: { transaction: Transaction }) => {
+      if (anchor)
+        anchor = {
+          from: transaction.mapping.map(anchor.from, -1),
+          to: transaction.mapping.map(anchor.to, 1),
+        };
+    };
+    const start = () => {
+      sendAfterDictation.current = undefined;
+      const { from, to } = editor.state.selection;
+      anchor = { from, to };
+    };
+    const listener = (event: Event) => {
+      const text = (event as CustomEvent<string>).detail;
+      const doc = editor.state.doc;
+      // A replaced draft (sent message, history recall) can shrink the doc.
+      const end = doc.content.size;
+      const at = anchor ?? editor.state.selection;
+      anchor = undefined;
+      const from = Math.min(at.from, end);
+      const to = Math.min(Math.max(at.to, from), end);
+      const before = doc.textBetween(Math.max(0, from - 1), from);
+      const after = doc.textBetween(to, Math.min(doc.content.size, to + 1));
+      // A text node, never an HTML string: dictated "<b>" stays literal.
+      editor
+        .chain()
+        .focus()
+        .insertContentAt(
+          { from, to },
+          { type: "text", text: spaceForInsert(before, text, after) },
+        )
+        .run();
+      const queue = sendAfterDictation.current;
+      sendAfterDictation.current = undefined;
+      // Sent after the draft state includes the dictated words.
+      if (queue !== undefined) setQueuedSend({ queue });
+    };
+    editor.on("transaction", track);
+    host.addEventListener("thread-dictation-start", start);
+    host.addEventListener("thread-dictation", listener);
+    return () => {
+      editor.off("transaction", track);
+      host.removeEventListener("thread-dictation-start", start);
+      host.removeEventListener("thread-dictation", listener);
+    };
+  }, [editor]);
   const canSend =
-    !disabled && !importing && (!!value.trim() || attachments.length > 0);
+    !disabled &&
+    !importing &&
+    (!!value.trim() || attachments.length > 0 || dictatingHere());
   const modifier = macOS ? "⌘" : "Ctrl";
   const lead = (
     <>
@@ -432,7 +534,7 @@ export default function ThreadComposer({
     asked.current = !!question;
   }, [question, editor]);
   return (
-    <div className="thread-composer">
+    <div className="thread-composer" ref={root}>
       {question && (
         <ComposerQuestion
           key={question.requestId}
@@ -528,7 +630,7 @@ export default function ThreadComposer({
                   shortcut: "Alt+Enter",
                 })}
                 disabled={!canSend}
-                onClick={() => onSend(true)}
+                onClick={() => send(true)}
               >
                 <ListPlus size={16} />
               </IconButton>
@@ -547,7 +649,7 @@ export default function ThreadComposer({
               })}
               className="thread-send"
               disabled={!canSend}
-              onClick={() => onSend(false)}
+              onClick={() => send(false)}
             >
               <ArrowUp size={16} />
             </IconButton>

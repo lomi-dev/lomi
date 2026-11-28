@@ -8,6 +8,8 @@ mod android_protocol;
 mod auth;
 mod browser;
 mod storage_guard;
+#[cfg(feature = "stt")]
+mod stt;
 
 mod cli_bin;
 mod cli_catalog;
@@ -250,6 +252,12 @@ pub fn run() {
         .setup(|app| {
             #[cfg(feature = "remote-host")]
             app.manage(remote_core::RemoteCore::default());
+            #[cfg(feature = "stt")]
+            app.manage(stt::Stt::default());
+            #[cfg(feature = "stt")]
+            app.manage(stt::MicTest::default());
+            #[cfg(feature = "stt")]
+            app.manage(stt::models::Downloads::default());
             external_files::enqueue(
                 app.handle(),
                 external_files::arguments(
@@ -615,6 +623,36 @@ pub fn run() {
                 terminal::quote_paths,
                 terminal::clipboard::paste_terminal_clipboard,
                 terminal::terminal_contexts,
+                #[cfg(feature = "stt")]
+                stt::stt_status,
+                #[cfg(feature = "stt")]
+                stt::stt_start,
+                #[cfg(feature = "stt")]
+                stt::stt_prepare,
+                #[cfg(feature = "stt")]
+                stt::stt_stop,
+                #[cfg(feature = "stt")]
+                stt::stt_cancel,
+                #[cfg(feature = "stt")]
+                stt::stt_retry,
+                #[cfg(feature = "stt")]
+                stt::stt_list_microphones,
+                #[cfg(feature = "stt")]
+                stt::stt_open_privacy_settings,
+                #[cfg(feature = "stt")]
+                stt::stt_mic_test_start,
+                #[cfg(feature = "stt")]
+                stt::stt_mic_test_gain,
+                #[cfg(feature = "stt")]
+                stt::stt_mic_test_stop,
+                #[cfg(feature = "stt")]
+                stt::models::stt_list_models,
+                #[cfg(feature = "stt")]
+                stt::models::stt_download_model,
+                #[cfg(feature = "stt")]
+                stt::models::stt_cancel_download,
+                #[cfg(feature = "stt")]
+                stt::models::stt_delete_model,
                 cli_titles::inspect_cli_titles,
                 cli_usage::inspect_cli_usage,
                 cli_usage::authorize_cursor_usage_keychain,

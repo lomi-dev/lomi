@@ -1,4 +1,7 @@
 import { newThreadTab, updateThread } from "./model";
+import MicStatusButton from "./stt/MicStatusButton";
+import { dictationShortcut } from "./stt/stt-shortcut";
+import type { DictationTarget } from "./stt/stt-runtime";
 import { pruneChatUsage } from "./chat-usage";
 import { workMode } from "./onboarding-state";
 import { useRemoteWorkspaces } from "./remote-workspaces";
@@ -322,6 +325,15 @@ export default function Workbench() {
   const tabStrip = useRef<HTMLDivElement>(null);
   const terminalStage = useRef<HTMLElement>(null);
   const selected = session ? active(session) : undefined;
+  // Read at click time from the latest session so the target is the panel
+  // that was active when dictation started.
+  const dictationTarget = (): DictationTarget | null => {
+    const current = currentSession.current && active(currentSession.current);
+    const panel = current && activePanel(current.tab);
+    if (panel?.type === "thread") return { kind: "thread", id: panel.id };
+    if (panel?.type === "terminal") return { kind: "terminal", id: panel.id };
+    return null;
+  };
   const localPanelIds = useMemo(
     () =>
       new Set(
@@ -2520,6 +2532,8 @@ export default function Workbench() {
           !action?.includes(".") &&
           !inEditor &&
           !settingsAction &&
+          // Dictation mostly targets the chat composer, a contenteditable.
+          action !== "toggleDictation" &&
           !(
             action === "terminalOverview" &&
             event.target instanceof Element &&
@@ -2614,6 +2628,8 @@ export default function Workbench() {
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat) return;
+      if (action === "toggleDictation")
+        return dictationShortcut(event.code, dictationTarget);
       execute(action);
     };
     window.addEventListener("keydown", keyboard, true);
@@ -4451,6 +4467,10 @@ export default function Workbench() {
             data-settings-hidden={settings.active || undefined}
           >
             {workspaceToggle}
+            <MicStatusButton
+              target={dictationTarget}
+              side={session.sidebarSides.git}
+            />
             {sidebarPanels.map((panel) => (
               <div
                 key={panel}
