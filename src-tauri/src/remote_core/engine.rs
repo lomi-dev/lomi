@@ -478,14 +478,15 @@ impl Engine {
                     bytes,
                 })),
                 Rec::Event(event) => match event["tunnel"].as_u64() {
-                    Some(t) => self.tunnel_event(t as u32, event, out),
+                    Some(t) => self.tunnel_event(t as u32, event, now, out),
                     None => self.link_event(&event, now, out),
                 },
             }
         }
     }
 
-    fn tunnel_event(&mut self, tunnel: u32, event: Value, out: &mut Vec<Out>) {
+    fn tunnel_event(&mut self, tunnel: u32, mut event: Value, now: Now, out: &mut Vec<Out>) {
+        localize_deadline(&mut event, now);
         if event["type"] == "tunnelState" && event["state"] == "closed" {
             // A closed tunnel stays closed: its handle goes after this report.
             self.tunnels.retain(|t| *t != tunnel);
@@ -856,6 +857,14 @@ pub struct WorkspaceNameHint {
     pub name: Option<String>,
 }
 
+/// The core's `deadline` is on its own monotonic clock, which the webview cannot compare with
+/// `performance.now()`. Adds `deadlineIn`, the milliseconds left, for the UI to rebase.
+fn localize_deadline(event: &mut Value, now: Now) {
+    if let Some(deadline) = event["deadline"].as_u64() {
+        event["deadlineIn"] = deadline.saturating_sub(now.mono_ms).into();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -994,6 +1003,19 @@ mod tests {
             (s.status, s.fresh, s.degraded),
             (Status::LinkReady, true, false)
         );
+    }
+
+    #[test]
+    fn code_deadlines_are_given_as_time_left() {
+        let mut ev = json!({"type": "controlPending", "code": "1", "deadline": 130_000});
+        localize_deadline(&mut ev, at(10_000));
+        assert_eq!(ev["deadlineIn"], 120_000);
+        let mut late = json!({"type": "controlPending", "deadline": 5});
+        localize_deadline(&mut late, at(10_000));
+        assert_eq!(late["deadlineIn"], 0);
+        let mut none = json!({"type": "tunnelState", "state": "open"});
+        localize_deadline(&mut none, at(10_000));
+        assert!(none.get("deadlineIn").is_none());
     }
 
     #[test]

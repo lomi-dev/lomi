@@ -1,6 +1,10 @@
 import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 import type { CoreClient } from "../../remote-web/src/core/client";
-import type { NativeCoreClient } from "./remote-core-native";
+import {
+  hostLabel,
+  workspaceLabel,
+  type NativeCoreClient,
+} from "./remote-core-native";
 import "./remote-tunnel-embed.css";
 
 const TunnelWorkspace = lazy(() =>
@@ -22,10 +26,10 @@ export function DesktopTunnelView({ client }: { client: NativeCoreClient }) {
   const hosts = state.hosts.filter((h) => h.workspaces.length > 0);
   const host = hosts.find((h) => h.id === selected?.hostId);
   return (
-    <div style={{ display: "flex", height: "100%", minHeight: 0 }}>
+    <div className="flex h-full min-h-0">
       <nav
         aria-label="Shared workspaces"
-        style={{ width: 220, flex: "none", overflow: "auto", padding: 8 }}
+        className="flex w-60 shrink-0 flex-col gap-1 overflow-auto p-2"
       >
         {!hosts.length && <p>No shared workspaces yet.</p>}
         {hosts.flatMap((h) =>
@@ -33,8 +37,8 @@ export function DesktopTunnelView({ client }: { client: NativeCoreClient }) {
             <button
               key={h.id + w.id}
               type="button"
-              className="button"
-              style={{ display: "block", width: "100%", marginBottom: 4 }}
+              className="button flex w-full min-w-0 flex-col items-start gap-0.5 text-left"
+              title={workspaceLabel(w) + " · " + hostLabel(h)}
               disabled={!h.online}
               aria-current={
                 selected?.hostId === h.id && selected.workspaceId === w.id
@@ -43,14 +47,15 @@ export function DesktopTunnelView({ client }: { client: NativeCoreClient }) {
               }
               onClick={() => setSelected({ hostId: h.id, workspaceId: w.id })}
             >
-              {(h.name ?? "Computer " + h.id.slice(0, 8)) +
-                " · " +
-                (w.name ?? "Workspace " + w.id.slice(0, 8))}
+              <span className="block w-full truncate">{workspaceLabel(w)}</span>
+              <span className="block w-full truncate text-[11px] opacity-70">
+                {hostLabel(h)}
+              </span>
             </button>
           )),
         )}
       </nav>
-      <main style={{ flex: 1, minWidth: 0, position: "relative" }}>
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {selected ? (
           <Suspense fallback={null}>
             <TunnelWorkspace
@@ -63,7 +68,7 @@ export function DesktopTunnelView({ client }: { client: NativeCoreClient }) {
             />
           </Suspense>
         ) : (
-          <p style={{ padding: 16 }}>Choose a shared workspace.</p>
+          <p className="p-4">Choose a shared workspace.</p>
         )}
       </main>
     </div>

@@ -2,6 +2,7 @@
 @layer theme, utilities;
 @import "tailwindcss/utilities.css" layer(utilities);
 
+@source "./desktop-tunnel-view.tsx";
 @source "../../remote-web/src/core/TunnelWorkspace.tsx";
 @source "../../remote-web/src/RemoteTerminalPane.tsx";
 @source "../../remote-web/src/PanelErrorBoundary.tsx";

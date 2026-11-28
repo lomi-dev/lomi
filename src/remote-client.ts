@@ -26,8 +26,14 @@ export function decodeFrame(frame: ArrayBuffer | Uint8Array): TunnelEvent {
         stream: view.getUint32(1),
         bytes: body.slice(),
       };
-    case FRAME_EVENT:
-      return JSON.parse(new TextDecoder().decode(body)) as TunnelEvent;
+    case FRAME_EVENT: {
+      const event = JSON.parse(new TextDecoder().decode(body)) as TunnelEvent;
+      // The core's `deadline` runs on its own clock; the tunnel view compares it with
+      // `performance.now()`, so rebase the time left (`deadlineIn`) onto that.
+      if (typeof event.deadlineIn === "number")
+        event.deadline = performance.now() + event.deadlineIn;
+      return event;
+    }
     default:
       throw new Error("BAD_FRAME");
   }

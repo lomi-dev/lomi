@@ -60,6 +60,12 @@ const INITIAL: NativeCoreState = {
   degraded: true,
 };
 
+/** What the Host list shows: names from the Host's directory, an id prefix until they are known. */
+export const hostLabel = (h: Pick<NativeHost, "id" | "name">) =>
+  h.name ?? "Computer " + h.id.slice(0, 8);
+export const workspaceLabel = (w: { id: string; name: string | null }) =>
+  w.name ?? "Workspace " + w.id.slice(0, 8);
+
 /** Same key as the web client: what the connect flow depends on (not names). */
 export const availabilityKey = (hosts: NativeHost[]) =>
   JSON.stringify(
@@ -74,6 +80,12 @@ export const availabilityKey = (hosts: NativeHost[]) =>
 
 export class NativeCoreClient {
   private state: NativeCoreState = INITIAL;
+  /** The state as Rust sent it; `state` adds the names the tunnel's directory reported since. */
+  private raw: NativeCoreState = INITIAL;
+  private readonly names = new Map<
+    string,
+    { name?: string; workspaces: Map<string, string> }
+  >();
   private readonly listeners = new Set<() => void>();
   private readonly availability = new Set<() => void>();
   private startedFor: string | undefined | null = null;
@@ -114,10 +126,27 @@ export class NativeCoreClient {
     return this.deps.renew();
   }
   noteNames(hosts: unknown[]): void {
+    // Show the directory's names at once; Rust persists them and reports them back later.
+    for (const h of hosts as Array<{
+      hostId?: string;
+      name?: string | null;
+      workspaces?: Array<{ workspaceId?: string; name?: string | null }>;
+    }>) {
+      if (!h?.hostId) continue;
+      const known: { name?: string; workspaces: Map<string, string> } =
+        this.names.get(h.hostId) ?? { workspaces: new Map() };
+      if (h.name) known.name = h.name;
+      for (const w of h.workspaces ?? [])
+        if (w.workspaceId && w.name)
+          known.workspaces.set(w.workspaceId, w.name);
+      this.names.set(h.hostId, known);
+    }
+    this.set(this.raw);
     void this.deps.names(hosts).catch(() => {});
   }
   async wipe(): Promise<void> {
     await this.deps.wipe();
+    this.names.clear();
     this.startedFor = null;
   }
   stop(): void {}
@@ -137,13 +166,31 @@ export class NativeCoreClient {
   }
 
   private set(next: NativeCoreState) {
-    this.state = next;
+    this.raw = next;
+    this.state = this.names.size
+      ? {
+          ...next,
+          hosts: next.hosts.map((h) => {
+            const known = this.names.get(h.id);
+            return !known
+              ? h
+              : {
+                  ...h,
+                  name: h.name ?? known.name ?? null,
+                  workspaces: h.workspaces.map((w) => ({
+                    ...w,
+                    name: w.name ?? known.workspaces.get(w.id) ?? null,
+                  })),
+                };
+          }),
+        }
+      : next;
     for (const listener of [...this.listeners]) listener();
   }
 
   private onEvent(event: NativeCoreEvent) {
     if (event.type === "mark") return this.deps.mark(event.name, event.detail);
-    const before = this.state;
+    const before = this.raw;
     this.set(event.state);
     // Cache snapshots never trigger a connect re-read; session and link changes do.
     if (

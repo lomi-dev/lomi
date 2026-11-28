@@ -25,6 +25,16 @@ test("frames decode to stream messages and JSON events", () => {
     frame(2, 0, json({ type: "controlPending", code: "123456" })),
   );
   assert.deepEqual(event, { type: "controlPending", code: "123456" });
+  // The core's own clock is rebased onto the webview's.
+  const timed = decodeFrame(
+    frame(
+      2,
+      0,
+      json({ type: "approvalPending", deadline: 9, deadlineIn: 60_000 }),
+    ),
+  );
+  const left = (timed.deadline as number) - performance.now();
+  assert.ok(left > 59_000 && left <= 60_000);
   assert.throws(() => decodeFrame(new Uint8Array([9, 0, 0, 0, 0])));
   assert.throws(() => decodeFrame(new Uint8Array([1, 0])));
 });
