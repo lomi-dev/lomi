@@ -27,28 +27,48 @@ pub struct Worker {
     loaded: Option<(PathBuf, Acceleration)>,
 }
 
+/// The CPU worker, present in every dictation build.
 pub fn binary() -> Result<PathBuf, String> {
+    sidecar("LOMI_STT_WORKER", "lomi-stt-worker")
+        .ok_or_else(|| "Dictation is not available in this build.".into())
+}
+
+/// The Vulkan worker shipped next to it on Windows and Linux x64.
+fn gpu_binary() -> Option<PathBuf> {
+    sidecar("LOMI_STT_WORKER_GPU", "lomi-stt-worker-gpu")
+}
+
+fn sidecar(_override: &str, name: &str) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("LOMI_STT_WORKER") {
-        return Ok(path.into());
+    if let Some(path) = std::env::var_os(_override) {
+        return Some(path.into());
     }
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let name = if cfg!(windows) {
-        "lomi-stt-worker.exe"
-    } else {
-        "lomi-stt-worker"
-    };
-    let path = exe.parent().ok_or("No executable directory.")?.join(name);
-    if path.is_file() {
-        Ok(path)
-    } else {
-        Err("Dictation is not available in this build.".into())
-    }
+    let exe = std::env::current_exe().ok()?;
+    let path = exe
+        .parent()?
+        .join(name)
+        .with_extension(std::env::consts::EXE_EXTENSION);
+    path.is_file().then_some(path)
 }
 
 impl Worker {
-    pub fn spawn() -> Result<Self, String> {
-        let mut command = Command::new(binary()?);
+    /// Starts the Vulkan worker when GPU use is allowed and it is shipped.
+    /// It cannot start without a Vulkan loader (no driver, some VMs): the
+    /// CPU worker takes over, and a later GPU fault replays on CPU too.
+    pub fn spawn(acceleration: Acceleration) -> Result<Self, String> {
+        if acceleration == Acceleration::Auto {
+            if let Some(gpu) = gpu_binary() {
+                match Self::spawn_from(&gpu) {
+                    Ok(worker) => return Ok(worker),
+                    Err(e) => eprintln!("lomi: GPU speech engine unavailable, using CPU: {e}"),
+                }
+            }
+        }
+        Self::spawn_from(&binary()?)
+    }
+
+    fn spawn_from(path: &Path) -> Result<Self, String> {
+        let mut command = Command::new(path);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -16,11 +16,17 @@ lomi-stt = { path = "../lomi-stt" }
 transcribe-cpp = { version = "=0.5.1", default-features = false }
 libc = "0.2"
 
+[features]
+# GPU build for Windows/Linux x64 (`lomi-stt-worker-gpu`); needs the Vulkan
+# headers, loader library and glslc at build time.
+vulkan = ["transcribe-cpp/vulkan"]
+
 [dev-dependencies]
 hound = "3"
 
 # Apple Silicon: static Metal. Intel Macs stay CPU-only (ggml-metal hangs on some
-# AMD GPUs at backend init). Windows/Linux x64 are CPU-only until Vulkan (E4).
+# AMD GPUs at backend init). Windows/Linux x64 add the `vulkan` feature for the
+# separate GPU worker.
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 transcribe-cpp = { version = "=0.5.1", default-features = false, features = ["metal"] }
 

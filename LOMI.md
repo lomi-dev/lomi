@@ -268,7 +268,9 @@ or acronym.
   audio-input entitlement). `crates/lomi-stt` holds the engine-free protocol,
   DSP and VAD gate. Audio stays in memory, never on disk, in logs or in the
   inbox; transcripts are not logged. Release builds enable it (`release.yml` builds the worker and passes the
-  overlay; see `docs/releases.md`). Recording starts only from a local
+  overlay; see `docs/releases.md`). Windows/Linux also ship
+  `lomi-stt-worker-gpu` (Vulkan); the CPU worker takes over when it cannot
+  start or the GPU faults. Recording starts only from a local
   gesture in main (status-bar mic, `toggleDictation`); never expose the
   `stt_*` commands to MCP, Remote or browser views. The target is the chat or
   terminal panel active at start. Inserted text is stripped of all C0/C1

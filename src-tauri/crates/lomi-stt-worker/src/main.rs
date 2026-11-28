@@ -232,10 +232,19 @@ impl Engine {
             }
             None => None,
         };
-        let session = match model.session() {
+        let mut session = match model.session() {
             Ok(session) => session,
             Err(e) => return engine_error(&e),
         };
+        if model.backend().starts_with("Vulkan") {
+            // Vulkan drivers compile the compute pipelines on first use (12 s
+            // once on an RTX 3060 Ti, then cached on disk): pay it while
+            // loading, not on the first dictation. Pipelines depend on the
+            // input length, so the warm-up spans a long dictation chunk, and
+            // it must sound like speech (see `warmup_audio`). Errors surface
+            // on real use.
+            let _ = session.run(&warmup_audio(), &RunOptions::default());
+        }
         let languages = model
             .capabilities()
             .map(|c| c.languages)
@@ -287,6 +296,29 @@ impl Engine {
             Err(e) => engine_error(&e),
         }
     }
+}
+
+/// 30 s of a speech-like signal: silence would skip the encoder (the model's
+/// own voice-activity head) and leave its pipelines uncompiled.
+fn warmup_audio() -> Vec<f32> {
+    let rate = SAMPLE_RATE as f32;
+    (0..30 * SAMPLE_RATE as usize)
+        .map(|i| {
+            let t = i as f32 / rate;
+            // Voiced harmonics of a 140 Hz pitch with vowel-like formant
+            // weights, switched on and off at a syllable rate of 4 Hz.
+            let voice: f32 = (1..=24)
+                .map(|h| {
+                    let f = 140.0 * h as f32;
+                    let formant = (-((f - 700.0) / 250.0).powi(2)).exp()
+                        + 0.6 * (-((f - 1200.0) / 300.0).powi(2)).exp();
+                    formant * (std::f32::consts::TAU * f * t).sin()
+                })
+                .sum();
+            let syllable = (std::f32::consts::TAU * 4.0 * t).sin().max(0.0);
+            0.2 * voice * syllable
+        })
+        .collect()
 }
 
 fn speech_ms(vad: &Model, audio: &[f32]) -> Result<u64, transcribe_cpp::Error> {

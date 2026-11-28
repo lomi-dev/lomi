@@ -276,15 +276,18 @@ pub fn stt_start(
 #[tauri::command]
 pub fn stt_prepare(window: Window, state: State<'_, Stt>) -> Result<(), String> {
     main_window(&window)?;
-    {
+    let acceleration = {
         let inner = state.0.lock().map_err(|_| "busy")?;
         if inner.worker.is_some() || inner.active.is_some() || worker::binary().is_err() {
             return Ok(());
         }
-    }
+        inner.acceleration()
+    };
     let shared = state.0.clone();
     std::thread::spawn(move || {
-        let Ok(spawned) = Worker::spawn() else { return };
+        let Ok(spawned) = Worker::spawn(acceleration) else {
+            return;
+        };
         if let Ok(mut inner) = shared.lock() {
             // A session that started meanwhile spawned its own worker.
             if inner.worker.is_none() && inner.active.is_none() {
@@ -466,10 +469,12 @@ fn run_session(
     let (loaded_tx, loaded) = mpsc::channel();
     let (load_model, load_vad) = (model.clone(), vad.clone());
     std::thread::spawn(move || {
-        let result = worker.map_or_else(Worker::spawn, Ok).and_then(|mut w| {
-            w.ensure_loaded(&load_model, load_vad.as_deref(), acceleration)
-                .map(|()| w)
-        });
+        let result = worker
+            .map_or_else(|| Worker::spawn(acceleration), Ok)
+            .and_then(|mut w| {
+                w.ensure_loaded(&load_model, load_vad.as_deref(), acceleration)
+                    .map(|()| w)
+            });
         let _ = loaded_tx.send(result);
     });
 
@@ -668,7 +673,7 @@ fn replay(
     terms: &[String],
     acceleration: Acceleration,
 ) -> Result<(Worker, String), Failure> {
-    let mut worker = Worker::spawn().map_err(Failure::Retryable)?;
+    let mut worker = Worker::spawn(acceleration).map_err(Failure::Retryable)?;
     worker
         .ensure_loaded(model, vad, acceleration)
         .and_then(|()| begin(&mut worker, terms))

@@ -120,8 +120,19 @@ the sidecar, adds the macOS audio-input entitlement for the hardened runtime
 dependency. Ubuntu runners install `libasound2-dev`; CMake comes with the
 runner images. Linux and Windows workers are built without `GGML_NATIVE` and
 check for an x86-64-v3 CPU at load; Apple Silicon uses Metal, Intel Macs the
-CPU. The AUR source package builds the worker the same way and both AUR
+CPU, Windows and Linux add the Vulkan worker described below. The AUR source package builds the worker the same way and both AUR
 packages depend on `alsa-lib`.
+
+Windows and Linux also ship `lomi-stt-worker-gpu`, the same engine built
+with Vulkan (`LOMI_STT_GPU=1 pnpm stt:worker`, bundled by
+`src-tauri/tauri.stt-gpu.conf.json` through `matrix.args`). Those jobs first
+install the official LunarG Vulkan SDK, pinned by version and SHA-256, which
+provides the headers, the loader library, SPIRV-Headers and `glslc`. Lomi
+starts the GPU worker when it exists; without a Vulkan loader (no driver, some
+virtual machines) it falls back to the CPU worker, and a GPU fault during
+recognition replays the audio on the CPU. The first recognition after an
+install compiles the GPU pipelines once (about 10 s on an RTX 3060 Ti); the
+worker does that while loading the model, and drivers cache the result.
 
 Speech models are not shipped: users download them from Hugging Face in
 Settings → Speech. On a Windows machine whose CMake does not recognize the

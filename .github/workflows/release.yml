@@ -22,10 +22,12 @@ jobs:
             args: "--target x86_64-apple-darwin"
           - platform: "ubuntu-22.04" # Linux
             target: ""
-            args: ""
+            args: "--config src-tauri/tauri.stt-gpu.conf.json"
+            gpu: true
           - platform: "windows-latest" # Windows
             target: ""
-            args: ""
+            args: "--config src-tauri/tauri.stt-gpu.conf.json"
+            gpu: true
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -92,6 +94,43 @@ jobs:
       - name: install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      # Windows/Linux also ship a Vulkan build of the dictation engine. The
+      # official LunarG SDK is pinned by version and SHA-256.
+      - name: install the Vulkan SDK (Linux)
+        if: matrix.gpu && runner.os == 'Linux'
+        shell: bash
+        env:
+          VULKAN_VERSION: "1.4.363.1"
+          VULKAN_SHA256: "b7867d8ca658563813af666f34b93db87f1b1c7d9d69d97e924c210c7ba33eb8"
+        run: |
+          set -euo pipefail
+          file="vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz"
+          curl -sSfLo "$RUNNER_TEMP/$file" "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/$file"
+          echo "$VULKAN_SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/vulkan"
+          tar -xJf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/vulkan"
+          sdk="$RUNNER_TEMP/vulkan/$VULKAN_VERSION/x86_64"
+          echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+
+      - name: install the Vulkan SDK (Windows)
+        if: matrix.gpu && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VULKAN_VERSION: "1.4.363.1"
+          VULKAN_SHA256: "c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a"
+        run: |
+          $file = "vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
+          $installer = Join-Path $env:RUNNER_TEMP $file
+          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/$file" -OutFile $installer
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $env:VULKAN_SHA256) { throw "Vulkan SDK checksum mismatch." }
+          $sdk = "C:\VulkanSDK\$env:VULKAN_VERSION"
+          # A GUI-subsystem installer: wait for it explicitly.
+          Start-Process -FilePath $installer -Wait -ArgumentList "--root", $sdk, "--accept-licenses", "--default-answer", "--confirm-command", "install"
+          if (-not (Test-Path "$sdk\Bin\glslc.exe")) { throw "Vulkan SDK install failed." }
+          "VULKAN_SDK=$sdk" | Out-File -Append $env:GITHUB_ENV
+          "$sdk\Bin" | Out-File -Append $env:GITHUB_PATH
+
       # Dictation runs its engine in the separate lomi-stt-worker sidecar, the
       # only binary that links ggml. It must exist before Tauri bundles
       # `externalBin` from src-tauri/tauri.stt.conf.json.
@@ -99,6 +138,7 @@ jobs:
         shell: bash
         env:
           TAURI_ENV_TARGET_TRIPLE: ${{ matrix.target }}
+          LOMI_STT_GPU: ${{ matrix.gpu && '1' || '' }}
         run: pnpm stt:worker
 
       - name: read release notes
@@ -144,7 +184,8 @@ jobs:
           updaterJsonPreferNsis: true
           # The `stt` overlay adds the worker sidecar and the macOS
           # audio-input entitlement used with the hardened runtime.
-          args: ${{ matrix.args }} --config src-tauri/tauri.stt.conf.json --features stt -- --locked
+          # The GPU overlay in matrix.args must follow it: it lists both workers.
+          args: --config src-tauri/tauri.stt.conf.json ${{ matrix.args }} --features stt -- --locked
 
       - name: verify AppImage backend selection before publishing
         if: runner.os == 'Linux'

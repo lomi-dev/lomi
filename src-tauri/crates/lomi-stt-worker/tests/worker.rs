@@ -177,15 +177,33 @@ fn transcribes_speech_and_cancel_discards_audio() {
 
     worker.begin();
     worker.feed(&pcm);
+    let finished = std::time::Instant::now();
     worker.send(&Request::Finish, &[]);
     match worker.recv() {
         Response::Result {
             text, speech_ms, ..
         } => {
+            // Visible with --nocapture: speed of the engine on this machine.
+            eprintln!(
+                "recognized {:.1} s of audio in {:.2} s: {text}",
+                pcm.len() as f64 / 16_000.0,
+                finished.elapsed().as_secs_f64()
+            );
             assert!(!text.is_empty());
             assert!(speech_ms > 0);
             assert!(worker.speech_started, "no live speech start reported");
         }
         other => panic!("expected result, got {other:?}"),
     }
+    // A shorter, typical dictation on the warm engine.
+    worker.begin();
+    worker.feed(&pcm[..pcm.len() / 3]);
+    let finished = std::time::Instant::now();
+    worker.send(&Request::Finish, &[]);
+    assert!(matches!(worker.recv(), Response::Result { .. }));
+    eprintln!(
+        "recognized {:.1} s of audio in {:.2} s",
+        pcm.len() as f64 / 48_000.0,
+        finished.elapsed().as_secs_f64()
+    );
 }
