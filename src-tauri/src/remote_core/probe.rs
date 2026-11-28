@@ -19,8 +19,28 @@ impl Sink for Forward {
     }
 }
 
-pub(super) fn spawn(tx: mpsc::UnboundedSender<Cmd>, auth: crate::auth::AuthController) {
+static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+/// One timestamped line (ms since the first call) in `LOMI_TUNNEL_PROBE_FILE`, if set.
+pub(crate) fn note(line: impl FnOnce() -> String) {
     let Some(path) = std::env::var_os("LOMI_TUNNEL_PROBE_FILE") else {
+        return;
+    };
+    let ms = START.get_or_init(Instant::now).elapsed().as_millis();
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{ms} {}", line());
+    }
+}
+
+pub(super) fn spawn(tx: mpsc::UnboundedSender<Cmd>, auth: crate::auth::AuthController) {
+    // The automatic tunnel is opt-in; without it the probe only logs what the UI's tunnel does.
+    let Some(path) = std::env::var_os("LOMI_TUNNEL_PROBE_FILE")
+        .filter(|_| std::env::var_os("LOMI_TUNNEL_PROBE_OPEN").is_some())
+    else {
         return;
     };
     tauri::async_runtime::spawn(async move {
@@ -44,11 +64,10 @@ pub(super) fn spawn(tx: mpsc::UnboundedSender<Cmd>, auth: crate::auth::AuthContr
             let Ok(Some(ids)) = answer.await else {
                 continue;
             };
-            let (state, host) = match state_of(&tx).await {
+            let (_, host) = match state_of(&tx).await {
                 Some(x) => x,
                 None => continue,
             };
-            let _ = state;
             let store =
                 super::KeyringStore::with_account(super::keyring_service(), "device-identity");
             let device =

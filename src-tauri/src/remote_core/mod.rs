@@ -10,7 +10,7 @@
 pub(crate) mod bridge;
 pub(crate) mod engine;
 #[cfg(debug_assertions)]
-mod probe;
+pub(crate) mod probe;
 pub(crate) mod vault;
 
 use crate::auth::controller::CoreIdentity;
@@ -434,6 +434,14 @@ impl Actor {
                 reply,
             } => {
                 let now = self.now();
+                #[cfg(debug_assertions)]
+                probe::note(|| {
+                    format!(
+                        "op {op} len={} input={}",
+                        bytes.len(),
+                        bytes.windows(14).any(|w| w == b"terminal.input")
+                    )
+                });
                 let _ = reply.send(
                     match self.engine.tunnel_op(tunnel, &op, args, &bytes, now) {
                         Ok((stream, outs)) => {
@@ -683,6 +691,10 @@ impl Actor {
                     self.request_session(Some(Duration::from_millis(ms)));
                 }
                 Out::Tunnel(record) => {
+                    #[cfg(debug_assertions)]
+                    if let engine::TunnelOut::Message { stream, bytes, .. } = &record {
+                        probe::note(|| format!("recv stream={stream} len={}", bytes.len()));
+                    }
                     // The window of this tunnel is gone: end the tunnel too.
                     if let Some(tunnel) = self.router.route(record) {
                         let now = self.now();

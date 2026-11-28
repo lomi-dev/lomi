@@ -227,6 +227,8 @@ pub async fn ensure_device(
     let mut stored = match load(store, account, device) {
         Some(s) => s,
         None => {
+            #[cfg(debug_assertions)]
+            crate::remote_core::probe::note(|| "device-create".into());
             let s = create(account, device)?;
             save(store, &s)?;
             s
@@ -234,6 +236,8 @@ pub async fn ensure_device(
     };
     let seed = unhex(&stored.seed).ok_or("DEVICE_STORE")?;
     if !stored.registered {
+        #[cfg(debug_assertions)]
+        crate::remote_core::probe::note(|| "device-register".into());
         let first = http
             .post("/remote/devices", &json!({ "bundle": stored.bundle }))
             .await?;
