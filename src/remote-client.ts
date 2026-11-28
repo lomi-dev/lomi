@@ -1,0 +1,109 @@
+/**
+ * Desktop face of the Remote device tunnel (plan-1.0 P3c). The tunnel runs in Rust
+ * (`src-tauri/src/remote_client.rs` over `lomi-remote-core`): the device identity and its
+ * seed stay in the OS keychain, and what a tunnel produces arrives here as raw bytes over a
+ * Tauri channel (`kind u8 | stream u32 BE | bytes`; 1 = stream message, 2 = JSON event).
+ *
+ * `createDesktopTunnelPort` has the shape Remote Web's `HostTunnel` (P3b) takes as its
+ * port, so the web terminal, explorer and Git panels can run on it unchanged once P3b is
+ * merged; until then nothing else in the desktop uses it.
+ */
+export type TunnelEvent = { type: string; [key: string]: unknown };
+
+export const FRAME_MESSAGE = 1;
+export const FRAME_EVENT = 2;
+
+export function decodeFrame(frame: ArrayBuffer | Uint8Array): TunnelEvent {
+  const bytes = frame instanceof Uint8Array ? frame : new Uint8Array(frame);
+  if (bytes.length < 5) throw new Error("BAD_FRAME");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const body = bytes.subarray(5);
+  switch (bytes[0]) {
+    case FRAME_MESSAGE:
+      // The payload is copied: the channel buffer is not ours to keep.
+      return {
+        type: "message",
+        stream: view.getUint32(1),
+        bytes: body.slice(),
+      };
+    case FRAME_EVENT:
+      return JSON.parse(new TextDecoder().decode(body)) as TunnelEvent;
+    default:
+      throw new Error("BAD_FRAME");
+  }
+}
+
+/** What the port needs from Tauri (a fake in tests). */
+export interface TunnelBackend {
+  open(hostId: string, onFrame: (frame: ArrayBuffer) => void): Promise<number>;
+  op(tunnel: number, op: string, args?: object): Promise<number | null>;
+  send(tunnel: number, stream: number, bytes: Uint8Array): Promise<void>;
+  acceptHostKey(hostId: string): Promise<void>;
+}
+
+export interface DesktopTunnelPort {
+  request<T>(op: string, data?: unknown): Promise<T>;
+  onTunnelEvent(
+    listener: (tunnel: number, event: TunnelEvent) => void,
+  ): () => void;
+  ensureDevice(): Promise<unknown>;
+}
+
+export function createDesktopTunnelPort(
+  backend: TunnelBackend,
+): DesktopTunnelPort {
+  const listeners = new Set<(tunnel: number, event: TunnelEvent) => void>();
+  // Frames can arrive before `open` resolves with the handle; they carry it in `tunnel`
+  // for events, and messages are queued until it is known.
+  const emit = (tunnel: number, event: TunnelEvent) => {
+    for (const l of [...listeners]) l(tunnel, event);
+  };
+  return {
+    onTunnelEvent(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    // The device is made and registered by Rust when the tunnel opens.
+    ensureDevice: () => Promise.resolve({ registered: true }),
+    async request<T>(op: string, data?: unknown): Promise<T> {
+      const d = (data ?? {}) as Record<string, unknown>;
+      switch (op) {
+        case "tunnelOpen": {
+          let handle = 0;
+          const early: TunnelEvent[] = [];
+          const onFrame = (frame: ArrayBuffer) => {
+            const event = decodeFrame(frame);
+            if (handle) emit(handle, event);
+            else early.push(event);
+          };
+          handle = await backend.open(String(d.hostId), onFrame);
+          // Delivered after the caller has the handle, as the web worker does.
+          queueMicrotask(() => {
+            for (const e of early.splice(0)) emit(handle, e);
+          });
+          return { tunnel: handle } as T;
+        }
+        case "tunnelOp": {
+          const tunnel = Number(d.tunnel);
+          const name = String(d.op);
+          const args = (d.args ?? {}) as { stream?: number };
+          if (name === "tunnel.send") {
+            await backend.send(
+              tunnel,
+              Number(args.stream),
+              d.bytes as Uint8Array,
+            );
+            return {} as T;
+          }
+          const stream = await backend.op(tunnel, name, args);
+          return (stream === null ? {} : { stream }) as T;
+        }
+        case "acceptHostKey":
+          await backend.acceptHostKey(String(d.hostId));
+          return true as T;
+        default:
+          throw new Error("UNKNOWN_OP");
+      }
+    },
+  };
+}

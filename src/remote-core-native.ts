@@ -10,6 +10,8 @@ export interface NativeHost {
   online: boolean;
   accessEpoch: string;
   runtimeGeneration: string;
+  /** The server reports another Host key than the pinned one. */
+  pinMismatch?: boolean;
   workspaces: Array<{ id: string; name: string | null; epoch: string }>;
 }
 export interface NativeCoreState {
