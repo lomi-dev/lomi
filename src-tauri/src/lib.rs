@@ -46,6 +46,7 @@ mod editor_preferences;
 mod external_files;
 mod files;
 mod git;
+mod host_devices;
 mod keybindings;
 #[cfg(target_os = "linux")]
 mod linux_instance;
@@ -254,6 +255,7 @@ pub fn run() {
         .setup(|app| {
             #[cfg(feature = "remote-host")]
             app.manage(remote_core::RemoteCore::default());
+            host_devices::start_notices(app.handle().clone());
             #[cfg(feature = "stt")]
             app.manage(stt::Stt::default());
             #[cfg(feature = "stt")]
@@ -500,6 +502,11 @@ pub fn run() {
                 settings_window::open_settings,
                 settings_window::settings_tab_ready,
                 shared_host::shared_host_status,
+                host_devices::host_devices_list,
+                host_devices::host_devices_approve,
+                host_devices::host_devices_deny,
+                host_devices::host_devices_revoke,
+                host_devices::host_devices_set_mode,
                 shared_host::shared_host_auth_setup,
                 shared_host::shared_host_auth_configure,
                 shared_host::shared_host_login_status,

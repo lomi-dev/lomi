@@ -19,6 +19,7 @@ import type {
 } from "./shared-host";
 import type { RemoteState } from "./remote-workspace-domain";
 import { DesktopRemoteV2Client } from "./desktop-v2-client";
+import { DeviceApprovals } from "./DeviceApprovals";
 import {
   SettingRow,
   SettingsNotice,
@@ -456,6 +457,7 @@ export default function RemoteSettingsPage({
               </SettingRow>
             ))}
           </SettingsSection>
+          {hostStatus?.state === "ready" && <DeviceApprovals />}
           <SettingsSection
             title="Background sessions"
             description="Closing a Lomi window keeps host-owned terminals running."

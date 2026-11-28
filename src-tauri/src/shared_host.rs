@@ -2668,6 +2668,32 @@ impl SharedHost {
         Ok(response.result)
     }
 
+    /// True once some view has connected to the Host (the notice poller never starts one).
+    pub(crate) fn has_client(&self) -> bool {
+        self.clients.lock().is_ok_and(|c| !c.is_empty())
+    }
+
+    /// The `devices.*` calls of the approval window (plan-1.0 P3c.4), and nothing else.
+    pub(crate) fn device_request(
+        &self,
+        view: &str,
+        call: LocalCall,
+    ) -> Result<Result<LocalResult, LocalError>, String> {
+        if !matches!(
+            &call,
+            LocalCall::DevicesList {}
+                | LocalCall::DevicesApprove(_)
+                | LocalCall::DevicesDeny(_)
+                | LocalCall::DevicesRevoke(_)
+                | LocalCall::DevicesModeGet {}
+                | LocalCall::DevicesModeSet(_)
+                | LocalCall::DevicesNotices {}
+        ) {
+            return Err("Invalid local device request.".into());
+        }
+        self.request_with_local_error(view, call)
+    }
+
     pub(crate) fn native_file_request(&self, call: LocalCall) -> Result<LocalResult, String> {
         if !matches!(
             &call,
