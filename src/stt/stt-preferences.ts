@@ -132,3 +132,28 @@ export function setVocabulary(text: string) {
   }
   listeners.forEach((listener) => listener());
 }
+
+/** Show the recognized text while speaking (on unless turned off). */
+const PREVIEW_KEY = "lomi.stt.preview";
+let preview: boolean | undefined;
+
+export function livePreview(): boolean {
+  if (preview === undefined) {
+    try {
+      preview = localStorage.getItem(PREVIEW_KEY) !== "off";
+    } catch {
+      preview = true;
+    }
+  }
+  return preview;
+}
+
+export function setLivePreview(on: boolean) {
+  preview = on;
+  try {
+    localStorage.setItem(PREVIEW_KEY, on ? "on" : "off");
+  } catch {
+    // The choice still applies for this run.
+  }
+  listeners.forEach((listener) => listener());
+}

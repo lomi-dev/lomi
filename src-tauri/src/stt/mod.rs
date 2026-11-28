@@ -95,6 +95,11 @@ pub enum Event {
     Level {
         value: f32,
     },
+    /// Live text while recording; display only, `Result` is what is inserted.
+    Preview {
+        text: String,
+        tentative: String,
+    },
     Transcribing,
     Result {
         text: String,
@@ -194,6 +199,8 @@ pub struct Preferences {
     microphones: Option<Vec<String>>,
     gain_db: Option<f32>,
     vocabulary: Vec<String>,
+    /// Show the recognized text while speaking.
+    preview: bool,
 }
 
 #[tauri::command]
@@ -207,6 +214,7 @@ pub fn stt_start(
 ) -> Result<u64, String> {
     main_window(&window)?;
     let preferences = preferences.unwrap_or_default();
+    let preview = preferences.preview;
     let microphones = microphone_list(preferences.microphones)?;
     let gain_db = capture::gain_db(preferences.gain_db)?;
     if preferences.vocabulary.len() > 4 * vocab::MAX_ENTRIES {
@@ -250,6 +258,7 @@ pub fn stt_start(
                     gain_db,
                     acceleration,
                     vocabulary,
+                    preview,
                 },
                 controls,
                 &events,
@@ -412,6 +421,7 @@ struct Setup {
     gain_db: f32,
     acceleration: Acceleration,
     vocabulary: Arc<Vocabulary>,
+    preview: bool,
 }
 
 fn run_session(
@@ -428,6 +438,7 @@ fn run_session(
         gain_db,
         acceleration,
         vocabulary,
+        preview,
     } = setup;
     let terms = vocabulary.terms();
     let emit = |event: Event| {
@@ -519,7 +530,7 @@ fn run_session(
         if worker.is_none() && load_error.is_none() {
             match loaded.try_recv() {
                 Ok(Ok(mut w)) => {
-                    if begin(&mut w, &terms).is_ok() {
+                    if begin(&mut w, &terms, preview).is_ok() {
                         worker = Some(w);
                     } else {
                         load_error = Some("The speech engine stopped unexpectedly.".to_string());
@@ -567,6 +578,12 @@ fn run_session(
             for speaking in w.speech_edges() {
                 quiet_since = (!speaking).then(Instant::now);
             }
+            if let Some((text, tentative)) = w.take_preview() {
+                emit(Event::Preview {
+                    text: vocabulary.correct(&text),
+                    tentative: vocabulary.correct(&tentative),
+                });
+            }
             if stop_at.is_none() && quiet_since.is_some_and(|q| q.elapsed() >= SILENCE_STOP) {
                 stop_at = Some(Instant::now());
             }
@@ -601,7 +618,7 @@ fn run_session(
                 Err,
             )
             .and_then(|mut w| {
-                begin(&mut w, &terms)?;
+                begin(&mut w, &terms, false)?;
                 feed(&mut w, &recorded)?;
                 Ok(w)
             })
@@ -676,7 +693,7 @@ fn replay(
     let mut worker = Worker::spawn(acceleration).map_err(Failure::Retryable)?;
     worker
         .ensure_loaded(model, vad, acceleration)
-        .and_then(|()| begin(&mut worker, terms))
+        .and_then(|()| begin(&mut worker, terms, false))
         .and_then(|()| feed(&mut worker, audio))
         .map_err(Failure::Retryable)?;
     finish(worker)
@@ -757,12 +774,13 @@ pub fn stt_retry(
     Ok(id)
 }
 
-fn begin(worker: &mut Worker, terms: &[String]) -> Result<(), String> {
+fn begin(worker: &mut Worker, terms: &[String], preview: bool) -> Result<(), String> {
     worker.send(
         &Request::Begin {
             language: None,
             vocabulary: terms.to_vec(),
             filter_silence: true,
+            preview,
         },
         &[],
     )

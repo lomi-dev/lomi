@@ -218,8 +218,23 @@ export default function MicStatusButton({
       )}
     </IconButton>
   );
+  // The live preview; what is inserted is the final recognition.
+  const live = state.preview;
+  const showPreview =
+    (recording || state.phase === "transcribing") &&
+    !!live &&
+    !!(live.text || live.tentative);
   const extras = (
     <>
+      {showPreview && (
+        <span
+          className="stt-preview"
+          data-side={side ?? "composer"}
+          aria-hidden="true"
+        >
+          <PreviewText text={live.text} tentative={live.tentative} />
+        </span>
+      )}
       <span className="stt-live" aria-live="polite">
         {recording
           ? t("Dictation started")
@@ -244,9 +259,30 @@ export default function MicStatusButton({
       {extras}
     </div>
   ) : (
-    <>
+    <span className="stt-mic-anchor">
       {button}
       {extras}
+    </span>
+  );
+}
+
+/** Keeps the newest words when the preview outgrows the bubble. */
+const PREVIEW_CHARS = 280;
+
+function PreviewText({ text, tentative }: { text: string; tentative: string }) {
+  const joined = text && tentative ? `${text} ${tentative}` : text || tentative;
+  const cut = Math.max(0, joined.length - PREVIEW_CHARS);
+  const stable = joined.slice(
+    cut,
+    Math.max(cut, joined.length - tentative.length),
+  );
+  return (
+    <>
+      {cut > 0 && "…"}
+      {stable}
+      <span className="stt-preview-tentative">
+        {joined.slice(Math.max(cut, joined.length - tentative.length))}
+      </span>
     </>
   );
 }

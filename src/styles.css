@@ -3265,6 +3265,42 @@ svg {
 .stt-spin {
   animation: close-progress-spin 1s linear infinite;
 }
+.status-panel-control:has(> .stt-preview),
+.stt-mic-anchor {
+  position: relative;
+}
+.stt-mic-anchor {
+  display: inline-flex;
+}
+/* Live dictation text above the mic; display only. */
+.stt-preview {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  width: max-content;
+  max-width: min(440px, 70vw);
+  padding: 8px 12px;
+  border: var(--border-width) solid var(--color-outline);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-container-high);
+  color: var(--color-surface-text);
+  font-size: var(--font-size-13);
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  pointer-events: none;
+}
+.stt-preview[data-side="right"] {
+  right: 0;
+}
+.stt-preview[data-side="left"],
+.stt-preview[data-side="composer"] {
+  left: 0;
+}
+.stt-preview-tentative {
+  color: var(--color-muted-text);
+}
 .stt-menu-spacer {
   width: 14px;
   flex: none;

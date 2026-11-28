@@ -22,6 +22,8 @@ pub struct Worker {
     responses: Receiver<Response>,
     /// Replies that arrived while only speech edges were being read.
     pending: VecDeque<Response>,
+    /// Latest live text (finished phrases, phrase in progress), not yet taken.
+    preview: Option<(String, String)>,
     /// Recent worker diagnostics, kept for error reports instead of a log file.
     stderr: Arc<Mutex<VecDeque<String>>>,
     loaded: Option<(PathBuf, Acceleration)>,
@@ -116,6 +118,7 @@ impl Worker {
             stdin,
             responses,
             pending: VecDeque::new(),
+            preview: None,
             stderr,
             loaded: None,
         };
@@ -163,13 +166,19 @@ impl Worker {
         while let Ok(response) = self.responses.try_recv() {
             match response {
                 Response::Speech { active } => edges.push(active),
+                Response::Preview { text, tentative } => self.preview = Some((text, tentative)),
                 other => self.pending.push_back(other),
             }
         }
         edges
     }
 
-    /// Next reply; live speech edges are skipped.
+    /// The newest live text since the last call (read with `speech_edges`).
+    pub fn take_preview(&mut self) -> Option<(String, String)> {
+        self.preview.take()
+    }
+
+    /// Next reply; live speech edges and previews are skipped.
     pub fn recv(&mut self, timeout: Duration) -> Result<Response, String> {
         if let Some(response) = self.pending.pop_front() {
             return Ok(response);
@@ -178,7 +187,7 @@ impl Worker {
         loop {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             match self.responses.recv_timeout(left) {
-                Ok(Response::Speech { .. }) => {}
+                Ok(Response::Speech { .. } | Response::Preview { .. }) => {}
                 other => return self.reply(other),
             }
         }

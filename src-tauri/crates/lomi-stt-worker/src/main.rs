@@ -36,8 +36,11 @@ fn main() {
     let mut out = BufWriter::new(out);
 
     let cancel = CancelToken::new();
+    // Live previews stop as soon as Finish or Cancel arrives, so a preview in
+    // flight never delays the final result.
+    let preview_cancel = CancelToken::new();
     let (requests, inbox) = mpsc::channel();
-    let reader_cancel = cancel.clone();
+    let reader_cancel = (cancel.clone(), preview_cancel.clone());
     thread::spawn(move || read_requests(requests, reader_cancel));
 
     let devices = transcribe_cpp::devices()
@@ -59,8 +62,17 @@ fn main() {
 
     let mut engine = Engine::default();
     for (request, payload) in inbox {
+        let feed = request == Request::Feed;
+        if matches!(request, Request::Begin { .. }) {
+            preview_cancel.reset();
+        }
         if let Some(response) = engine.handle(request, &payload, &cancel) {
             send(&mut out, &response);
+        }
+        if feed {
+            if let Some(preview) = engine.preview(&preview_cancel) {
+                send(&mut out, &preview);
+            }
         }
     }
 }
@@ -74,13 +86,19 @@ fn send(out: &mut impl Write, response: &Response) {
 
 /// Reads frames on a dedicated thread so a hung native run never stops EOF
 /// detection, and so `Cancel` can abort a run in flight.
-fn read_requests(requests: mpsc::Sender<(Request, Vec<u8>)>, cancel: CancelToken) {
+fn read_requests(
+    requests: mpsc::Sender<(Request, Vec<u8>)>,
+    (cancel, preview_cancel): (CancelToken, CancelToken),
+) {
     let mut input = BufReader::new(io::stdin().lock());
     loop {
         match read_frame::<Request>(&mut input) {
             Ok(Some((request, payload))) => {
                 if request == Request::Cancel {
                     cancel.cancel();
+                }
+                if matches!(request, Request::Cancel | Request::Finish) {
+                    preview_cancel.cancel();
                 }
                 if requests.send((request, payload)).is_err() {
                     exit_now(0);
@@ -111,7 +129,29 @@ struct Engine {
     active: bool,
     /// Live speech edges for the parent's auto-stop timer.
     speech: Option<(VadSession, VadGate)>,
+    live: Option<Live>,
 }
+
+/// Preview state of one session: finished phrases are recognized once, the
+/// phrase in progress again as it grows.
+#[derive(Default)]
+struct Live {
+    /// Start of the phrase still being spoken, in session samples.
+    phrase_start: usize,
+    /// Session length at the last preview run.
+    previewed: usize,
+    /// Audio to wait for before the next run; grows when runs are slow.
+    step: usize,
+    in_speech: bool,
+    /// A pause ended the phrase; recognize it once more and commit it.
+    phrase_ended: bool,
+    text: String,
+}
+
+/// Previews refresh after each second of new audio at most.
+const PREVIEW_STEP: usize = SAMPLE_RATE as usize;
+/// A phrase without a pause is committed after this, bounding each run.
+const PREVIEW_PHRASE_MAX: usize = 15 * SAMPLE_RATE as usize;
 
 // The gate needs frame audio only to re-emit it; edges come from the probabilities.
 static SILENT_FRAME: [f32; FRAME_SAMPLES] = [0.0; FRAME_SAMPLES];
@@ -133,6 +173,7 @@ impl Engine {
                 language,
                 vocabulary,
                 filter_silence,
+                preview,
             } => {
                 let Some((model, _)) = &self.asr else {
                     return Some(error(ErrorKind::Input, "no model loaded"));
@@ -153,6 +194,12 @@ impl Engine {
                     Some((session, VadGate::new(VadParams::default())))
                 });
                 self.audio.clear();
+                self.live = preview.then(|| Live {
+                    step: PREVIEW_STEP,
+                    // Without a VAD every sound counts as speech.
+                    in_speech: self.speech.is_none(),
+                    ..Live::default()
+                });
                 self.active = true;
                 cancel.reset();
                 None
@@ -164,7 +211,14 @@ impl Engine {
                 match bytes_to_pcm(payload) {
                     Ok(pcm) if self.audio.len() + pcm.len() <= MAX_SESSION_SAMPLES => {
                         self.audio.extend_from_slice(&pcm);
-                        self.speech_edge(&pcm)
+                        let edge = self.speech_edge(&pcm);
+                        if let (Some(live), Some(Response::Speech { active })) =
+                            (self.live.as_mut(), &edge)
+                        {
+                            live.in_speech = *active;
+                            live.phrase_ended |= !*active;
+                        }
+                        edge
                     }
                     Ok(_) => Some(error(ErrorKind::Input, "session audio limit exceeded")),
                     Err(e) => Some(error(ErrorKind::Input, &e.to_string())),
@@ -175,15 +229,58 @@ impl Engine {
                     return Some(error(ErrorKind::Input, "no active session"));
                 }
                 self.active = false;
+                self.live = None;
                 Some(self.transcribe(cancel))
             }
             Request::Cancel => {
                 self.active = false;
+                self.live = None;
                 self.audio = Vec::new();
                 cancel.reset();
                 Some(Response::Cancelled)
             }
         }
+    }
+
+    /// Recognizes the phrase in progress when enough new audio arrived, or
+    /// commits it after a pause. Errors and cancellation just skip a preview.
+    fn preview(&mut self, cancel: &CancelToken) -> Option<Response> {
+        let total = self.audio.len();
+        let live = self.live.as_mut()?;
+        let (_, session) = self.asr.as_mut()?;
+        let phrase = total - live.phrase_start;
+        if phrase == 0 {
+            live.phrase_ended = false;
+            return None;
+        }
+        let commit = live.phrase_ended || phrase >= PREVIEW_PHRASE_MAX;
+        let due = live.in_speech && total - live.previewed >= live.step;
+        if !commit && !due {
+            return None;
+        }
+        live.previewed = total;
+        let started = std::time::Instant::now();
+        session.set_cancel_token(cancel);
+        let result = session.run(&self.audio[live.phrase_start..], &self.options);
+        session.clear_cancel_token();
+        // Runs slower than the audio would pile up: space them out.
+        let spent = (started.elapsed().as_secs_f64() * f64::from(SAMPLE_RATE)) as usize;
+        live.step = PREVIEW_STEP.max(2 * spent);
+        let heard = result.ok()?.text.trim().to_string();
+        if commit {
+            if !heard.is_empty() {
+                if !live.text.is_empty() {
+                    live.text.push(' ');
+                }
+                live.text.push_str(&heard);
+            }
+            live.phrase_start = total;
+            live.phrase_ended = false;
+        }
+        Some(Response::Preview {
+            text: live.text.clone(),
+            tentative: if commit { String::new() } else { heard },
+        })
     }
 
     /// The latest speech start/end in `pcm`, if any. VAD errors only disable

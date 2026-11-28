@@ -10,6 +10,7 @@ import {
   chosenModel,
   microphoneGain,
   MAX_VOCABULARY,
+  livePreview,
   microphoneOrder,
   vocabularyLines,
 } from "./stt-preferences";
@@ -31,11 +32,14 @@ export type DictationState = {
   retryTarget?: DictationTarget;
   /** Where the current or last session delivers its text. */
   target?: DictationTarget;
+  /** Live text while recording (finished phrases, phrase in progress). */
+  preview?: { text: string; tentative: string };
 };
 
 type NativeEvent =
   | { type: "recording" }
   | { type: "level"; value: number }
+  | { type: "preview"; text: string; tentative: string }
   | { type: "transcribing" }
   | { type: "result"; text: string; deviceLost: boolean }
   | { type: "error"; code: string; message: string }
@@ -101,7 +105,7 @@ function onEscape(event: KeyboardEvent) {
 function end(next: Partial<DictationState>) {
   session = undefined;
   window.removeEventListener("keydown", onEscape, true);
-  set({ level: 0, ...next });
+  set({ level: 0, preview: undefined, ...next });
 }
 
 export const startDictation = (target: DictationTarget) =>
@@ -122,6 +126,7 @@ async function run(
   set({
     phase: command === "stt_retry" ? "transcribing" : "starting",
     target,
+    preview: undefined,
     level: 0,
     message: undefined,
     unsent: undefined,
@@ -141,6 +146,9 @@ async function run(
         break;
       case "level":
         set({ level: event.value });
+        break;
+      case "preview":
+        set({ preview: { text: event.text, tentative: event.tentative } });
         break;
       case "transcribing":
         set({ phase: "transcribing", level: 0 });
@@ -180,6 +188,7 @@ async function run(
           microphones: microphoneOrder().map((entry) => entry.id),
           gainDb: microphoneGain(),
           vocabulary: vocabularyLines().slice(0, MAX_VOCABULARY),
+          preview: livePreview(),
         },
       }),
     });

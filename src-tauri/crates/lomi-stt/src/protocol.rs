@@ -11,7 +11,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize};
 
 /// Bumped on any incompatible change; a mismatch in `Hello` kills the worker.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 /// A header is a small JSON object; results are at most a few KiB of text.
 pub const MAX_HEADER: usize = 256 * 1024;
 /// One `Feed` frame: 2 s of 16 kHz f32 audio. Senders use ~100 ms frames.
@@ -32,6 +32,9 @@ pub enum Request {
         language: Option<String>,
         vocabulary: Vec<String>,
         filter_silence: bool,
+        /// Recognize the speech so far while recording (`Preview` replies).
+        #[serde(default)]
+        preview: bool,
     },
     /// Payload: little-endian f32 PCM, 16 kHz mono.
     Feed,
@@ -66,6 +69,12 @@ pub enum Response {
     /// VAD edge, used for the auto-stop timer and the UI.
     Speech {
         active: bool,
+    },
+    /// Live text while recording: `text` covers finished phrases, `tentative`
+    /// the phrase still being spoken. Display only; `Result` is authoritative.
+    Preview {
+        text: String,
+        tentative: String,
     },
     Result {
         text: String,
@@ -195,6 +204,7 @@ mod tests {
             language: Some("pl".into()),
             vocabulary: vec!["Lomi".into()],
             filter_silence: true,
+            preview: true,
         };
         assert_eq!(roundtrip(&begin, &[]).0, begin);
         let error = Response::Error {

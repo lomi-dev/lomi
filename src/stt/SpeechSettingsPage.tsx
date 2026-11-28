@@ -21,7 +21,9 @@ import MicrophoneList from "./MicrophoneList";
 import {
   chooseModel,
   chosenModel,
+  livePreview,
   MAX_VOCABULARY,
+  setLivePreview,
   setVocabulary,
   subscribeChosenModel,
   vocabulary,
@@ -58,6 +60,7 @@ export default function SpeechSettingsPage({
   const keybindings = useKeybindings();
   const chosen = useSyncExternalStore(subscribeChosenModel, chosenModel);
   const vocabularyText = useSyncExternalStore(subscribeChosenModel, vocabulary);
+  const preview = useSyncExternalStore(subscribeChosenModel, livePreview);
   const vocabularyCount = vocabularyText
     .split("\n")
     .filter((line) => line.trim()).length;
@@ -356,7 +359,23 @@ export default function SpeechSettingsPage({
         </SettingRow>
       </SettingsSection>
 
-      <SettingsSection title={t("Shortcut")}>
+      <SettingsSection title={t("Dictation")}>
+        <SettingRow
+          label={t("Show text while speaking")}
+          htmlFor="speech-preview"
+          description={t(
+            "Recognizes speech as you talk and shows it above the microphone. The final text is recognized again when you stop.",
+          )}
+        >
+          <input
+            id="speech-preview"
+            type="checkbox"
+            role="switch"
+            className="settings-switch"
+            checked={preview}
+            onChange={(event) => setLivePreview(event.target.checked)}
+          />
+        </SettingRow>
         <SettingRow
           label={t("Dictation shortcut")}
           description={t("Tap to start and stop, or hold to talk.")}

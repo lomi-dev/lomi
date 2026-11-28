@@ -17,6 +17,7 @@ struct Worker {
     stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
     speech_started: bool,
+    previews: Vec<(String, String)>,
 }
 
 impl Worker {
@@ -34,6 +35,7 @@ impl Worker {
             stdin,
             stdout,
             speech_started: false,
+            previews: Vec::new(),
         };
         match worker.recv() {
             Response::Hello { protocol, .. } => assert_eq!(protocol, PROTOCOL_VERSION),
@@ -46,11 +48,12 @@ impl Worker {
         write_frame(self.stdin.as_mut().unwrap(), request, payload).unwrap();
     }
 
-    /// Next reply; live speech edges are recorded and skipped.
+    /// Next reply; live speech edges and previews are recorded and skipped.
     fn recv(&mut self) -> Response {
         loop {
             match read_frame::<Response>(&mut self.stdout).unwrap().unwrap().0 {
                 Response::Speech { active } => self.speech_started |= active,
+                Response::Preview { text, tentative } => self.previews.push((text, tentative)),
                 other => return other,
             }
         }
@@ -73,11 +76,16 @@ impl Worker {
     }
 
     fn begin(&mut self) {
+        self.begin_with(false);
+    }
+
+    fn begin_with(&mut self, preview: bool) {
         self.send(
             &Request::Begin {
                 language: None,
                 vocabulary: Vec::new(),
                 filter_silence: true,
+                preview,
             },
             &[],
         );
@@ -205,5 +213,44 @@ fn transcribes_speech_and_cancel_discards_audio() {
         "recognized {:.1} s of audio in {:.2} s",
         pcm.len() as f64 / 48_000.0,
         finished.elapsed().as_secs_f64()
+    );
+}
+
+#[test]
+fn previews_arrive_while_recording() {
+    let (true, Ok(wav)) = (enabled(), std::env::var("LOMI_STT_TEST_WAV")) else {
+        return;
+    };
+    let pcm = wav_16k_mono(&wav);
+    let mut worker = Worker::spawn();
+    worker.load();
+    worker.begin_with(true);
+    // Four times faster than a live microphone.
+    for chunk in pcm.chunks(1600) {
+        worker.feed(chunk);
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    worker.send(&Request::Finish, &[]);
+    let Response::Result { text, .. } = worker.recv() else {
+        panic!("expected result");
+    };
+    assert!(!text.is_empty());
+    assert!(
+        worker.previews.len() > 3,
+        "too few previews while recording"
+    );
+    assert!(
+        worker.previews.iter().any(|(text, _)| !text.is_empty()),
+        "no phrase was committed"
+    );
+    // Committed preview text only grows.
+    let committed: Vec<&String> = worker.previews.iter().map(|(t, _)| t).collect();
+    assert!(committed
+        .windows(2)
+        .all(|w| w[1].starts_with(w[0].as_str())));
+    eprintln!(
+        "{} previews, last: {:?}",
+        worker.previews.len(),
+        worker.previews.last()
     );
 }
