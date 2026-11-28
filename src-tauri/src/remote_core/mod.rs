@@ -875,6 +875,25 @@ pub(crate) async fn remote_v2_core_wipe(
     }
 }
 
+/// Authorizes this desktop session for Remote (`POST /v2/remote/consumer-authorizations`);
+/// until then the session exchange answers 401 and the core stays signed out.
+#[tauri::command]
+pub(crate) async fn remote_v2_core_authorize(
+    window: Window,
+    webview: Webview,
+    auth: State<'_, crate::auth::AuthController>,
+) -> Result<(), String> {
+    trusted(&window, &webview)?;
+    match auth
+        .remote_core_post("/v2/remote/consumer-authorizations", b"{}".to_vec())
+        .await
+    {
+        Ok((_, 200, _)) => Ok(()),
+        Ok((_, status, _)) => Err(format!("AUTHORIZE_{status}")),
+        Err(e) => Err(e.code),
+    }
+}
+
 // ---- tunnel commands (plan-1.0 P3c) ----
 
 impl remote_client::DeviceHttp for crate::auth::AuthController {

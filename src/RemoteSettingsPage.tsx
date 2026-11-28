@@ -18,7 +18,7 @@ import type {
   SharedHostStatus,
 } from "./shared-host";
 import type { RemoteState } from "./remote-workspace-domain";
-import { DesktopRemoteV2Client } from "./desktop-v2-client";
+import { DesktopRemote } from "./desktop-remote";
 import { DeviceApprovals } from "./DeviceApprovals";
 import {
   SettingRow,
@@ -268,7 +268,7 @@ export default function RemoteSettingsPage({
             title="Connect to a shared workspace"
             description="Choose an online host, request approval, and open its existing workspace without starting a shell."
           >
-            <DesktopRemoteV2Client available={available} entry="selector" />
+            <DesktopRemote available={available} entry="selector" />
           </SettingsSection>
           <SettingsSection
             title="Host account"

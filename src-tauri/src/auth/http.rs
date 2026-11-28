@@ -10,7 +10,9 @@ pub(super) struct ApiClient {
     client: Client,
     config: AuthConfig,
     remote_origin: Option<String>,
+    #[cfg(feature = "remote-host")]
     host_identity_origin: Option<String>,
+    #[cfg(feature = "remote-host")]
     host_remote_api_origin: Option<String>,
 }
 
@@ -54,6 +56,7 @@ impl RemoteHttpError {
         }
     }
 
+    #[cfg(feature = "remote-host")]
     pub(crate) fn local_code(code: &str) -> Self {
         Self::local(HttpProblem::Rejected, code)
     }
@@ -82,27 +85,6 @@ impl RemoteHttpError {
 
     pub(super) fn problem(&self) -> HttpProblem {
         self.problem
-    }
-
-    pub(crate) fn message(&self) -> &'static str {
-        match self.problem {
-            HttpProblem::DesktopUpdateRequired => "Update Lomi to share workspaces remotely.",
-            HttpProblem::Transport => {
-                "Cannot connect to the Remote service. Check your connection and retry."
-            }
-            HttpProblem::Temporary => {
-                "The Remote service is temporarily unavailable. Try again shortly."
-            }
-            HttpProblem::RateLimited(_) => "Too many Remote requests. Wait a moment and retry.",
-            HttpProblem::Unauthorized => {
-                "The Remote service could not verify your account session. Check Account settings and retry."
-            }
-            HttpProblem::Forbidden => "The Remote service denied access to this account.",
-            HttpProblem::InvalidResponse => {
-                "The Remote service returned an invalid response. Try again later."
-            }
-            HttpProblem::Rejected => "The Remote service rejected the request. Try again later.",
-        }
     }
 }
 
@@ -224,66 +206,6 @@ fn push_http_error(status: StatusCode, body: &[u8], retry_after: Option<u64>) ->
     }
 }
 
-#[derive(Clone, Copy)]
-enum RemoteV2Destination {
-    Identity,
-    RemoteApi,
-}
-
-fn remote_v2_destination(method: &reqwest::Method, path: &str) -> Option<RemoteV2Destination> {
-    use lomi_remote_protocol::HttpSurface;
-
-    let route = remote_v2_route(method, path)?;
-    if route.route == lomi_remote_protocol::HttpRoute::ConsumerAuthorizationIssue {
-        return Some(RemoteV2Destination::Identity);
-    }
-    match route.surface {
-        HttpSurface::ConsumerIdentity | HttpSurface::ConsumerManagement => {
-            Some(RemoteV2Destination::Identity)
-        }
-        HttpSurface::ConsumerSession | HttpSurface::EitherOwnPeer => {
-            Some(RemoteV2Destination::RemoteApi)
-        }
-        _ => None,
-    }
-}
-
-pub(crate) fn remote_v2_route(
-    method: &reqwest::Method,
-    path: &str,
-) -> Option<&'static lomi_remote_protocol::HttpRouteContract> {
-    use lomi_remote_protocol::{HttpMethod, HTTP_ROUTES, REMOTE_HTTP_PREFIX};
-
-    if path.contains('?') || path.contains('#') || path.trim() != path {
-        return None;
-    }
-    let route_path = path.strip_prefix(REMOTE_HTTP_PREFIX)?;
-    let method = match method.as_str() {
-        "GET" => HttpMethod::Get,
-        "POST" => HttpMethod::Post,
-        "PUT" => HttpMethod::Put,
-        _ => return None,
-    };
-    HTTP_ROUTES.iter().find(|contract| {
-        contract.method == method && route_template_matches(contract.path, route_path)
-    })
-}
-
-fn route_template_matches(template: &str, actual: &str) -> bool {
-    let expected: Vec<_> = template.split('/').collect();
-    let actual: Vec<_> = actual.split('/').collect();
-    if expected.len() != actual.len() {
-        return false;
-    }
-    expected.iter().zip(actual).all(|(expected, actual)| {
-        if expected.starts_with('{') && expected.ends_with('}') {
-            lomi_remote_protocol::WorkspaceId::try_from(actual.to_owned()).is_ok()
-        } else {
-            *expected == actual
-        }
-    })
-}
-
 impl ApiClient {
     pub fn new(config: AuthConfig) -> Result<Self, String> {
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -302,112 +224,11 @@ impl ApiClient {
             client,
             config,
             remote_origin,
+            #[cfg(feature = "remote-host")]
             host_identity_origin: option_env!("LOMI_HOST_IDENTITY_ORIGIN").map(str::to_owned),
+            #[cfg(feature = "remote-host")]
             host_remote_api_origin: option_env!("LOMI_HOST_REMOTE_API_ORIGIN").map(str::to_owned),
         })
-    }
-
-    pub async fn remote_request(
-        &self,
-        token: &str,
-        method: reqwest::Method,
-        path: &str,
-        body: Option<&Value>,
-    ) -> Result<Value, HttpProblem> {
-        // Native callers provide a route, never an origin or arbitrary headers.
-        if !path.starts_with("/v1/remote/native/")
-            || path.contains("..")
-            || !path
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"/-".contains(&b))
-            || !matches!(method, reqwest::Method::GET | reqwest::Method::POST)
-        {
-            return Err(HttpProblem::Rejected);
-        }
-        let origin = self.remote_origin.as_ref().ok_or(HttpProblem::Rejected)?;
-        let url = reqwest::Url::parse(&format!("{origin}{path}"))
-            .map_err(|_| HttpProblem::InvalidResponse)?;
-        let request = self
-            .client
-            .request(method, url)
-            .bearer_auth(token)
-            .header("X-Lomi-Remote-Protocol", "live-atomic-renew-v1")
-            .timeout(Duration::from_secs(5));
-        let request = if let Some(body) = body {
-            request
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(serde_json::to_vec(body).map_err(|_| HttpProblem::InvalidResponse)?)
-        } else {
-            request
-        };
-        let (response, bytes, retry_after) = read_response_limit(
-            request.send().await.map_err(|_| HttpProblem::Transport)?,
-            2 * 1024 * 1024,
-        )
-        .await?;
-        if !response.status().is_success() {
-            return Err(classify_status(response, &bytes, retry_after));
-        }
-        serde_json::from_slice(&bytes).map_err(|_| HttpProblem::InvalidResponse)
-    }
-
-    /// Native Remote v2 transport. The destination is derived from the
-    /// canonical route surface, never from a caller-supplied URL or header.
-    pub async fn remote_v2_request(
-        &self,
-        token: &str,
-        method: reqwest::Method,
-        path: &str,
-        body: Option<&Value>,
-    ) -> Result<Value, RemoteHttpError> {
-        let destination = remote_v2_destination(&method, path)
-            .ok_or_else(|| RemoteHttpError::local(HttpProblem::Rejected, "REQUEST_REJECTED"))?;
-        let origin = match destination {
-            RemoteV2Destination::Identity => self.host_identity_origin.as_deref(),
-            RemoteV2Destination::RemoteApi => self.host_remote_api_origin.as_deref(),
-        }
-        .ok_or_else(|| RemoteHttpError::local(HttpProblem::Rejected, "SERVICE_UNAVAILABLE"))?;
-        let url = reqwest::Url::parse(&format!("{origin}{path}"))
-            .map_err(|_| RemoteHttpError::local(HttpProblem::InvalidResponse, "INVALID_REQUEST"))?;
-        let request = self
-            .client
-            .request(method, url)
-            .bearer_auth(token)
-            .timeout(Duration::from_secs(12));
-        let request = if let Some(body) = body {
-            let bytes = serde_json::to_vec(body).map_err(|_| {
-                RemoteHttpError::local(HttpProblem::InvalidResponse, "INVALID_REQUEST")
-            })?;
-            if bytes.len() > lomi_remote_protocol::CONTROL_MESSAGE_BYTES as usize {
-                return Err(RemoteHttpError::local(
-                    HttpProblem::Rejected,
-                    "REQUEST_REJECTED",
-                ));
-            }
-            request
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(bytes)
-        } else {
-            request
-        };
-        let (response, bytes, retry_after) = read_response_limit(
-            request
-                .send()
-                .await
-                .map_err(|_| RemoteHttpError::local(HttpProblem::Transport, "TRANSPORT_UNKNOWN"))?,
-            lomi_remote_protocol::CONTROL_MESSAGE_BYTES as usize,
-        )
-        .await
-        .map_err(|problem| RemoteHttpError::local(problem, problem_code(problem)))?;
-        if !response.status().is_success() {
-            return Err(RemoteHttpError::from_http(
-                response.status(),
-                &bytes,
-                retry_after,
-            ));
-        }
-        serde_json::from_slice(&bytes)
-            .map_err(|_| RemoteHttpError::local(HttpProblem::InvalidResponse, "INVALID_RESPONSE"))
     }
 
     /// `POST /remote/session` for the shared Remote core (plan-1.0 P2.19): the desktop
@@ -420,16 +241,18 @@ impl ApiClient {
         path: &str,
         body: Vec<u8>,
     ) -> Result<(u16, Vec<u8>), RemoteHttpError> {
-        if !matches!(path, "/remote/session" | "/remote/devices") {
-            return Err(RemoteHttpError::local(
-                HttpProblem::Rejected,
-                "INVALID_REQUEST",
-            ));
+        let origin = match path {
+            "/remote/session" | "/remote/devices" => self.host_remote_api_origin.as_deref(),
+            // Authorizes this desktop session for Remote; the identity service owns it.
+            "/v2/remote/consumer-authorizations" => self.host_identity_origin.as_deref(),
+            _ => {
+                return Err(RemoteHttpError::local(
+                    HttpProblem::Rejected,
+                    "INVALID_REQUEST",
+                ))
+            }
         }
-        let origin = self
-            .host_remote_api_origin
-            .as_deref()
-            .ok_or_else(|| RemoteHttpError::local(HttpProblem::Rejected, "SERVICE_UNAVAILABLE"))?;
+        .ok_or_else(|| RemoteHttpError::local(HttpProblem::Rejected, "SERVICE_UNAVAILABLE"))?;
         let url = reqwest::Url::parse(&format!("{origin}{path}"))
             .map_err(|_| RemoteHttpError::local(HttpProblem::InvalidResponse, "INVALID_REQUEST"))?;
         let response = self

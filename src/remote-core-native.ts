@@ -107,7 +107,7 @@ export class NativeCoreClient {
   }
 
   /** Account known: start (or re-ask for) the session exchange; Rust guards the account. */
-  async connect(accountId: string, _linkUrl?: string): Promise<void> {
+  async connect(accountId?: string, _linkUrl?: string): Promise<void> {
     if (this.startedFor === accountId)
       return void this.deps.renew().catch(() => {});
     this.startedFor = accountId;

@@ -1,7 +1,9 @@
+#[cfg(feature = "remote-host")]
+use super::http::RemoteHttpError;
 use super::{
     callback::{self, CallbackError},
     config::AuthConfig,
-    http::{self, ApiClient, HttpProblem, RemoteHttpError, SessionCheck},
+    http::{self, ApiClient, HttpProblem, SessionCheck},
     storage::{CredentialSaveError, CredentialStore},
     AccountSession, AuthAttempt, AuthState, AuthStatus, AuthStorage, RevokeOutcome,
     STATE_CHANGED_EVENT,
@@ -16,7 +18,6 @@ use std::{
 use tauri::{Emitter, EventTarget, Manager};
 
 pub(crate) use super::http::PushRequestError;
-pub(crate) use super::http::RemoteHttpError as RemoteV2HttpError;
 
 // Order: emission guard, auth core, notification preferences. Never hold this
 // guard across HTTP, source-store access, or an asynchronous OS result.
@@ -504,116 +505,8 @@ impl AuthController {
             })
     }
 
-    /// Session-bound native HTTP access. Tokens never leave this controller.
-    pub(crate) async fn remote_request(
-        &self,
-        method: reqwest::Method,
-        path: &str,
-        body: Option<&serde_json::Value>,
-    ) -> Result<(RemoteBinding, serde_json::Value), String> {
-        crate::desktop_runtime::require_shared_host()?;
-        let (token, binding) = {
-            let core = self.inner.core.lock().map_err(|_| "Account unavailable.")?;
-            let binding = remote_binding(&core)?;
-            (core.token.clone().ok_or("Sign in first.")?, binding)
-        };
-        let result = self
-            .inner
-            .api
-            .as_ref()
-            .ok_or("Account unavailable.")?
-            .remote_request(token.exposed(), method, path, body)
-            .await;
-        let core = self.inner.core.lock().map_err(|_| "Account unavailable.")?;
-        let current = remote_binding(&core)?;
-        if !current.same_authority(&binding) {
-            return Err("Account session changed.".into());
-        }
-        let value = result.map_err(remote_request_message)?;
-        Ok((current, value))
-    }
-
-    /// Native Remote v2 access is allowed only when this account issuer is the
-    /// public identity authority pinned into the desktop executable.
-    pub(crate) async fn remote_v2_request(
-        &self,
-        method: reqwest::Method,
-        path: &str,
-        body: Option<&serde_json::Value>,
-    ) -> Result<(RemoteBinding, serde_json::Value), RemoteHttpError> {
-        self.remote_v2_request_for_expected_session(None, method, path, body)
-            .await
-    }
-
-    pub(crate) async fn remote_v2_request_for_session(
-        &self,
-        expected_session_id: &str,
-        method: reqwest::Method,
-        path: &str,
-        body: Option<&serde_json::Value>,
-    ) -> Result<(RemoteBinding, serde_json::Value), RemoteHttpError> {
-        self.remote_v2_request_for_expected_session(Some(expected_session_id), method, path, body)
-            .await
-    }
-
-    async fn remote_v2_request_for_expected_session(
-        &self,
-        expected_session_id: Option<&str>,
-        method: reqwest::Method,
-        path: &str,
-        body: Option<&serde_json::Value>,
-    ) -> Result<(RemoteBinding, serde_json::Value), RemoteHttpError> {
-        if !crate::desktop_runtime::shared_host_enabled() {
-            return Err(RemoteHttpError::local_code("REMOTE_DISABLED"));
-        }
-        if !self
-            .inner
-            .config
-            .as_ref()
-            .is_some_and(AuthConfig::is_host_identity_origin)
-        {
-            return Err(RemoteHttpError::local_code("IDENTITY_MISMATCH"));
-        }
-        let (token, binding) = {
-            let core = self
-                .inner
-                .core
-                .lock()
-                .map_err(|_| RemoteHttpError::local_code("ACCOUNT_UNAVAILABLE"))?;
-            let binding = remote_binding(&core)
-                .map_err(|_| RemoteHttpError::local_code("AUTHORIZATION_REQUIRED"))?;
-            if expected_session_id.is_some_and(|expected| expected != binding.session_id) {
-                return Err(RemoteHttpError::local_code("SESSION_CHANGED"));
-            }
-            let token = core
-                .token
-                .clone()
-                .ok_or_else(|| RemoteHttpError::local_code("AUTHORIZATION_REQUIRED"))?;
-            (token, binding)
-        };
-        let result = self
-            .inner
-            .api
-            .as_ref()
-            .ok_or_else(|| RemoteHttpError::local_code("SERVICE_UNAVAILABLE"))?
-            .remote_v2_request(token.exposed(), method, path, body)
-            .await;
-        let core = self
-            .inner
-            .core
-            .lock()
-            .map_err(|_| RemoteHttpError::local_code("ACCOUNT_UNAVAILABLE"))?;
-        let current = remote_binding(&core)
-            .map_err(|_| RemoteHttpError::local_code("AUTHORIZATION_REQUIRED"))?;
-        if !current.same_authority(&binding) {
-            return Err(RemoteHttpError::local_code("SESSION_CHANGED"));
-        }
-        let value = result?;
-        Ok((current, value))
-    }
-
     /// The shared Remote core's session exchange, under the same guards as
-    /// [`Self::remote_v2_request`]: the answer counts only while the exact local
+    /// [`Self::remote_core_post`]: the answer counts only while the exact local
     /// session that sent the request is still current.
     #[cfg(feature = "remote-host")]
     pub(crate) async fn remote_core_session(
@@ -1742,7 +1635,7 @@ impl AuthController {
                 &snapshot.0,
             );
             for label in app.webview_windows().keys() {
-                if crate::remote_v2::is_remote_view_window_label(label) {
+                if crate::remote_view::is_remote_view_window_label(label) {
                     let _ = app.emit_to(
                         EventTarget::webview(label.clone()),
                         STATE_CHANGED_EVENT,
@@ -1828,27 +1721,6 @@ fn account_message(problem: HttpProblem) -> &'static str {
         }
         HttpProblem::DesktopUpdateRequired => "Update Lomi to manage account sessions.",
         HttpProblem::Rejected => "The account service rejected the request. Try again later.",
-    }
-}
-
-fn remote_request_message(problem: HttpProblem) -> &'static str {
-    match problem {
-        HttpProblem::DesktopUpdateRequired => "Update Lomi to share workspaces remotely.",
-        HttpProblem::Transport => {
-            "Cannot connect to the Remote service. Check your connection and retry."
-        }
-        HttpProblem::Temporary => {
-            "The Remote service is temporarily unavailable. Try again shortly."
-        }
-        HttpProblem::RateLimited(_) => "Too many Remote requests. Wait a moment and retry.",
-        HttpProblem::Unauthorized => {
-            "The Remote service could not verify your account session. Check Account settings and retry."
-        }
-        HttpProblem::Forbidden => "The Remote service denied access to this account.",
-        HttpProblem::InvalidResponse => {
-            "The Remote service returned an invalid response. Try again later."
-        }
-        HttpProblem::Rejected => "The Remote service rejected the request. Try again later.",
     }
 }
 

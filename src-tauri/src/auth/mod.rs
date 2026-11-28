@@ -110,7 +110,7 @@ fn trusted_account_window(window: &Window) -> Result<(), String> {
 
 fn auth_state_window(window: &Window, webview: &Webview) -> Result<(), String> {
     crate::shared_host::trusted_full_window(window, webview)?;
-    if window.label() == "main" || crate::remote_v2::is_remote_view_window_label(window.label()) {
+    if window.label() == "main" || crate::remote_view::is_remote_view_window_label(window.label()) {
         Ok(())
     } else {
         Err("Account state is available only to first-party desktop windows.".into())

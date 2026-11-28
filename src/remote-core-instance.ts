@@ -8,12 +8,6 @@ import {
   type NativeCoreEvent,
 } from "./remote-core-native";
 
-declare const __LOMI_REMOTE_CORE__: boolean | undefined;
-
-/** Build-time switch (`LOMI_REMOTE_CORE=1`, see vite.config.ts); off by default. */
-export const remoteCoreEnabled = (): boolean =>
-  typeof __LOMI_REMOTE_CORE__ !== "undefined" && __LOMI_REMOTE_CORE__ === true;
-
 const nativeCoreDeps: NativeCoreDeps = {
   async start(onEvent, expectedAccount) {
     const events = new Channel<NativeCoreEvent>();
@@ -27,24 +21,19 @@ const nativeCoreDeps: NativeCoreDeps = {
   mark,
 };
 
-let client: NativeCoreClient | null | undefined;
+let client: NativeCoreClient | undefined;
 
-/**
- * Stands in for Remote Web's `core/instance` module in the desktop bundle (vite.config.ts),
- * so the shared Host list reads the Rust core instead of starting a second, WASM one.
- */
-export function getCoreClient(): NativeCoreClient | null {
-  if (client !== undefined) return client;
-  return (client = remoteCoreEnabled()
-    ? new NativeCoreClient(nativeCoreDeps)
-    : null);
+/** The webview's one core client: the shared Host list and device tunnels run in Rust. */
+export function getCoreClient(): NativeCoreClient {
+  return (client ??= new NativeCoreClient(nativeCoreDeps));
 }
 
-export async function wipeCoreDirectory(): Promise<void> {
-  await getCoreClient()?.wipe();
-}
+/** Registers this desktop for Remote access; the session exchange fails with 401 until then. */
+export const authorizeRemoteAccess = (): Promise<void> =>
+  invoke("remote_v2_core_authorize");
 
-/** Unused on the desktop (the link runs in Rust); kept for the module's shape. */
-export function linkUrlFor(relayUrl: string): string {
-  return relayUrl;
-}
+/** Opens a shared workspace in its own window (same core, its own tunnel). */
+export const openRemoteView = (
+  hostId: string,
+  workspaceId: string,
+): Promise<void> => invoke("remote_v2_open_view", { hostId, workspaceId });

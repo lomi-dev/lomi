@@ -28,8 +28,6 @@
   },
   "dependencies": {
     "@lomi/remote-contracts": "file:../lomi-remote/packages/remote-contracts",
-    "@lomi/authority-crypto-wasm": "file:../remote-web/packages/authority-crypto-wasm",
-    "@lomi/protocol-codec-wasm": "file:../remote-web/packages/protocol-codec-wasm",
     "@lomi/terminal-renderer-experimental": "file:../lomi-remote/packages/terminal-renderer",
     "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/commands": "^6.11.0",

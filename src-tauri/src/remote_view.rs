@@ -1,0 +1,189 @@
+//! The separate remote workspace window: same webview entry, one workspace, its own tunnel.
+
+use ring::rand::SecureRandom;
+use tauri::{Webview, Window};
+
+fn validate_window_label(value: &str) -> Result<(), String> {
+    if value.is_empty()
+        || value.len() > 128
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+    {
+        Err("Remote access is unavailable in this webview.".into())
+    } else {
+        Ok(())
+    }
+}
+
+pub(crate) fn is_remote_view_window_label(value: &str) -> bool {
+    value.strip_prefix("remoteview").is_some_and(|identity| {
+        identity.len() == 32
+            && identity
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
+}
+
+#[derive(Clone)]
+struct FirstPartyWebviewOrigin {
+    scheme: String,
+    host: String,
+    port: Option<u16>,
+}
+
+impl FirstPartyWebviewOrigin {
+    fn from_url(url: &tauri::Url) -> Option<Self> {
+        if !is_first_party_entry_path(url) || !url.username().is_empty() || url.password().is_some()
+        {
+            return None;
+        }
+        Some(Self {
+            scheme: url.scheme().to_owned(),
+            host: url.host_str()?.to_ascii_lowercase(),
+            port: url.port(),
+        })
+    }
+
+    fn allows(&self, url: &tauri::Url) -> bool {
+        is_first_party_entry_path(url)
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.scheme() == self.scheme
+            && url
+                .host_str()
+                .is_some_and(|host| host.eq_ignore_ascii_case(&self.host))
+            && url.port() == self.port
+    }
+}
+
+fn is_first_party_entry_path(url: &tauri::Url) -> bool {
+    matches!(url.path(), "/" | "/index.html")
+}
+
+#[tauri::command]
+pub fn remote_v2_open_view(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+    host_id: String,
+    workspace_id: String,
+) -> Result<(), String> {
+    crate::shared_host::trusted_full_window(&window, &webview)?;
+    if !valid_uuid(&host_id) || !valid_uuid(&workspace_id) {
+        return Err("Invalid remote workspace reference.".into());
+    }
+    let source_url = webview
+        .url()
+        .map_err(|_| "The desktop application URL is unavailable.")?;
+    let app_origin = FirstPartyWebviewOrigin::from_url(&source_url)
+        .ok_or("Remote workspace windows require the first-party application page.")?;
+
+    let mut config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == "main")
+        .cloned()
+        .ok_or("The desktop window configuration is unavailable.")?;
+    let label = format!("remoteview{}", new_uuid()?.replace('-', ""));
+    validate_window_label(&label)?;
+    config.create = false;
+    config.label = label;
+    config.title = "Remote workspace".into();
+    config.url = tauri::WebviewUrl::App(
+        format!("index.html?host={host_id}&workspace={workspace_id}").into(),
+    );
+    config.decorations = true;
+    config.transparent = false;
+    config.visible = true;
+
+    tauri::WebviewWindowBuilder::from_config(&app, &config)
+        .map_err(|_| "The remote workspace window could not be prepared.")?
+        .on_navigation(move |url| app_origin.allows(url))
+        .build()
+        .map_err(|_| "The remote workspace window could not be opened.")?;
+    Ok(())
+}
+
+fn new_uuid() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| "Secure randomness is unavailable.")?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    ))
+}
+
+fn valid_uuid(value: &str) -> bool {
+    value.len() == 36
+        && value.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_remote_view_window_label, FirstPartyWebviewOrigin};
+
+    #[test]
+    fn remote_view_event_targets_match_only_generated_window_labels() {
+        assert!(is_remote_view_window_label(
+            "remoteview0123456789abcdef0123456789abcdef"
+        ));
+        assert!(!is_remote_view_window_label(
+            "remoteview0123456789ABCDEF0123456789ABCDEF"
+        ));
+        assert!(!is_remote_view_window_label(
+            "remoteview0123456789abcdef0123456789abcde"
+        ));
+        assert!(!is_remote_view_window_label(
+            "browser-remoteview0123456789abcdef0123456789abcdef"
+        ));
+    }
+
+    #[test]
+    fn remote_view_navigation_stays_on_its_first_party_entry_origin() {
+        let source = tauri::Url::parse("http://127.0.0.1:1420/index.html").unwrap();
+        let origin = FirstPartyWebviewOrigin::from_url(&source).unwrap();
+
+        assert!(origin.allows(
+            &tauri::Url::parse("http://127.0.0.1:1420/index.html?host=host&workspace=workspace")
+                .unwrap()
+        ));
+        assert!(origin.allows(&tauri::Url::parse("http://127.0.0.1:1420/").unwrap()));
+        assert!(!origin.allows(&tauri::Url::parse("http://127.0.0.1:1421/index.html").unwrap()));
+        assert!(!origin.allows(&tauri::Url::parse("http://localhost:1420/index.html").unwrap()));
+        assert!(
+            !origin.allows(&tauri::Url::parse("http://user@127.0.0.1:1420/index.html").unwrap())
+        );
+        assert!(!origin.allows(&tauri::Url::parse("http://127.0.0.1:1420/plugin/content").unwrap()));
+    }
+
+    #[test]
+    fn remote_view_navigation_accepts_platform_application_urls() {
+        for source in [
+            "tauri://localhost/index.html",
+            "http://tauri.localhost/index.html",
+        ] {
+            let source = tauri::Url::parse(source).unwrap();
+            let origin = FirstPartyWebviewOrigin::from_url(&source).unwrap();
+
+            assert!(origin.allows(&source));
+        }
+    }
+}

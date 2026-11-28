@@ -14,9 +14,9 @@ import "./dialog-ui.css";
 import "./settings.css";
 
 const App = lazy(() => import("./App"));
-const DesktopRemoteV2Client = lazy(() =>
-  import("./desktop-v2-client").then(({ DesktopRemoteV2Client }) => ({
-    default: DesktopRemoteV2Client,
+const DesktopRemote = lazy(() =>
+  import("./desktop-remote").then(({ DesktopRemote }) => ({
+    default: DesktopRemote,
   })),
 );
 const remoteViewParams = new URLSearchParams(location.search);
@@ -74,11 +74,7 @@ function RemoteV2ViewEntry() {
       </SettingsNotice>
     );
   return (
-    <DesktopRemoteV2Client
-      available
-      entry="workspace"
-      initialTarget={initialTarget}
-    />
+    <DesktopRemote available entry="workspace" initialTarget={initialTarget} />
   );
 }
 

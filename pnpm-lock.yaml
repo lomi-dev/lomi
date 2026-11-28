@@ -80,12 +80,6 @@ importers:
       '@lomi-dev/plugin-sdk':
         specifier: file:vendor/plugin-sdk/lomi-dev-plugin-sdk-1.1.0-alpha.2.tgz
         version: file:vendor/plugin-sdk/lomi-dev-plugin-sdk-1.1.0-alpha.2.tgz(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@lomi/authority-crypto-wasm':
-        specifier: file:../remote-web/packages/authority-crypto-wasm
-        version: file:../remote-web/packages/authority-crypto-wasm
-      '@lomi/protocol-codec-wasm':
-        specifier: file:../remote-web/packages/protocol-codec-wasm
-        version: file:../remote-web/packages/protocol-codec-wasm
       '@lomi/remote-contracts':
         specifier: file:../lomi-remote/packages/remote-contracts
         version: file:../lomi-remote/packages/remote-contracts
@@ -523,12 +517,6 @@ packages:
         optional: true
       react-dom:
         optional: true
-
-  '@lomi/authority-crypto-wasm@file:../remote-web/packages/authority-crypto-wasm':
-    resolution: {directory: ../remote-web/packages/authority-crypto-wasm, type: directory}
-
-  '@lomi/protocol-codec-wasm@file:../remote-web/packages/protocol-codec-wasm':
-    resolution: {directory: ../remote-web/packages/protocol-codec-wasm, type: directory}
 
   '@lomi/remote-contracts@file:../lomi-remote/packages/remote-contracts':
     resolution: {directory: ../lomi-remote/packages/remote-contracts, type: directory}
@@ -2138,10 +2126,6 @@ snapshots:
     optionalDependencies:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-
-  '@lomi/authority-crypto-wasm@file:../remote-web/packages/authority-crypto-wasm': {}
-
-  '@lomi/protocol-codec-wasm@file:../remote-web/packages/protocol-codec-wasm': {}
 
   '@lomi/remote-contracts@file:../lomi-remote/packages/remote-contracts': {}
 

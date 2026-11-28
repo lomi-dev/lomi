@@ -33,6 +33,7 @@ impl AuthConfig {
         }
     }
 
+    #[cfg(feature = "remote-host")]
     pub fn is_host_identity_origin(&self) -> bool {
         crate::desktop_runtime::shared_host_enabled()
             && option_env!("LOMI_HOST_IDENTITY_ORIGIN") == Some(self.origin.as_str())

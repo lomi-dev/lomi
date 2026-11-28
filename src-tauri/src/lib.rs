@@ -63,7 +63,7 @@ mod project_write_guard;
 mod remote_client;
 #[cfg(feature = "remote-host")]
 mod remote_core;
-mod remote_v2;
+mod remote_view;
 #[cfg(unix)]
 mod settings_control;
 mod settings_window;
@@ -234,7 +234,6 @@ pub fn run() {
         .manage(plugins::Plugins::default())
         .manage(settings_window::SettingsTabs::default())
         .manage(shared_host::SharedHost::default())
-        .manage(remote_v2::RemoteV2::default())
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -526,21 +525,7 @@ pub fn run() {
                 shared_host::shared_host_register_shell_profile,
                 shared_host::shared_host_terminal_aliases,
                 shared_host::shared_host_save_terminal_alias,
-                remote_v2::remote_v2_request,
-                remote_v2::remote_v2_account_id,
-                remote_v2::remote_v2_open_view,
-                remote_v2::remote_v2_authorize_consumer,
-                remote_v2::remote_v2_existing_window_identity,
-                remote_v2::remote_v2_register_consumer_window,
-                remote_v2::remote_v2_clear_revoked_consumer_window,
-                remote_v2::remote_v2_channel_open,
-                remote_v2::remote_v2_channel_send,
-                remote_v2::remote_v2_channel_close,
-                remote_v2::remote_v2_terminal_claim,
-                remote_v2::remote_v2_terminal_input,
-                remote_v2::remote_v2_terminal_resize,
-                remote_v2::remote_v2_terminal_release,
-                remote_v2::remote_v2_terminal_focus,
+                remote_view::remote_v2_open_view,
                 #[cfg(feature = "remote-host")]
                 remote_core::remote_v2_core_start,
                 #[cfg(feature = "remote-host")]
@@ -549,6 +534,8 @@ pub fn run() {
                 remote_core::remote_v2_core_renew,
                 #[cfg(feature = "remote-host")]
                 remote_core::remote_v2_core_wipe,
+                #[cfg(feature = "remote-host")]
+                remote_core::remote_v2_core_authorize,
                 #[cfg(feature = "remote-host")]
                 remote_core::remote_client_open,
                 #[cfg(feature = "remote-host")]

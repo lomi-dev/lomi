@@ -31,17 +31,19 @@ or acronym.
   for explicit recovery in a Host-enabled build.
 - The shared Remote core (`lomi-remote-core`, plan-1.0 P2.19) runs natively in
   `src-tauri/src/remote_core/` (`remote-host` feature, and the build pins
-  `LOMI_REMOTE_CONTRACT_HASH`; the UI switch is `LOMI_REMOTE_CORE=1` at
-  `vite build`). A sans-I/O `engine` owns the link and the Host directory; the
+  `LOMI_REMOTE_CONTRACT_HASH`). A sans-I/O `engine` owns the link and the Host directory; the
   actor performs `POST /remote/session` with the desktop bearer (never in the
   webview), the relay link (`/relay` on the pinned relay origin) and keeps the
   sealed directory in `app_data/remote-core/directory.bin` with its key in the
   OS keychain. Sign-out, revoke, another local user or Remote account destroy
   key and blob. The list is fresh only while the link is ready and heard from
-  within 8 s; 16 s without confirmation sets `degraded`, which re-enables the
-  inventory reads. Token renewal uses the core's lead and minimum interval. The
-  webview reads state through `remote_v2_core_*` commands; `src/remote-core-instance.ts`
-  replaces Remote Web's `core/instance` in that bundle so there is one core.
+  within 8 s; 16 s without confirmation sets `degraded`. Token renewal uses the
+  core's lead and minimum interval. The webview reads state through
+  `remote_v2_core_*` commands (`src/remote-core-instance.ts`); the session
+  exchange answers 401 until `remote_v2_core_authorize` has authorized the
+  desktop session. `src/desktop-remote.tsx` is the one Remote view (Settings
+  and the separate workspace window of `remote_view.rs`); both run Remote
+  Web's `TunnelWorkspace` over the device tunnel.
 - The same actor owns the device tunnels (plan-1.0 P3c, `remote_client.rs`).
   The core's link, directory and tunnels are bridge handles (`remote_core/bridge.rs`,
   the boundary web and mobile use). This install's device identity (97-byte seed,
@@ -51,7 +53,6 @@ or acronym.
   (`kind u8 | stream u32 BE | bytes`; `remote_client_open/op/send`); opening a
   tunnel refuses an unpinned or changed Host key until the owner accepts it.
   `src/remote-client.ts` exposes the port shape Remote Web's `HostTunnel` takes.
-  The legacy `remote_v2.rs` view stays until the web panels run on that port.
   `host_devices.rs` is the Settings, Remote device approval window over the local
   Host IPC (`devices.*`); the Host never shows the approval code, the owner types
   the one the device shows. Debug builds can log a tunnel run with
