@@ -7,25 +7,29 @@
 //! `app_data` with its key in the OS keychain. The webview only receives state and timing
 //! marks over a Tauri channel, so Rust is the single source of truth for the Host list.
 
-mod engine;
-mod vault;
+pub(crate) mod bridge;
+pub(crate) mod engine;
+pub(crate) mod vault;
 
 use crate::auth::controller::CoreIdentity;
-use engine::{CoreState, Engine, Exchange, Ids, NameHint, Out, Status, RETRY_MS};
+use crate::remote_client::{self, Router, Sink};
+use engine::{CoreState, DeviceInfo, Engine, Exchange, Ids, NameHint, Out, Status, RETRY_MS};
 use futures_util::{SinkExt, StreamExt};
-use lomi_remote_core::directory::Directory;
 use lomi_remote_core::link::Now;
 use serde::Serialize;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{ipc::Channel as IpcChannel, Manager, State, Webview, Window};
+use tauri::{
+    ipc::{Channel as IpcChannel, InvokeResponseBody},
+    Manager, State, Webview, Window,
+};
 use tokio::sync::{mpsc, oneshot};
 #[cfg(not(debug_assertions))]
 use tokio_tungstenite::connect_async;
 #[cfg(debug_assertions)]
 use tokio_tungstenite::connect_async_tls_with_config;
 use tokio_tungstenite::tungstenite::Message;
-use vault::{FileVault, KeyringStore, Vault};
+use vault::{FileVault, KeyringStore, SecretStore as Vault_SecretStore, Vault};
 
 const WIPE_RETRY: Duration = Duration::from_secs(5);
 /// Least time between two session exchanges that the user or a repeated start asks for.
@@ -77,11 +81,39 @@ pub(crate) enum CoreEvent {
 
 enum Cmd {
     Subscribe(IpcChannel<CoreEvent>),
-    Start { expected_account: Option<String> },
+    Start {
+        expected_account: Option<String>,
+    },
     AuthChanged,
     Names(Vec<NameHint>),
     Renew,
     Wipe(oneshot::Sender<bool>),
+    /// Account and device ids of the directory in use, for the device identity.
+    Ids(oneshot::Sender<Option<Ids>>),
+    TunnelOpen {
+        host_id: String,
+        device: DeviceInfo,
+        seed: zeroize::Zeroizing<Vec<u8>>,
+        sink: TunnelSink,
+        reply: oneshot::Sender<Result<u32, String>>,
+    },
+    TunnelOp {
+        tunnel: u32,
+        op: String,
+        args: serde_json::Value,
+        bytes: Vec<u8>,
+        reply: oneshot::Sender<Result<Option<u32>, String>>,
+    },
+    AcceptHostKey(String),
+}
+
+/// The binary Tauri channel of one tunnel.
+pub(crate) struct TunnelSink(IpcChannel<InvokeResponseBody>);
+
+impl Sink for TunnelSink {
+    fn deliver(&self, frame: Vec<u8>) -> bool {
+        self.0.send(InvokeResponseBody::Raw(frame)).is_ok()
+    }
 }
 
 enum Io {
@@ -97,17 +129,18 @@ enum Io {
 /// worker thread performs them in order and the actor never waits for it.
 enum VaultJob {
     Load(String),
-    Persist(Ids, Directory),
+    Persist(Ids, u32),
     Wipe,
 }
 
 enum VaultEvent {
-    Loaded(Result<Option<(Ids, Directory)>, ()>),
+    Loaded(Result<Option<(Ids, u32)>, ()>),
     Wiped(bool),
 }
 
 fn vault_worker(
     mut vault: Box<dyn Vault>,
+    device: Box<dyn Vault_SecretStore>,
     jobs: std::sync::mpsc::Receiver<VaultJob>,
     io: mpsc::UnboundedSender<Io>,
 ) {
@@ -118,10 +151,15 @@ fn vault_worker(
             )),
             VaultJob::Persist(ids, dir) => {
                 // Best effort: the next change seals again.
-                let _ = vault::persist(&mut *vault, &ids, &dir);
+                let _ = vault::persist(&mut *vault, &ids, dir);
                 None
             }
-            VaultJob::Wipe => Some(VaultEvent::Wiped(vault.wipe().is_ok())),
+            // The device identity goes with the directory: logout, revoke and a changed account
+            // leave nothing of this install's Remote identity in the keychain.
+            VaultJob::Wipe => {
+                let (dir, id) = (vault.wipe().is_ok(), device.delete().is_ok());
+                Some(VaultEvent::Wiped(dir && id))
+            }
         };
         if let Some(event) = event {
             let _ = io.send(Io::Vault(event));
@@ -137,6 +175,8 @@ enum SockCmd {
 #[derive(Default)]
 pub(crate) struct RemoteCore {
     tx: Mutex<Option<mpsc::UnboundedSender<Cmd>>>,
+    /// One device creation and registration at a time.
+    device: tokio::sync::Mutex<()>,
 }
 
 impl RemoteCore {
@@ -158,8 +198,9 @@ impl RemoteCore {
             .join("remote-core")
             .join("directory.bin");
         let vault = FileVault::new(dir, KeyringStore::new(keyring_service()));
+        let device = KeyringStore::with_account(keyring_service(), "device-identity");
         let (tx, rx) = mpsc::unbounded_channel();
-        let actor = Actor::new(auth.clone(), Box::new(vault), hash, link);
+        let actor = Actor::new(auth.clone(), Box::new(vault), Box::new(device), hash, link);
         tauri::async_runtime::spawn(actor.run(rx));
         *slot = Some(tx.clone());
         Ok(tx)
@@ -193,6 +234,7 @@ struct Actor {
     vault: std::sync::mpsc::Sender<VaultJob>,
     link: String,
     subs: Vec<IpcChannel<CoreEvent>>,
+    router: Router<TunnelSink>,
     clock: Instant,
     io_tx: mpsc::UnboundedSender<Io>,
     io_rx: Option<mpsc::UnboundedReceiver<Io>>,
@@ -216,6 +258,7 @@ impl Actor {
     fn new(
         auth: crate::auth::AuthController,
         vault: Box<dyn Vault>,
+        device: Box<dyn Vault_SecretStore>,
         hash: &str,
         link: String,
     ) -> Self {
@@ -225,13 +268,14 @@ impl Actor {
         let (io_tx, io_rx) = mpsc::unbounded_channel();
         let (vault_tx, vault_rx) = std::sync::mpsc::channel();
         let worker_io = io_tx.clone();
-        std::thread::spawn(move || vault_worker(vault, vault_rx, worker_io));
+        std::thread::spawn(move || vault_worker(vault, device, vault_rx, worker_io));
         Self {
             auth,
             engine: Engine::new(hash, u64::from_le_bytes(seed)),
             vault: vault_tx,
             link,
             subs: Vec::new(),
+            router: Router::default(),
             clock: Instant::now(),
             io_tx,
             io_rx: Some(io_rx),
@@ -341,6 +385,59 @@ impl Actor {
             Cmd::Wipe(reply) => {
                 self.wipe(Status::SignedOut);
                 self.wipe_waiters.push(reply);
+            }
+            Cmd::Ids(reply) => {
+                let _ = reply.send(self.engine.ids().cloned());
+            }
+            Cmd::TunnelOpen {
+                host_id,
+                device,
+                seed,
+                sink,
+                reply,
+            } => {
+                let mut random = zeroize::Zeroizing::new([0u8; 32]);
+                {
+                    use ring::rand::SecureRandom;
+                    let _ = ring::rand::SystemRandom::new().fill(&mut random[..]);
+                }
+                let now = self.now();
+                let _ = reply.send(
+                    match self
+                        .engine
+                        .open_tunnel(&host_id, &device, &seed, &random, now)
+                    {
+                        Ok((tunnel, outs)) => {
+                            // Registered first: the handshake events are in `outs`.
+                            self.router.add(tunnel, sink);
+                            self.apply(outs);
+                            Ok(tunnel)
+                        }
+                        Err(code) => Err(code),
+                    },
+                );
+            }
+            Cmd::TunnelOp {
+                tunnel,
+                op,
+                args,
+                bytes,
+                reply,
+            } => {
+                let now = self.now();
+                let _ = reply.send(
+                    match self.engine.tunnel_op(tunnel, &op, args, &bytes, now) {
+                        Ok((stream, outs)) => {
+                            self.apply(outs);
+                            Ok(stream)
+                        }
+                        Err(code) => Err(code),
+                    },
+                );
+            }
+            Cmd::AcceptHostKey(host_id) => {
+                let outs = self.engine.accept_host_key(&host_id, self.now());
+                self.apply(outs);
             }
         }
     }
@@ -565,6 +662,21 @@ impl Actor {
                 Out::NeedTokenLater(ms) => {
                     self.request_session(Some(Duration::from_millis(ms)));
                 }
+                Out::Tunnel(record) => {
+                    // The window of this tunnel is gone: end the tunnel too.
+                    if let Some(tunnel) = self.router.route(record) {
+                        let now = self.now();
+                        if let Ok((_, outs)) = self.engine.tunnel_op(
+                            tunnel,
+                            "tunnel.close",
+                            serde_json::json!({}),
+                            &[],
+                            now,
+                        ) {
+                            self.apply(outs);
+                        }
+                    }
+                }
                 Out::State(state) => self.broadcast(CoreEvent::State { state }),
                 Out::Mark(name, detail) => self.broadcast(CoreEvent::Mark {
                     name,
@@ -729,6 +841,169 @@ pub(crate) async fn remote_v2_core_wipe(
         Ok(Ok(true)) => Ok(()),
         _ => Err("The Remote directory could not be fully erased yet.".into()),
     }
+}
+
+// ---- tunnel commands (plan-1.0 P3c) ----
+
+impl remote_client::DeviceHttp for crate::auth::AuthController {
+    async fn post(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<(u16, serde_json::Value), String> {
+        let bytes = serde_json::to_vec(body).map_err(|_| "DEVICE_REQUEST".to_owned())?;
+        let (_, status, answer) = self
+            .remote_core_post(path, bytes)
+            .await
+            .map_err(|e| e.code)?;
+        Ok((status, serde_json::from_slice(&answer).unwrap_or_default()))
+    }
+}
+
+fn valid_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text
+            .bytes()
+            .all(|b| b == b'-' || b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+async fn ask<T>(
+    tx: &mpsc::UnboundedSender<Cmd>,
+    make: impl FnOnce(oneshot::Sender<T>) -> Cmd,
+) -> Result<T, String> {
+    let (reply, answer) = oneshot::channel();
+    tx.send(make(reply))
+        .map_err(|_| "Remote core is unavailable.".to_owned())?;
+    answer
+        .await
+        .map_err(|_| "Remote core is unavailable.".to_owned())
+}
+
+/// Opens the device tunnel to a Host (registering this install's device first). Frames of
+/// the tunnel arrive on `events` as raw bytes (see `remote_client::frame`); returns the
+/// tunnel handle. The core must be started (`remote_v2_core_start`) and its link ready.
+#[tauri::command]
+pub(crate) async fn remote_client_open(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+    core: State<'_, RemoteCore>,
+    auth: State<'_, crate::auth::AuthController>,
+    host_id: String,
+    events: IpcChannel<InvokeResponseBody>,
+) -> Result<u32, String> {
+    trusted(&window, &webview)?;
+    if !valid_uuid(&host_id) {
+        return Err("INVALID_HOST".into());
+    }
+    let tx = core.sender(&app, &auth)?;
+    let ids = ask(&tx, Cmd::Ids)
+        .await?
+        .ok_or("DEVICE_UNAVAILABLE".to_owned())?;
+    let (device, seed) = {
+        let _one_at_a_time = core.device.lock().await;
+        let store = KeyringStore::with_account(keyring_service(), "device-identity");
+        remote_client::ensure_device(&store, &*auth, &ids.account, &ids.device).await?
+    };
+    ask(&tx, |reply| Cmd::TunnelOpen {
+        host_id,
+        device,
+        seed,
+        sink: TunnelSink(events),
+        reply,
+    })
+    .await?
+}
+
+/// `tunnel.openStream`, `tunnel.closeStream`, `tunnel.close`, `tunnel.cursors`. Answers the
+/// stream id of an opened stream.
+#[tauri::command]
+pub(crate) async fn remote_client_op(
+    window: Window,
+    webview: Webview,
+    core: State<'_, RemoteCore>,
+    tunnel: u32,
+    op: String,
+    args: Option<serde_json::Value>,
+) -> Result<Option<u32>, String> {
+    trusted(&window, &webview)?;
+    if op == "tunnel.send" {
+        return Err("tunnel.send takes a raw body".into());
+    }
+    tunnel_op(&core, tunnel, op, args.unwrap_or_default(), Vec::new()).await
+}
+
+/// One logical message on a stream: the raw request body, with `tunnel` and `stream` headers.
+#[tauri::command]
+pub(crate) async fn remote_client_send(
+    window: Window,
+    webview: Webview,
+    core: State<'_, RemoteCore>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    trusted(&window, &webview)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("A raw body is required.".into());
+    };
+    let number = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u32>().ok())
+            .ok_or_else(|| "INVALID_STREAM".to_owned())
+    };
+    let (tunnel, stream) = (number("tunnel")?, number("stream")?);
+    tunnel_op(
+        &core,
+        tunnel,
+        "tunnel.send".into(),
+        serde_json::json!({ "stream": stream }),
+        bytes.clone(),
+    )
+    .await
+    .map(|_| ())
+}
+
+async fn tunnel_op(
+    core: &RemoteCore,
+    tunnel: u32,
+    op: String,
+    args: serde_json::Value,
+    bytes: Vec<u8>,
+) -> Result<Option<u32>, String> {
+    let tx = core
+        .tx
+        .lock()
+        .ok()
+        .and_then(|s| s.clone())
+        .ok_or("TUNNEL_CLOSED".to_owned())?;
+    ask(&tx, |reply| Cmd::TunnelOp {
+        tunnel,
+        op,
+        args,
+        bytes,
+        reply,
+    })
+    .await?
+}
+
+/// The owner accepted a changed Host key after an explicit decision.
+#[tauri::command]
+pub(crate) fn remote_client_accept_host_key(
+    window: Window,
+    webview: Webview,
+    core: State<'_, RemoteCore>,
+    host_id: String,
+) -> Result<(), String> {
+    trusted(&window, &webview)?;
+    if !valid_uuid(&host_id) {
+        return Err("INVALID_HOST".into());
+    }
+    if let Some(tx) = core.tx.lock().ok().and_then(|s| s.clone()) {
+        let _ = tx.send(Cmd::AcceptHostKey(host_id));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

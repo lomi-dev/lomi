@@ -620,6 +620,16 @@ impl AuthController {
         &self,
         body: Vec<u8>,
     ) -> Result<(RemoteBinding, u16, Vec<u8>), RemoteHttpError> {
+        self.remote_core_post("/remote/session", body).await
+    }
+
+    /// `POST` of the core's session or device registration with the desktop bearer.
+    #[cfg(feature = "remote-host")]
+    pub(crate) async fn remote_core_post(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<(RemoteBinding, u16, Vec<u8>), RemoteHttpError> {
         if !crate::desktop_runtime::shared_host_enabled() {
             return Err(RemoteHttpError::local_code("REMOTE_DISABLED"));
         }
@@ -650,7 +660,7 @@ impl AuthController {
             .api
             .as_ref()
             .ok_or_else(|| RemoteHttpError::local_code("SERVICE_UNAVAILABLE"))?
-            .remote_core_session(token.exposed(), body)
+            .remote_core_post(token.exposed(), path, body)
             .await;
         let current = self
             .remote_binding()

@@ -1,0 +1,395 @@
+//! Desktop client of the shared Remote core (plan-1.0 P3c): the adapter between the core's
+//! device tunnel and the webview. Three small parts, all independent of Tauri so they are
+//! unit tested here:
+//!
+//! * [`frame`]: the binary format of what a tunnel sends to the UI over a Tauri channel;
+//! * [`Router`]: delivers the tunnel records of the core to the channel of their tunnel;
+//! * [`ensure_device`]: this install's device identity. The 97-byte seed lives only in the
+//!   OS keychain (never on disk or in the webview), is made by the core (`device.create`)
+//!   and registered with `POST /remote/devices` (challenge, then the core's signature).
+//!
+//! The actor in `remote_core` owns the link and the tunnels; this module has no state of
+//! its own beyond what it is handed.
+
+use crate::remote_core::bridge::{self, Fail};
+use crate::remote_core::engine::{core_id, DeviceInfo, TunnelOut};
+use crate::remote_core::vault::SecretStore;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::future::Future;
+use zeroize::Zeroizing;
+
+const SEED_BYTES: usize = 97;
+
+/// Frames sent to the UI: `kind u8 | stream u32 BE | bytes`.
+/// Kind 1 is one logical stream message (raw bytes); kind 2 an event (JSON in `bytes`,
+/// stream 0), such as `tunnelState`, `controlPending` or `streamStarted`.
+pub mod frame {
+    pub const MESSAGE: u8 = 1;
+    pub const EVENT: u8 = 2;
+
+    pub fn encode(kind: u8, stream: u32, bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(5 + bytes.len());
+        out.push(kind);
+        out.extend(stream.to_be_bytes());
+        out.extend(bytes);
+        out
+    }
+}
+
+/// Where the frames of one tunnel go (a Tauri channel; a recorder in tests).
+pub trait Sink {
+    /// False when the receiver is gone.
+    fn deliver(&self, frame: Vec<u8>) -> bool;
+}
+
+/// Routes tunnel records to the sink of their tunnel by handle.
+pub struct Router<S> {
+    sinks: HashMap<u32, S>,
+}
+
+impl<S: Sink> Default for Router<S> {
+    fn default() -> Self {
+        Self {
+            sinks: HashMap::new(),
+        }
+    }
+}
+
+impl<S: Sink> Router<S> {
+    pub fn add(&mut self, tunnel: u32, sink: S) {
+        self.sinks.insert(tunnel, sink);
+    }
+
+    /// Delivers one record. A closed tunnel's sink is dropped after its last event. Returns
+    /// the tunnel when its receiver is gone and the tunnel should be closed.
+    pub fn route(&mut self, out: TunnelOut) -> Option<u32> {
+        let (tunnel, frame, closed) = match out {
+            TunnelOut::Message {
+                tunnel,
+                stream,
+                bytes,
+            } => (tunnel, frame::encode(frame::MESSAGE, stream, &bytes), false),
+            TunnelOut::Event { tunnel, event } => {
+                let closed = event["type"] == "tunnelState" && event["state"] == "closed";
+                let body = serde_json::to_vec(&event).unwrap_or_default();
+                (tunnel, frame::encode(frame::EVENT, 0, &body), closed)
+            }
+        };
+        let alive = self.sinks.get(&tunnel).map(|s| s.deliver(frame))?;
+        if closed {
+            self.sinks.remove(&tunnel);
+            None
+        } else if !alive {
+            self.sinks.remove(&tunnel);
+            Some(tunnel)
+        } else {
+            None
+        }
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.sinks.len()
+    }
+}
+
+/// What the keychain item holds: public bundle and secret seed of this install's device.
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    account: String,
+    device: String,
+    /// Hex of the 97-byte seed blob.
+    seed: String,
+    bundle: Value,
+    registered: bool,
+    auth_epoch: u64,
+}
+
+fn unhex(text: &str) -> Option<Zeroizing<Vec<u8>>> {
+    if !text.len().is_multiple_of(2) || !text.is_ascii() {
+        return None;
+    }
+    let mut out = Zeroizing::new(Vec::with_capacity(text.len() / 2));
+    for i in (0..text.len()).step_by(2) {
+        out.push(u8::from_str_radix(&text[i..i + 2], 16).ok()?);
+    }
+    Some(out)
+}
+
+fn hex(bytes: &[u8]) -> Zeroizing<String> {
+    Zeroizing::new(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// `POST` of JSON to the Remote API with the desktop bearer.
+pub trait DeviceHttp {
+    fn post(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> impl Future<Output = Result<(u16, Value), String>> + Send;
+}
+
+fn load(store: &dyn SecretStore, account: &str, device: &str) -> Option<Stored> {
+    let text = store.get().ok()??;
+    let stored: Stored = serde_json::from_str(&text).ok()?;
+    let seed = unhex(&stored.seed)?;
+    (stored.account == account && stored.device == device && seed.len() == SEED_BYTES)
+        .then_some(stored)
+}
+
+fn save(store: &dyn SecretStore, stored: &Stored) -> Result<(), Fail> {
+    let text = Zeroizing::new(serde_json::to_string(stored).map_err(|_| "DEVICE_STORE")?);
+    store.set(&text).map_err(|_| "DEVICE_STORE".to_owned())
+}
+
+fn create(account: &str, device: &str) -> Result<Stored, Fail> {
+    use ring::rand::SecureRandom;
+    let mut random = Zeroizing::new([0u8; 96]);
+    ring::rand::SystemRandom::new()
+        .fill(&mut random[..])
+        .map_err(|_| "DEVICE_CREATE_FAILED".to_owned())?;
+    let args = json!({
+        "accountId": core_id(account), "deviceId": core_id(device), "random": &*hex(&*random),
+    });
+    let data = Zeroizing::new(bridge::call(0, "device.create", &args, &[])?);
+    // Record 1: `{bundle, fingerprint}`; record 2: the seed blob.
+    let records = bridge::raw_records(&data);
+    let info = records
+        .iter()
+        .find(|(t, _)| *t == 1)
+        .and_then(|(_, b)| serde_json::from_slice::<Value>(b).ok());
+    let seed = records.iter().find(|(t, _)| *t == 2).map(|(_, b)| *b);
+    match (info, seed) {
+        (Some(info), Some(seed)) if seed.len() == SEED_BYTES => Ok(Stored {
+            account: account.to_owned(),
+            device: device.to_owned(),
+            seed: hex(seed).to_string(),
+            bundle: info["bundle"].clone(),
+            registered: false,
+            auth_epoch: 1,
+        }),
+        _ => Err("DEVICE_CREATE_FAILED".to_owned()),
+    }
+}
+
+/// This install's registered device identity for the session's account and device ids, and
+/// its seed (wipe it after the `tunnel.new` it is for). Created and registered on first use.
+pub async fn ensure_device(
+    store: &(impl SecretStore + Sync),
+    http: &impl DeviceHttp,
+    account: &str,
+    device: &str,
+) -> Result<(DeviceInfo, Zeroizing<Vec<u8>>), Fail> {
+    if device == "unregistered" {
+        return Err("DEVICE_UNAVAILABLE".to_owned());
+    }
+    let mut stored = match load(store, account, device) {
+        Some(s) => s,
+        None => {
+            let s = create(account, device)?;
+            save(store, &s)?;
+            s
+        }
+    };
+    let seed = unhex(&stored.seed).ok_or("DEVICE_STORE")?;
+    if !stored.registered {
+        let first = http
+            .post("/remote/devices", &json!({ "bundle": stored.bundle }))
+            .await?;
+        let challenge = match first {
+            (200, ref v) => v["challenge"].as_str().map(str::to_owned),
+            (s, _) => return Err(format!("DEVICE_REGISTRATION_{s}")),
+        }
+        .ok_or("DEVICE_REGISTRATION_BAD")?;
+        let args = json!({
+            "accountId": core_id(account), "deviceId": core_id(device), "challenge": challenge,
+        });
+        let signed = bridge::json_call(0, "device.signRegistration", &args, &seed)?;
+        let signature = signed["signature"].as_str().ok_or("DEVICE_SIGN")?;
+        let second = http
+            .post(
+                "/remote/devices",
+                &json!({ "bundle": stored.bundle, "challenge": challenge, "signature": signature }),
+            )
+            .await?;
+        let epoch = match second {
+            (200, ref v) if v["device"].is_object() => v["device"]["authEpoch"]
+                .as_str()
+                .and_then(|e| e.parse::<u64>().ok())
+                .or_else(|| v["device"]["authEpoch"].as_u64()),
+            (s, _) => return Err(format!("DEVICE_REGISTRATION_{s}")),
+        };
+        stored.registered = true;
+        stored.auth_epoch = epoch.filter(|e| *e > 0).unwrap_or(1);
+        save(store, &stored)?;
+    }
+    let info = DeviceInfo {
+        account: account.to_owned(),
+        bundle: stored.bundle.clone(),
+        auth_epoch: stored.auth_epoch,
+    };
+    Ok((info, seed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::remote_core::vault::tests::MemSecrets;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Rec(Arc<Mutex<Vec<Vec<u8>>>>, bool);
+
+    impl Sink for Rec {
+        fn deliver(&self, frame: Vec<u8>) -> bool {
+            self.0.lock().unwrap().push(frame);
+            !self.1
+        }
+    }
+
+    fn msg(tunnel: u32, stream: u32, bytes: &[u8]) -> TunnelOut {
+        TunnelOut::Message {
+            tunnel,
+            stream,
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    fn event(tunnel: u32, v: Value) -> TunnelOut {
+        TunnelOut::Event { tunnel, event: v }
+    }
+
+    #[test]
+    fn records_reach_only_the_sink_of_their_tunnel() {
+        let (a, b) = (Rec::default(), Rec::default());
+        let mut router = Router::default();
+        router.add(1, a.clone());
+        router.add(2, b.clone());
+        router.route(msg(1, 7, b"one"));
+        router.route(msg(2, 9, b"two"));
+        router.route(msg(3, 1, b"nobody"));
+        assert_eq!(*a.0.lock().unwrap(), vec![frame::encode(1, 7, b"one")]);
+        assert_eq!(*b.0.lock().unwrap(), vec![frame::encode(1, 9, b"two")]);
+        // Stream ids are big-endian after the kind byte.
+        assert_eq!(a.0.lock().unwrap()[0][..5], [1, 0, 0, 0, 7]);
+    }
+
+    #[test]
+    fn events_are_json_frames_and_a_closed_tunnel_loses_its_sink_after_the_report() {
+        let a = Rec::default();
+        let mut router = Router::default();
+        router.add(1, a.clone());
+        router.route(event(
+            1,
+            json!({"type": "controlPending", "code": "123456"}),
+        ));
+        let closed = json!({"type": "tunnelState", "state": "closed", "reason": "peer_closed"});
+        assert_eq!(router.route(event(1, closed)), None);
+        assert_eq!(router.len(), 0);
+        router.route(msg(1, 1, b"late"));
+        let frames = a.0.lock().unwrap();
+        assert_eq!(frames.len(), 2, "nothing is delivered after the close");
+        assert_eq!(frames[0][0], frame::EVENT);
+        let body: Value = serde_json::from_slice(&frames[0][5..]).unwrap();
+        assert_eq!(body["code"], "123456");
+    }
+
+    #[test]
+    fn a_gone_receiver_asks_for_the_tunnel_to_be_closed() {
+        let mut router = Router::default();
+        router.add(5, Rec(Arc::default(), true));
+        assert_eq!(router.route(msg(5, 1, b"x")), Some(5));
+        assert_eq!(router.len(), 0);
+    }
+
+    struct FakeHttp {
+        calls: Mutex<Vec<(String, Value)>>,
+        status: u16,
+    }
+
+    impl DeviceHttp for FakeHttp {
+        fn post(
+            &self,
+            path: &str,
+            body: &Value,
+        ) -> impl Future<Output = Result<(u16, Value), String>> + Send {
+            let step2 = body.get("signature").is_some();
+            self.calls
+                .lock()
+                .unwrap()
+                .push((path.to_owned(), body.clone()));
+            let status = self.status;
+            async move {
+                Ok(if step2 {
+                    (status, json!({"device": {"authEpoch": "4"}}))
+                } else {
+                    (status, json!({"challenge": "ab".repeat(32)}))
+                })
+            }
+        }
+    }
+
+    const ACC: &str = "11111111-1111-4111-8111-111111111111";
+    const DEV: &str = "22222222-2222-4222-8222-222222222222";
+
+    #[tokio::test]
+    async fn the_identity_is_made_once_registered_once_and_kept_in_the_keychain() {
+        let store = MemSecrets::default();
+        let http = FakeHttp {
+            calls: Mutex::default(),
+            status: 200,
+        };
+        let (info, seed) = ensure_device(&store, &http, ACC, DEV).await.unwrap();
+        assert_eq!((seed.len(), info.auth_epoch), (97, 4));
+        let calls = http.calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].0, "/remote/devices");
+        assert_eq!(calls[1].1["signature"].as_str().unwrap().len(), 128);
+        // The seed is in the keychain item, not in what the caller can persist elsewhere.
+        assert!(store
+            .value
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .contains(&*hex(&seed)));
+
+        // The second call finds it registered: no request, same identity.
+        let (again, seed2) = ensure_device(&store, &http, ACC, DEV).await.unwrap();
+        assert_eq!(http.calls.lock().unwrap().len(), 2);
+        assert_eq!((&again.bundle, &*seed2), (&info.bundle, &*seed));
+
+        // Another account or device on the same install gets a new identity.
+        let (other, _) = ensure_device(&store, &http, ACC, "33333333-3333-4333-8333-333333333333")
+            .await
+            .unwrap();
+        assert_ne!(other.bundle, again.bundle);
+    }
+
+    #[tokio::test]
+    async fn a_refused_registration_is_reported_and_not_marked_done() {
+        let store = MemSecrets::default();
+        let http = FakeHttp {
+            calls: Mutex::default(),
+            status: 403,
+        };
+        let err = ensure_device(&store, &http, ACC, DEV).await.err().unwrap();
+        assert_eq!(err, "DEVICE_REGISTRATION_403");
+        assert!(!store
+            .value
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .contains("\"registered\":true"));
+        assert_eq!(
+            ensure_device(&store, &http, ACC, "unregistered")
+                .await
+                .err()
+                .unwrap(),
+            "DEVICE_UNAVAILABLE"
+        );
+    }
+}

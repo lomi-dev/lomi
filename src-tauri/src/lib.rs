@@ -59,6 +59,8 @@ mod plugins;
 mod project_sources;
 mod project_write_guard;
 #[cfg(feature = "remote-host")]
+mod remote_client;
+#[cfg(feature = "remote-host")]
 mod remote_core;
 mod remote_v2;
 #[cfg(unix)]
@@ -540,6 +542,14 @@ pub fn run() {
                 remote_core::remote_v2_core_renew,
                 #[cfg(feature = "remote-host")]
                 remote_core::remote_v2_core_wipe,
+                #[cfg(feature = "remote-host")]
+                remote_core::remote_client_open,
+                #[cfg(feature = "remote-host")]
+                remote_core::remote_client_op,
+                #[cfg(feature = "remote-host")]
+                remote_core::remote_client_send,
+                #[cfg(feature = "remote-host")]
+                remote_core::remote_client_accept_host_key,
                 files::list_directory,
                 files::watch::watch_explorer_directories,
                 files::search::search_project,

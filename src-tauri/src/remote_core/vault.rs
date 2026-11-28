@@ -6,8 +6,9 @@
 //! extra field), so it is stored with the key in the keychain item and compared with the
 //! envelope on load: a swapped file cannot be attributed to another user.
 
+use super::bridge;
 use super::engine::Ids;
-use lomi_remote_core::directory::Key;
+use serde_json::json;
 use zeroize::Zeroizing;
 
 /// The key id the directory is sealed with. Every new directory gets a new random key, so
@@ -20,7 +21,7 @@ pub struct VaultError;
 
 pub struct Stored {
     pub ids: Ids,
-    pub key: Key,
+    pub key: Zeroizing<[u8; 32]>,
     pub blob: Vec<u8>,
 }
 
@@ -28,7 +29,7 @@ pub trait Vault: Send {
     /// The stored record, or `None` when there is none or it is unreadable (then it is wiped).
     fn load(&mut self) -> Result<Option<Stored>, VaultError>;
     /// The key for this directory; a new random one when the record belongs to other ids.
-    fn key(&mut self, ids: &Ids) -> Result<Key, VaultError>;
+    fn key(&mut self, ids: &Ids) -> Result<Zeroizing<[u8; 32]>, VaultError>;
     fn write(&mut self, ids: &Ids, blob: &[u8]) -> Result<(), VaultError>;
     /// Destroys the key, then the blob. An error means something may remain: retry later.
     fn wipe(&mut self) -> Result<(), VaultError>;
@@ -43,21 +44,26 @@ pub trait SecretStore: Send {
 
 pub struct KeyringStore {
     service: String,
+    account: &'static str,
 }
 
 impl KeyringStore {
     pub fn new(service: String) -> Self {
-        Self { service }
+        Self::with_account(service, "directory-key")
+    }
+
+    pub fn with_account(service: String, account: &'static str) -> Self {
+        Self { service, account }
     }
 
     fn entry(&self) -> Result<keyring::Entry, VaultError> {
-        crate::credential_store::entry(&self.service, "directory-key").map_err(|_| VaultError)
+        crate::credential_store::entry(&self.service, self.account).map_err(|_| VaultError)
     }
 }
 
 impl SecretStore for KeyringStore {
     fn get(&self) -> Result<Option<Zeroizing<String>>, VaultError> {
-        match crate::credential_store::get_password(&self.service, "directory-key", 256) {
+        match crate::credential_store::get_password(&self.service, self.account, 4096) {
             Ok(value) => Ok(Some(Zeroizing::new(value))),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(_) => Err(VaultError),
@@ -178,7 +184,7 @@ impl<S: SecretStore> Vault for FileVault<S> {
         };
         let stored = Stored {
             ids: ids.clone(),
-            key: Key::new(KEY_ID, *key),
+            key: key.clone(),
             blob: blob.to_vec(),
         };
         self.key = Some(key);
@@ -186,7 +192,7 @@ impl<S: SecretStore> Vault for FileVault<S> {
         Ok(Some(stored))
     }
 
-    fn key(&mut self, ids: &Ids) -> Result<Key, VaultError> {
+    fn key(&mut self, ids: &Ids) -> Result<Zeroizing<[u8; 32]>, VaultError> {
         if self.key_ids.as_ref() != Some(ids) || self.key.is_none() {
             let key = Self::random_key()?;
             // The key is stored before any blob it will seal exists.
@@ -195,7 +201,7 @@ impl<S: SecretStore> Vault for FileVault<S> {
             self.key_ids = Some(ids.clone());
         }
         let key = self.key.as_ref().ok_or(VaultError)?;
-        Ok(Key::new(KEY_ID, **key))
+        Ok(key.clone())
     }
 
     fn write(&mut self, ids: &Ids, blob: &[u8]) -> Result<(), VaultError> {
@@ -224,17 +230,23 @@ impl<S: SecretStore> Vault for FileVault<S> {
     }
 }
 
-/// Opens the stored directory for `user`; anything unreadable or owned by another user is wiped.
-pub fn open_for(
-    vault: &mut dyn Vault,
-    user: &str,
-) -> Result<Option<(Ids, lomi_remote_core::directory::Directory)>, VaultError> {
-    use lomi_remote_core::directory::Directory;
+/// Opens the stored directory for `user` as a core handle; anything unreadable or owned by
+/// another user is wiped.
+pub fn open_for(vault: &mut dyn Vault, user: &str) -> Result<Option<(Ids, u32)>, VaultError> {
     let Some(Stored { ids, key, blob }) = vault.load()? else {
         return Ok(None);
     };
     let opened = (ids.user == user)
-        .then(|| Directory::open(&blob, &ids.account, &ids.device, &[key], KEY_ID).ok())
+        .then(|| {
+            // `n u8 | n x (key_id u32 BE | key[32]) | blob`
+            let mut payload = Zeroizing::new(vec![1u8]);
+            payload.extend(KEY_ID.to_be_bytes());
+            payload.extend(key.iter());
+            payload.extend(&blob);
+            let args =
+                json!({ "accountId": ids.account, "deviceId": ids.device, "minKeyId": KEY_ID });
+            bridge::new_handle("directory.open", &args, &payload).ok()
+        })
         .flatten();
     match opened {
         Some(dir) => Ok(Some((ids, dir))),
@@ -242,19 +254,18 @@ pub fn open_for(
     }
 }
 
-/// Seals `dir` with the key of `ids` (created on first use) and stores it.
-pub fn persist(
-    vault: &mut dyn Vault,
-    ids: &Ids,
-    dir: &lomi_remote_core::directory::Directory,
-) -> Result<(), VaultError> {
+/// Seals the core directory `dir` with the key of `ids` (created on first use) and stores it.
+pub fn persist(vault: &mut dyn Vault, ids: &Ids, dir: u32) -> Result<(), VaultError> {
     use ring::rand::SecureRandom;
     let key = vault.key(ids)?;
-    let mut nonce = [0u8; lomi_remote_core::directory::NONCE_LEN];
+    let mut payload = Zeroizing::new(KEY_ID.to_be_bytes().to_vec());
+    payload.extend(key.iter());
+    let mut nonce = [0u8; 24];
     ring::rand::SystemRandom::new()
         .fill(&mut nonce)
         .map_err(|_| VaultError)?;
-    let blob = dir.seal(&key, nonce).map_err(|_| VaultError)?;
+    payload.extend(nonce);
+    let blob = bridge::call(dir, "directory.seal", &json!({}), &payload).map_err(|_| VaultError)?;
     vault.write(ids, &blob)
 }
 
@@ -323,7 +334,7 @@ pub mod tests {
         let mut again = FileVault::new(path.clone(), secrets.clone());
         let stored = again.load().unwrap().unwrap();
         assert_eq!((stored.ids, stored.blob), (ids("u"), b"sealed".to_vec()));
-        assert_eq!(stored.key.id, key.id);
+        assert_eq!(*stored.key, *key);
 
         again.wipe().unwrap();
         assert!(secrets.value.lock().unwrap().is_none());
@@ -373,11 +384,16 @@ pub mod tests {
 
     #[test]
     fn persisted_directory_opens_only_for_its_user_and_is_wiped_for_others() {
-        use lomi_remote_core::directory::Directory;
         let secrets = MemSecrets::default();
         let path = temp("open-for");
         let mut vault = FileVault::new(path.clone(), secrets.clone());
-        persist(&mut vault, &ids("u1"), &Directory::new("acc", "dev")).unwrap();
+        let dir = bridge::new_handle(
+            "directory.new",
+            &json!({ "accountId": "acc", "deviceId": "dev" }),
+            &[],
+        )
+        .unwrap();
+        persist(&mut vault, &ids("u1"), dir).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

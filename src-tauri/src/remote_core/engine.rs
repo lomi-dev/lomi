@@ -1,20 +1,18 @@
 //! Sans-I/O glue between the shared Remote core (`lomi-remote-core`) and the desktop.
-//! The engine owns the link state machine and the Host directory and answers every
-//! input with a list of [`Out`] actions; sockets, timers, HTTP and the keychain stay in
-//! the driver (`mod.rs`). It mirrors the web client (`remote-web/src/core/host.ts` and
+//! The engine owns the link, the Host directory and the device tunnels, all as handles of
+//! the core's bridge (the one boundary web and mobile use too), and answers every input
+//! with a list of [`Out`] actions; sockets, timers, HTTP and the keychain stay in the
+//! driver (`mod.rs`). It mirrors the web client (`remote-web/src/core/host.ts` and
 //! `client.ts`): list from device memory first, then the session response, then the link;
 //! the list is "fresh" only while the link is ready and recently heard from, and a link
 //! that stays unconfirmed for [`DEGRADED_AFTER_MS`] re-enables the old inventory path.
 
-use lomi_remote_core::directory::Directory;
-use lomi_remote_core::directory::Effect;
-#[cfg(test)]
-use lomi_remote_core::directory::{Key, NONCE_LEN};
-use lomi_remote_core::link::{Link, LinkConfig, LinkEvent, Now, Output, StopReason};
-use lomi_remote_core::session::{
-    self, Credential, DeviceState, RelayToken, SessionError, SessionOutcome,
-};
+use super::bridge::{self, Rec};
+use lomi_remote_core::link::Now;
+use lomi_remote_core::session::{self, DeviceState, RelayToken, SessionError, SessionOutcome};
 use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 /// The core closes a link that is silent this long; freshness uses the same bound.
 pub const SILENCE_MS: u64 = 8_000;
@@ -55,6 +53,8 @@ pub struct HostView {
     pub online: bool,
     pub access_epoch: String,
     pub runtime_generation: String,
+    /// The server reports another Host key than the pinned one (trust on first use).
+    pub pin_mismatch: bool,
     pub workspaces: Vec<WorkspaceView>,
 }
 
@@ -95,6 +95,19 @@ pub struct Ids {
     pub user: String,
 }
 
+/// What a tunnel of this device produces for the UI.
+#[derive(Debug, PartialEq)]
+pub enum TunnelOut {
+    /// `tunnelState`, `controlPending`, `streamStarted`, ... (JSON with `tunnel`).
+    Event { tunnel: u32, event: Value },
+    /// One complete logical message of a stream.
+    Message {
+        tunnel: u32,
+        stream: u32,
+        bytes: Vec<u8>,
+    },
+}
+
 /// An action for the driver.
 #[derive(Debug, PartialEq)]
 pub enum Out {
@@ -111,6 +124,7 @@ pub enum Out {
     NeedTokenLater(u64),
     State(CoreState),
     Mark(&'static str, Option<(&'static str, u64)>),
+    Tunnel(TunnelOut),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -120,9 +134,46 @@ pub enum Exchange {
     Final,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Effect {
+    Unchanged,
+    Changed,
+    Revoked,
+}
+
+/// The registered device identity a tunnel is made with (the seed travels apart).
+#[derive(Clone, Debug)]
+pub struct DeviceInfo {
+    /// Dashed UUID, as in the session response.
+    pub account: String,
+    /// Serde JSON of the public `SignedBundle`.
+    pub bundle: Value,
+    pub auth_epoch: u64,
+}
+
+/// Operations of a tunnel the UI may ask for (`tunnel.new` and `tunnel.start` are the engine's own).
+const TUNNEL_OPS: [&str; 5] = [
+    "tunnel.send",
+    "tunnel.openStream",
+    "tunnel.closeStream",
+    "tunnel.close",
+    "tunnel.cursors",
+];
+
+pub fn core_id(uuid: &str) -> String {
+    uuid.replace('-', "").to_lowercase()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub struct Engine {
-    link: Link,
-    dir: Option<Directory>,
+    link: u32,
+    dir: Option<u32>,
+    tunnels: Vec<u32>,
+    /// Host bundles of the session response and `inventory.changed` (the pin holds only the hash).
+    bundles: BTreeMap<String, Value>,
     ids: Option<Ids>,
     expected_account: Option<String>,
     state: CoreState,
@@ -133,15 +184,33 @@ pub struct Engine {
     contract_hash: String,
 }
 
+impl Drop for Engine {
+    fn drop(&mut self) {
+        for t in self.tunnels.drain(..) {
+            bridge::free(t);
+        }
+        if let Some(d) = self.dir.take() {
+            bridge::free(d);
+        }
+        bridge::free(self.link);
+    }
+}
+
 impl Engine {
     pub fn new(contract_hash: &str, seed: u64) -> Self {
-        let mut cfg = LinkConfig::new(contract_hash);
-        cfg.silence_ms = SILENCE_MS;
-        cfg.refresh_lead_ms = REFRESH_LEAD_MS;
-        cfg.min_refresh_interval_ms = MIN_REFRESH_INTERVAL_MS;
+        let args = json!({
+            "contractHash": contract_hash,
+            // The core takes safe integers only.
+            "seed": seed & ((1 << 53) - 1),
+            "silenceMs": SILENCE_MS,
+            "refreshLeadMs": REFRESH_LEAD_MS,
+            "minRefreshIntervalMs": MIN_REFRESH_INTERVAL_MS,
+        });
         Self {
-            link: Link::new(cfg, seed),
+            link: bridge::new_handle("link.new", &args, &[]).unwrap_or(0),
             dir: None,
+            tunnels: Vec::new(),
+            bundles: BTreeMap::new(),
             ids: None,
             expected_account: None,
             state: CoreState::idle(),
@@ -167,28 +236,43 @@ impl Engine {
 
     /// Body of `POST /remote/session`; the desktop bearer goes in the header, never here.
     pub fn session_body(&self) -> Vec<u8> {
-        session::session_request(&self.contract_hash, &Credential::Cookie).body
+        session::session_request(&self.contract_hash, &session::Credential::Cookie).body
     }
 
-    /// A copy for the vault worker to seal; sealing never blocks the actor.
-    pub fn snapshot(&self) -> Option<(Ids, Directory)> {
-        Some((self.ids.clone()?, self.dir.clone()?))
+    /// The directory handle to seal; sealing never blocks the actor.
+    pub fn snapshot(&self) -> Option<(Ids, u32)> {
+        Some((self.ids.clone()?, self.dir?))
     }
 
-    #[cfg(test)]
-    pub fn seal(&self, key: &Key, nonce: [u8; NONCE_LEN]) -> Option<Vec<u8>> {
-        self.dir.as_ref()?.seal(key, nonce).ok()
+    fn dir_json(&self, op: &str, args: Value, payload: &[u8]) -> Option<Value> {
+        bridge::json_call(self.dir?, op, &args, payload).ok()
     }
 
-    /// Shows the directory read from device memory before any network.
-    pub fn load_cache(&mut self, dir: Directory, ids: Ids, now: Now) -> Vec<Out> {
+    fn effect(&self, op: &str, args: Value, payload: &[u8]) -> Option<Result<Effect, ()>> {
+        let dir = self.dir?;
+        Some(
+            bridge::json_call(dir, op, &args, payload)
+                .map_err(|_| ())
+                .and_then(|v| match v["effect"].as_str() {
+                    Some("unchanged") => Ok(Effect::Unchanged),
+                    Some("changed") => Ok(Effect::Changed),
+                    Some("revoked") => Ok(Effect::Revoked),
+                    _ => Err(()),
+                }),
+        )
+    }
+
+    /// Shows the directory (a core handle) read from device memory before any network.
+    pub fn load_cache(&mut self, dir: u32, ids: Ids, now: Now) -> Vec<Out> {
         let mut out = Vec::new();
         if self.dir.is_some() {
             // The session answer won the race; the cache is older than what is shown.
+            bridge::free(dir);
             return out;
         }
         if self.account_mismatch(&ids.account) {
             // The page expects another account: the remembered list is not shown.
+            bridge::free(dir);
             out.push(Out::WipeVault);
             return out;
         }
@@ -249,7 +333,7 @@ impl Engine {
             Err(_) => Exchange::Final,
             // Desktop sends no refresh credential, so a degraded answer is not expected; retry.
             Ok(SessionOutcome::Degraded { .. }) => Exchange::Retry,
-            Ok(SessionOutcome::Full(r)) => self.apply_full(*r, user, now, &mut out),
+            Ok(SessionOutcome::Full(r)) => self.apply_full(*r, body, user, now, &mut out),
         };
         self.finish(now, &mut out);
         (result, out)
@@ -258,6 +342,7 @@ impl Engine {
     fn apply_full(
         &mut self,
         r: session::SessionResponse,
+        body: &[u8],
         user: &str,
         now: Now,
         out: &mut Vec<Out>,
@@ -285,15 +370,18 @@ impl Engine {
             self.wipe_into(Status::Idle, now, out);
         }
         if self.dir.is_none() {
-            self.dir = Some(Directory::new(account.clone(), device.clone()));
+            let args = json!({ "accountId": account, "deviceId": device });
+            let Ok(dir) = bridge::new_handle("directory.new", &args, &[]) else {
+                return Exchange::Final;
+            };
+            self.dir = Some(dir);
             self.ids = Some(Ids {
                 account: account.clone(),
                 device,
                 user: user.to_owned(),
             });
         }
-        let effect = self.dir.as_mut().map(|d| d.apply_session(&r));
-        match effect {
+        match self.effect("directory.applySession", json!({}), body) {
             Some(Ok(Effect::Unchanged)) => {}
             Some(Ok(Effect::Changed)) => out.push(Out::Persist),
             _ => {
@@ -301,6 +389,9 @@ impl Engine {
                 self.wipe_into(Status::SignedOut, now, out);
                 return Exchange::Final;
             }
+        }
+        if let Ok(v) = serde_json::from_slice::<Value>(body) {
+            self.note_bundles(&v["hosts"]);
         }
         self.sync_hosts();
         self.state.account_id = Some(account);
@@ -312,6 +403,16 @@ impl Engine {
         Exchange::Done
     }
 
+    fn note_bundles(&mut self, hosts: &Value) {
+        for h in hosts.as_array().into_iter().flatten() {
+            if let (Some(id), Some(b)) = (h["hostId"].as_str(), h.get("hostBundle")) {
+                if b.is_object() {
+                    self.bundles.insert(id.to_owned(), b.clone());
+                }
+            }
+        }
+    }
+
     fn account_mismatch(&self, account: &str) -> bool {
         self.expected_account
             .as_deref()
@@ -319,110 +420,159 @@ impl Engine {
     }
 
     fn supply_token(&mut self, token: RelayToken, now: Now, out: &mut Vec<Out>) {
-        let outputs = if self.link.is_ready() {
-            // A refused refresh is not turned into a reconnect: the core asks again after
-            // its minimum interval, or the link ends and reconnects by itself.
-            self.link.refresh_token(token, now).unwrap_or_default()
+        let args = json!({ "token": token.token, "expiresAt": token.expires_at });
+        let ready = bridge::json_call(self.link, "link.isReady", &json!({}), &[])
+            .map(|v| v["ready"] == true)
+            .unwrap_or(false);
+        // A refused refresh is not turned into a reconnect: the core asks again after
+        // its minimum interval, or the link ends and reconnects by itself.
+        let op = if ready {
+            "link.refreshToken"
         } else {
-            self.link.start(token, now)
+            "link.start"
         };
-        self.link_outputs(outputs, now, out);
+        self.run_link(op, args, &[], now, out);
     }
 
     // ---- link ----
 
+    /// Runs one link or tunnel operation and turns its records into actions.
+    fn run_link(
+        &mut self,
+        handle_op: &str,
+        args: Value,
+        payload: &[u8],
+        now: Now,
+        out: &mut Vec<Out>,
+    ) -> Result<(), bridge::Fail> {
+        self.run_on(self.link, handle_op, args, payload, now, out)
+    }
+
+    fn run_on(
+        &mut self,
+        handle: u32,
+        op: &str,
+        args: Value,
+        payload: &[u8],
+        now: Now,
+        out: &mut Vec<Out>,
+    ) -> Result<(), bridge::Fail> {
+        let data = bridge::call(handle, op, &bridge::timed(args, now), payload)?;
+        self.records(&data, now, out);
+        Ok(())
+    }
+
+    fn records(&mut self, data: &[u8], now: Now, out: &mut Vec<Out>) {
+        for rec in bridge::records(data) {
+            match rec {
+                Rec::Connect => out.push(Out::Connect),
+                Rec::Send(bytes) => out.push(Out::Send(bytes)),
+                Rec::Close => out.push(Out::Close),
+                Rec::Message {
+                    tunnel,
+                    stream,
+                    bytes,
+                } => out.push(Out::Tunnel(TunnelOut::Message {
+                    tunnel,
+                    stream,
+                    bytes,
+                })),
+                Rec::Event(event) => match event["tunnel"].as_u64() {
+                    Some(t) => self.tunnel_event(t as u32, event, out),
+                    None => self.link_event(&event, now, out),
+                },
+            }
+        }
+    }
+
+    fn tunnel_event(&mut self, tunnel: u32, event: Value, out: &mut Vec<Out>) {
+        if event["type"] == "tunnelState" && event["state"] == "closed" {
+            // A closed tunnel stays closed: its handle goes after this report.
+            self.tunnels.retain(|t| *t != tunnel);
+            bridge::free(tunnel);
+        }
+        out.push(Out::Tunnel(TunnelOut::Event { tunnel, event }));
+    }
+
     pub fn on_open(&mut self, now: Now) -> Vec<Out> {
-        let outputs = self.link.on_open(now);
-        self.run(outputs, now)
+        self.link_call("link.onOpen", &[], now)
     }
 
     pub fn on_close(&mut self, now: Now) -> Vec<Out> {
-        let outputs = self.link.on_close(now);
-        self.run(outputs, now)
+        self.link_call("link.onClose", &[], now)
     }
 
     pub fn on_message(&mut self, bytes: &[u8], now: Now) -> Vec<Out> {
-        let outputs = self.link.on_message(bytes, now);
-        self.run(outputs, now)
+        self.link_call("link.onMessage", bytes, now)
     }
 
     pub fn tick(&mut self, now: Now) -> Vec<Out> {
-        let outputs = self.link.tick(now);
-        self.run(outputs, now)
+        self.link_call("link.tick", &[], now)
     }
 
-    /// Earliest monotonic time at which `tick` has work.
+    fn link_call(&mut self, op: &str, payload: &[u8], now: Now) -> Vec<Out> {
+        let mut out = Vec::new();
+        let _ = self.run_link(op, json!({}), payload, now, &mut out);
+        self.finish(now, &mut out);
+        out
+    }
+
+    /// Earliest monotonic time at which `tick` has work (the link's and its tunnels').
     pub fn next_deadline(&self) -> Option<u64> {
         let degrade = self
             .unfresh_since
             .filter(|_| !self.state.degraded)
             .map(|since| since + DEGRADED_AFTER_MS);
-        [self.link.next_deadline(), degrade]
-            .into_iter()
-            .flatten()
-            .min()
+        let link = bridge::json_call(self.link, "link.nextDeadline", &json!({}), &[])
+            .ok()
+            .and_then(|v| v["deadline"].as_u64());
+        [link, degrade].into_iter().flatten().min()
     }
 
-    fn run(&mut self, outputs: Vec<Output>, now: Now) -> Vec<Out> {
-        let mut out = Vec::new();
-        self.link_outputs(outputs, now, &mut out);
-        self.finish(now, &mut out);
-        out
-    }
-
-    fn link_outputs(&mut self, outputs: Vec<Output>, now: Now, out: &mut Vec<Out>) {
-        for output in outputs {
-            match output {
-                Output::Connect => out.push(Out::Connect),
-                Output::Send(bytes) => out.push(Out::Send(bytes)),
-                Output::Close => out.push(Out::Close),
-                Output::Event(event) => self.link_event(event, now, out),
-            }
-        }
-    }
-
-    fn link_event(&mut self, event: LinkEvent, now: Now, out: &mut Vec<Out>) {
-        match event {
-            LinkEvent::Ready { state, .. } => {
-                let effect = self.dir.as_mut().map(|d| d.apply_ready_state(&state));
+    fn link_event(&mut self, event: &Value, now: Now, out: &mut Vec<Out>) {
+        match event["type"].as_str().unwrap_or_default() {
+            "ready" => {
+                let effect = self.effect(
+                    "directory.applyReadyState",
+                    json!({ "state": event["state"] }),
+                    &[],
+                );
                 if self.merge(effect, now, out) {
                     self.stopped_retries = 0;
                     self.state.status = Status::LinkReady;
                     out.push(Out::Mark("link-ready", None));
                 }
             }
-            LinkEvent::Server { name, data } => {
-                let effect = self.dir.as_mut().map(|d| d.apply_event(&name, &data));
+            "server" => {
+                if event["name"] == "inventory.changed" {
+                    self.note_bundles(&event["data"]["hosts"]);
+                }
+                let effect = self.effect(
+                    "directory.applyEvent",
+                    json!({ "name": event["name"], "data": event["data"] }),
+                    &[],
+                );
                 // A malformed event never takes the link down.
                 self.merge(effect, now, out);
             }
-            LinkEvent::TokenRefreshNeeded
-            | LinkEvent::TokenNeeded
-            | LinkEvent::TokenRefreshFailed { .. } => out.push(Out::NeedToken),
-            LinkEvent::Stopped(StopReason::UpdateRequired { .. }) => {
-                self.state.status = Status::UpdateRequired;
-            }
-            LinkEvent::Stopped(StopReason::Requested) => {}
-            LinkEvent::Stopped(_) => {
-                self.link_down();
-                let ms = RETRY_MS[self.stopped_retries.min(RETRY_MS.len() - 1)];
-                self.stopped_retries += 1;
-                out.push(Out::NeedTokenLater(ms));
-            }
-            LinkEvent::Disconnected { .. } => self.link_down(),
-            LinkEvent::Stale { .. }
-            | LinkEvent::CallDone { .. }
-            | LinkEvent::TokenRefreshed { .. } => {}
+            "tokenRefreshNeeded" | "tokenNeeded" | "tokenRefreshFailed" => out.push(Out::NeedToken),
+            "stopped" => match event["reason"].as_str() {
+                Some("updateRequired") => self.state.status = Status::UpdateRequired,
+                Some("requested") => {}
+                _ => {
+                    self.link_down();
+                    let ms = RETRY_MS[self.stopped_retries.min(RETRY_MS.len() - 1)];
+                    self.stopped_retries += 1;
+                    out.push(Out::NeedTokenLater(ms));
+                }
+            },
+            "disconnected" => self.link_down(),
+            _ => {}
         }
     }
 
     /// Applies a directory merge. Returns false when the directory was revoked and wiped.
-    fn merge(
-        &mut self,
-        effect: Option<Result<Effect, lomi_remote_core::directory::Error>>,
-        now: Now,
-        out: &mut Vec<Out>,
-    ) -> bool {
+    fn merge(&mut self, effect: Option<Result<Effect, ()>>, now: Now, out: &mut Vec<Out>) -> bool {
         match effect {
             Some(Ok(Effect::Revoked)) => {
                 self.wipe_into(Status::SignedOut, now, out);
@@ -447,22 +597,143 @@ impl Engine {
         }
     }
 
+    // ---- tunnels ----
+
+    /// Opens a tunnel to `host_id` on the ready link. The Host key is the directory's pin
+    /// (trust on first use), never the server's current value.
+    pub fn open_tunnel(
+        &mut self,
+        host_id: &str,
+        device: &DeviceInfo,
+        seed: &[u8],
+        random: &[u8; 32],
+        now: Now,
+    ) -> Result<(u32, Vec<Out>), bridge::Fail> {
+        let fail = |c: &str| Err(c.to_owned());
+        let ready = bridge::json_call(self.link, "link.isReady", &json!({}), &[])
+            .map(|v| v["ready"] == true)
+            .unwrap_or(false);
+        let Some(dir) = self.dir.filter(|_| ready) else {
+            return fail("LINK_NOT_READY");
+        };
+        let pin = bridge::json_call(dir, "directory.hostPin", &json!({ "hostId": host_id }), &[])?;
+        if pin["mismatch"] == true {
+            return fail("HOST_KEY_CHANGED");
+        }
+        let Some(fingerprint) = pin["fingerprint"].as_str() else {
+            return fail("HOST_NOT_PINNED");
+        };
+        let host = self.state.hosts.iter().find(|h| h.id == host_id);
+        let (Some(bundle), Some(host)) = (self.bundles.get(host_id), host) else {
+            return fail("HOST_UNKNOWN");
+        };
+        let num = |s: &str| {
+            s.parse::<u64>()
+                .ok()
+                .filter(|n| *n < (1 << 53))
+                .unwrap_or(0)
+        };
+        let args = json!({
+            "link": self.link, "directory": dir,
+            "deviceBundle": device.bundle, "hostBundle": bundle,
+            "hostFingerprint": fingerprint,
+            "contractHash": self.contract_hash,
+            "accountId": core_id(&device.account), "hostId": core_id(host_id),
+            "hello": {
+                "deviceName": "Lomi Desktop", "deviceKind": "desktop",
+                "authEpoch": device.auth_epoch,
+                "hostAccessEpoch": num(&host.access_epoch),
+                "runtimeGeneration": num(&host.runtime_generation),
+                "resume": [], "sendDirectory": true,
+            },
+        });
+        let tunnel = bridge::new_handle("tunnel.new", &args, seed)?;
+        self.tunnels.push(tunnel);
+        let mut out = Vec::new();
+        let started = self.run_on(
+            tunnel,
+            "tunnel.start",
+            json!({ "random": hex(random) }),
+            &[],
+            now,
+            &mut out,
+        );
+        if let Err(code) = started {
+            self.tunnels.retain(|t| *t != tunnel);
+            bridge::free(tunnel);
+            return Err(code);
+        }
+        self.finish(now, &mut out);
+        Ok((tunnel, out))
+    }
+
+    /// One operation of an open tunnel. `openStream` answers the new stream id.
+    pub fn tunnel_op(
+        &mut self,
+        tunnel: u32,
+        op: &str,
+        args: Value,
+        payload: &[u8],
+        now: Now,
+    ) -> Result<(Option<u32>, Vec<Out>), bridge::Fail> {
+        if !TUNNEL_OPS.contains(&op) || !self.tunnels.contains(&tunnel) {
+            return Err("TUNNEL_CLOSED".to_owned());
+        }
+        let mut out = Vec::new();
+        self.run_on(tunnel, op, args, payload, now, &mut out)?;
+        let stream = out.iter().find_map(|o| match o {
+            Out::Tunnel(TunnelOut::Event { event, .. }) if event["type"] == "streamStarted" => {
+                event["stream"].as_u64().map(|s| s as u32)
+            }
+            _ => None,
+        });
+        self.finish(now, &mut out);
+        Ok((stream, out))
+    }
+
+    /// The owner accepted the Host's new key: the server's latest value becomes the pin.
+    pub fn accept_host_key(&mut self, host_id: &str, now: Now) -> Vec<Out> {
+        let mut out = Vec::new();
+        let changed = self
+            .dir_json("directory.acceptHostKey", json!({ "hostId": host_id }), &[])
+            .is_some_and(|v| v["changed"] == true);
+        if changed {
+            self.sync_hosts();
+            out.push(Out::Persist);
+        }
+        self.finish(now, &mut out);
+        out
+    }
+
     // ---- names, wipe ----
 
     /// Names learned from the inventory path (the server has none).
     pub fn set_names(&mut self, hosts: &[NameHint], now: Now) -> Vec<Out> {
         let mut out = Vec::new();
-        let Some(dir) = self.dir.as_mut() else {
+        if self.dir.is_none() {
             return out;
-        };
+        }
         let mut changed = false;
+        let mut set = |this: &Self, op: &str, args: Value| {
+            changed |= this
+                .dir_json(op, args, &[])
+                .is_some_and(|v| v["changed"] == true);
+        };
         for host in hosts {
             if let Some(name) = &host.name {
-                changed |= dir.set_host_name(&host.host_id, name);
+                set(
+                    self,
+                    "directory.setHostName",
+                    json!({ "hostId": host.host_id, "name": name }),
+                );
             }
             for w in &host.workspaces {
                 if let Some(name) = &w.name {
-                    changed |= dir.set_workspace_name(&host.host_id, &w.workspace_id, name);
+                    set(
+                        self,
+                        "directory.setWorkspaceName",
+                        json!({ "hostId": host.host_id, "workspaceId": w.workspace_id, "name": name }),
+                    );
                 }
             }
         }
@@ -483,12 +754,20 @@ impl Engine {
     }
 
     fn wipe_into(&mut self, status: Status, now: Now, out: &mut Vec<Out>) {
-        let outputs = self.link.stop();
-        self.link_outputs(outputs, now, out);
-        if let Some(dir) = self.dir.as_mut() {
-            dir.wipe();
+        let _ = self.run_link("link.stop", json!({}), &[], now, out);
+        // Tunnels the stop did not already report closed are gone with the link.
+        for t in std::mem::take(&mut self.tunnels) {
+            out.push(Out::Tunnel(TunnelOut::Event {
+                tunnel: t,
+                event: json!({ "type": "tunnelState", "state": "closed", "reason": "requested", "tunnel": t }),
+            }));
+            bridge::free(t);
         }
-        self.dir = None;
+        if let Some(dir) = self.dir.take() {
+            let _ = bridge::call(dir, "directory.wipe", &json!({}), &[]);
+            bridge::free(dir);
+        }
+        self.bundles.clear();
         self.ids = None;
         self.state = CoreState::idle();
         self.state.status = status;
@@ -500,24 +779,29 @@ impl Engine {
     // ---- state ----
 
     fn sync_hosts(&mut self) {
-        self.state.hosts = self
-            .dir
+        let snapshot = self.dir_json("directory.snapshot", json!({}), &[]);
+        let text = |v: &Value| v.as_str().map(str::to_owned);
+        self.state.hosts = snapshot
             .as_ref()
-            .map(|d| {
-                d.hosts()
+            .and_then(|s| s["hosts"].as_array())
+            .map(|hosts| {
+                hosts
+                    .iter()
                     .map(|h| HostView {
-                        id: h.id.clone(),
-                        name: h.name.clone(),
-                        online: h.online,
-                        access_epoch: h.access_epoch.to_string(),
-                        runtime_generation: h.runtime_generation.to_string(),
-                        workspaces: h
-                            .workspaces
-                            .iter()
+                        id: text(&h["id"]).unwrap_or_default(),
+                        name: text(&h["name"]),
+                        online: h["online"] == true,
+                        access_epoch: text(&h["accessEpoch"]).unwrap_or_default(),
+                        runtime_generation: text(&h["runtimeGeneration"]).unwrap_or_default(),
+                        pin_mismatch: h["pinMismatch"] == true,
+                        workspaces: h["workspaces"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
                             .map(|w| WorkspaceView {
-                                id: w.id.clone(),
-                                name: w.name.clone(),
-                                epoch: w.epoch.clone(),
+                                id: text(&w["id"]).unwrap_or_default(),
+                                name: text(&w["name"]),
+                                epoch: text(&w["epoch"]).unwrap_or_default(),
                             })
                             .collect(),
                     })
@@ -528,11 +812,14 @@ impl Engine {
 
     /// Recomputes freshness and the fallback flag, and reports a changed state.
     fn finish(&mut self, now: Now, out: &mut Vec<Out>) {
-        self.state.fresh = self.link.is_ready()
-            && self
-                .link
-                .last_server_frame_mono_ms()
-                .is_some_and(|m| now.mono_ms.saturating_sub(m) <= SILENCE_MS);
+        let ready = bridge::json_call(self.link, "link.isReady", &json!({}), &[])
+            .map(|v| v["ready"] == true)
+            .unwrap_or(false);
+        let last = bridge::json_call(self.link, "link.lastServerFrame", &json!({}), &[])
+            .ok()
+            .and_then(|v| v["monoMs"].as_u64());
+        self.state.fresh =
+            ready && last.is_some_and(|m| now.mono_ms.saturating_sub(m) <= SILENCE_MS);
         let needs_fallback = !self.state.fresh
             && !matches!(
                 self.state.status,
@@ -630,6 +917,15 @@ mod tests {
         .unwrap()
     }
 
+    fn new_dir(account: &str, device: &str) -> u32 {
+        bridge::new_handle(
+            "directory.new",
+            &json!({ "accountId": account, "deviceId": device }),
+            &[],
+        )
+        .unwrap()
+    }
+
     fn has(out: &[Out], wanted: &Out) -> bool {
         out.iter().any(|o| o == wanted)
     }
@@ -658,12 +954,14 @@ mod tests {
 
     #[test]
     fn list_comes_from_memory_then_session_then_link_with_timing_marks() {
-        let mut cached = Directory::new("acc-1", "dev-1");
-        let seeded = session::parse_session_response(200, &session_body("acc-1", "dev-1", true));
-        let Ok(SessionOutcome::Full(r)) = seeded else {
-            panic!("fixture")
-        };
-        cached.apply_session(&r).unwrap();
+        let cached = new_dir("acc-1", "dev-1");
+        bridge::call(
+            cached,
+            "directory.applySession",
+            &json!({}),
+            &session_body("acc-1", "dev-1", true),
+        )
+        .unwrap();
 
         let mut e = Engine::new(HASH, 1);
         let ids = Ids {
@@ -763,7 +1061,7 @@ mod tests {
             (s.status, s.hosts.len(), s.account_id.clone()),
             (Status::SignedOut, 0, None)
         );
-        assert!(e.ids().is_none() && e.seal(&Key::new(1, [1; 32]), [0; NONCE_LEN]).is_none());
+        assert!(e.ids().is_none() && e.snapshot().is_none());
 
         let mut e = Engine::new(HASH, 2);
         let mut body: Value =
@@ -842,10 +1140,69 @@ mod tests {
     #[test]
     fn sealed_directory_opens_only_with_its_key_and_ids() {
         let e = connected("u1");
-        let blob = e.seal(&Key::new(1, [9; 32]), [3; NONCE_LEN]).unwrap();
-        assert!(Directory::open(&blob, "acc-1", "dev-1", &[Key::new(1, [9; 32])], 1).is_ok());
-        assert!(Directory::open(&blob, "acc-1", "dev-1", &[Key::new(1, [8; 32])], 1).is_err());
-        assert!(Directory::open(&blob, "acc-2", "dev-1", &[Key::new(1, [9; 32])], 1).is_err());
+        let (_, dir) = e.snapshot().unwrap();
+        let key = |k: u8| {
+            let mut p = 1u32.to_be_bytes().to_vec();
+            p.extend([k; 32]);
+            p
+        };
+        let mut seal = key(9);
+        seal.extend([3u8; 24]);
+        let blob = bridge::call(dir, "directory.seal", &json!({}), &seal).unwrap();
+        let open = |k: u8, account: &str| {
+            let mut p = vec![1u8];
+            p.extend(key(k));
+            p.extend(&blob);
+            let args = json!({ "accountId": account, "deviceId": "dev-1", "minKeyId": 1 });
+            bridge::new_handle("directory.open", &args, &p)
+        };
+        assert!(open(9, "acc-1").is_ok());
+        assert!(open(8, "acc-1").is_err());
+        assert!(open(9, "acc-2").is_err());
+    }
+
+    fn with_pin(fingerprint: Option<&str>) -> Vec<u8> {
+        let mut body: Value =
+            serde_json::from_slice(&session_body("acc-1", "dev-1", true)).unwrap();
+        if let Some(f) = fingerprint {
+            body["hosts"][0]["hostFingerprint"] = json!(f);
+        }
+        serde_json::to_vec(&body).unwrap()
+    }
+
+    #[test]
+    fn a_tunnel_is_refused_for_an_unpinned_or_changed_host_key_until_accepted() {
+        let device = DeviceInfo {
+            account: "acc-1".into(),
+            bundle: json!({}),
+            auth_epoch: 1,
+        };
+        let open = |e: &mut Engine| e.open_tunnel(HOST, &device, &[], &[7; 32], at(100));
+        let mut e = connected("u1");
+        assert_eq!(open(&mut e).unwrap_err(), "HOST_NOT_PINNED");
+
+        // First value pinned; another one from the server is a mismatch, never a new pin.
+        e.on_session(200, &with_pin(Some(&"a".repeat(64))), "u1", at(50));
+        assert!(!e.state().hosts[0].pin_mismatch);
+        e.on_session(200, &with_pin(Some(&"b".repeat(64))), "u1", at(60));
+        assert!(e.state().hosts[0].pin_mismatch);
+        assert_eq!(open(&mut e).unwrap_err(), "HOST_KEY_CHANGED");
+
+        // The owner accepts it explicitly: the mismatch is gone and the directory is stored.
+        let out = e.accept_host_key(HOST, at(70));
+        assert!(has(&out, &Out::Persist));
+        assert!(!e.state().hosts[0].pin_mismatch);
+        // Pinned now; what is missing is the Host bundle, not the pin.
+        assert_eq!(open(&mut e).unwrap_err(), "HOST_UNKNOWN");
+    }
+
+    #[test]
+    fn tunnel_operations_need_a_known_tunnel_and_an_allowed_name() {
+        let mut e = connected("u1");
+        for (tunnel, op) in [(9, "tunnel.close"), (9, "tunnel.start"), (0, "link.stop")] {
+            let err = e.tunnel_op(tunnel, op, json!({}), &[], at(80)).unwrap_err();
+            assert_eq!(err, "TUNNEL_CLOSED");
+        }
     }
 
     #[test]
@@ -916,7 +1273,7 @@ mod tests {
 
     #[test]
     fn cache_of_another_expected_account_is_wiped_not_shown_and_a_late_cache_is_ignored() {
-        let dir = || Directory::new("acc-1", "dev-1");
+        let dir = || new_dir("acc-1", "dev-1");
         let ids = || Ids {
             account: "acc-1".into(),
             device: "dev-1".into(),

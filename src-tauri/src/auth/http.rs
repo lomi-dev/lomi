@@ -414,16 +414,23 @@ impl ApiClient {
     /// bearer authenticates, the body is the core's canonical request. The status and
     /// body go back unparsed: the core owns their meaning.
     #[cfg(feature = "remote-host")]
-    pub async fn remote_core_session(
+    pub async fn remote_core_post(
         &self,
         token: &str,
+        path: &str,
         body: Vec<u8>,
     ) -> Result<(u16, Vec<u8>), RemoteHttpError> {
+        if !matches!(path, "/remote/session" | "/remote/devices") {
+            return Err(RemoteHttpError::local(
+                HttpProblem::Rejected,
+                "INVALID_REQUEST",
+            ));
+        }
         let origin = self
             .host_remote_api_origin
             .as_deref()
             .ok_or_else(|| RemoteHttpError::local(HttpProblem::Rejected, "SERVICE_UNAVAILABLE"))?;
-        let url = reqwest::Url::parse(&format!("{origin}/remote/session"))
+        let url = reqwest::Url::parse(&format!("{origin}{path}"))
             .map_err(|_| RemoteHttpError::local(HttpProblem::InvalidResponse, "INVALID_REQUEST"))?;
         let response = self
             .client

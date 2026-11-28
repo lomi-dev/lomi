@@ -3794,6 +3794,7 @@ dependencies = [
  "log",
  "lomi-host-auth",
  "lomi-remote-core",
+ "lomi-remote-crypto",
  "lomi-remote-protocol",
  "rustls",
  "serde",
@@ -3810,6 +3811,7 @@ name = "lomi-host-store"
 version = "0.1.10"
 dependencies = [
  "lomi-platform",
+ "lomi-remote-crypto",
  "lomi-remote-protocol",
  "rusqlite",
  "serde",
@@ -3909,7 +3911,10 @@ version = "0.1.0"
 dependencies = [
  "chacha20poly1305 0.10.1",
  "jni 0.21.1",
+ "lomi-remote-crypto",
+ "lomi-remote-protocol",
  "serde_json",
+ "sha2 0.10.9",
  "zeroize",
 ]
 
@@ -3934,6 +3939,7 @@ dependencies = [
 name = "lomi-remote-protocol"
 version = "0.0.0"
 dependencies = [
+ "postcard",
  "schemars 1.2.2",
  "serde",
  "serde_json",
