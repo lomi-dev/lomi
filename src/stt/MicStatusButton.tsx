@@ -19,7 +19,6 @@ import {
   startDictation,
   stopDictation,
   subscribeDictation,
-  type DictationState,
   type DictationTarget,
 } from "./stt-runtime";
 
@@ -27,8 +26,6 @@ function elapsed(since: number) {
   const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
-
-const IDLE: DictationState = { phase: "idle", level: 0, startedAt: 0 };
 
 type Menu = {
   x: number;
@@ -40,27 +37,19 @@ type Menu = {
 export default function MicStatusButton({
   target,
   side,
-  scope,
 }: {
   /** Resolved when recording starts, so the text lands where speaking began. */
   target: () => DictationTarget | null;
   /** Status-bar side; the button leads Source Control's group. */
-  side?: "left" | "right";
-  /** A chat composer's thread: only that thread's session is shown here. */
-  scope?: string;
+  side: "left" | "right";
 }) {
   const { t } = useT();
-  const shared = useSyncExternalStore(subscribeDictation, dictationState);
+  const state = useSyncExternalStore(subscribeDictation, dictationState);
   const [hint, setHint] = useState<string>();
   const [, tick] = useState(0);
   const [available, setAvailable] = useState(false);
   const [menu, setMenu] = useState<Menu>();
-  const mine =
-    !scope || (shared.target?.kind === "thread" && shared.target.id === scope);
-  const state = mine ? shared : IDLE;
   // Another panel's session owns the microphone.
-  const elsewhere =
-    !mine && ["starting", "recording", "transcribing"].includes(shared.phase);
   // Builds without the `stt` feature have no such command: the button stays hidden.
   useEffect(() => {
     api<{ available: boolean; modelReady: boolean }>("stt_status").then(
@@ -84,24 +73,22 @@ export default function MicStatusButton({
   const busy = state.phase === "starting" || state.phase === "transcribing";
   const title =
     hint ??
-    (elsewhere
-      ? t("Dictation is already running")
-      : state.phase === "error"
-        ? (state.message ?? t("Speech recognition failed"))
-        : recording
-          ? t("Stop dictation (Esc cancels)")
-          : state.phase === "transcribing"
-            ? t("Recognizing speech…")
-            : state.phase === "starting"
-              ? t("Starting the microphone…")
-              : t("Dictate"));
+    (state.phase === "error"
+      ? (state.message ?? t("Speech recognition failed"))
+      : recording
+        ? t("Stop dictation (Esc cancels)")
+        : state.phase === "transcribing"
+          ? t("Recognizing speech…")
+          : state.phase === "starting"
+            ? t("Starting the microphone…")
+            : t("Dictate"));
 
   function click() {
     // A starting microphone can take ~1.5 s to deliver sound; allow stopping.
     if (recording || state.phase === "starting") return stopDictation();
     if (state.unsent) return void copyUnsent().catch(() => {});
     if (state.retryTarget) return retryDictation();
-    if (busy || elsewhere) return;
+    if (busy) return;
     const next = target();
     if (!next) {
       setHint(t("Click into an AI chat or a terminal to dictate"));
@@ -178,7 +165,6 @@ export default function MicStatusButton({
       aria-pressed={recording}
       aria-busy={busy || undefined}
       aria-haspopup="menu"
-      disabled={elsewhere}
       onClick={click}
       onBlur={() => setHint(undefined)}
       onContextMenu={(event) => {
@@ -201,11 +187,11 @@ export default function MicStatusButton({
       }}
     >
       {state.phase === "transcribing" ? (
-        <LoaderCircle size={side ? 14 : 16} className="stt-spin" />
+        <LoaderCircle size={14} className="stt-spin" />
       ) : state.phase === "error" ? (
-        <MicOff size={side ? 14 : 16} />
+        <MicOff size={14} />
       ) : (
-        <Mic size={side ? 14 : 16} />
+        <Mic size={14} />
       )}
       {recording && (
         <>
@@ -227,11 +213,7 @@ export default function MicStatusButton({
   const extras = (
     <>
       {showPreview && (
-        <span
-          className="stt-preview"
-          data-side={side ?? "composer"}
-          aria-hidden="true"
-        >
+        <span className="stt-preview" data-side={side} aria-hidden="true">
           <PreviewText text={live.text} tentative={live.tentative} />
         </span>
       )}
@@ -253,16 +235,11 @@ export default function MicStatusButton({
       )}
     </>
   );
-  return side ? (
+  return (
     <div className="status-panel-control" data-side={side}>
       {button}
       {extras}
     </div>
-  ) : (
-    <span className="stt-mic-anchor">
-      {button}
-      {extras}
-    </span>
   );
 }
 

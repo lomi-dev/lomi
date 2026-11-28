@@ -3265,12 +3265,8 @@ svg {
 .stt-spin {
   animation: close-progress-spin 1s linear infinite;
 }
-.status-panel-control:has(> .stt-preview),
-.stt-mic-anchor {
+.status-panel-control:has(> .stt-preview) {
   position: relative;
-}
-.stt-mic-anchor {
-  display: inline-flex;
 }
 /* Live dictation text above the mic; display only. */
 .stt-preview {
@@ -3294,8 +3290,7 @@ svg {
 .stt-preview[data-side="right"] {
   right: 0;
 }
-.stt-preview[data-side="left"],
-.stt-preview[data-side="composer"] {
+.stt-preview[data-side="left"] {
   left: 0;
 }
 .stt-preview-tentative {

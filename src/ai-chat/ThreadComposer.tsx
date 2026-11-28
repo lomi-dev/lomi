@@ -17,7 +17,6 @@ import type { ReactNode } from "react";
 import { api, macOS } from "../api";
 import { useT } from "../i18n";
 import { ArrowUp, ListPlus, Paperclip, Square } from "../icons";
-import MicStatusButton from "../stt/MicStatusButton";
 import {
   dictationState,
   stopDictation,
@@ -521,12 +520,6 @@ export default function ThreadComposer({
       >
         <Paperclip size={16} />
       </IconButton>
-      {thread && (
-        <MicStatusButton
-          scope={thread}
-          target={() => ({ kind: "thread", id: thread })}
-        />
-      )}
       {picker}
       {effort}
       {permissions}
