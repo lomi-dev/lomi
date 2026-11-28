@@ -42,6 +42,7 @@ function setup(enabled = true) {
   };
   return {
     client: new NativeCoreClient(deps),
+    deps,
     calls,
     marks,
     emit: (e: NativeCoreEvent) => emit(e),
@@ -91,4 +92,18 @@ test("wipe reaches Rust and allows a later start", async () => {
   await client.wipe();
   await client.connect("acc");
   assert.deepEqual(calls, ["start:acc", "wipe", "start:acc"]);
+});
+
+test("the tunnel members delegate to the port and fail closed without one", async () => {
+  const seen: string[] = [];
+  const port = {
+    request: async (op: string) => (seen.push(op), true as never),
+    onTunnelEvent: () => () => {},
+    ensureDevice: async () => ({}),
+  };
+  const base = setup().deps;
+  const withPort = new NativeCoreClient({ ...base, tunnel: port });
+  assert.equal(await withPort.acceptHostKey("h"), true);
+  assert.deepEqual(seen, ["acceptHostKey"]);
+  await assert.rejects(new NativeCoreClient(base).tunnelRequest("tunnelOpen"));
 });

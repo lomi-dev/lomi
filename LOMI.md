@@ -42,6 +42,20 @@ or acronym.
   inventory reads. Token renewal uses the core's lead and minimum interval. The
   webview reads state through `remote_v2_core_*` commands; `src/remote-core-instance.ts`
   replaces Remote Web's `core/instance` in that bundle so there is one core.
+- The same actor owns the device tunnels (plan-1.0 P3c, `remote_client.rs`).
+  The core's link, directory and tunnels are bridge handles (`remote_core/bridge.rs`,
+  the boundary web and mobile use). This install's device identity (97-byte seed,
+  public bundle) is made by the core and kept in one OS keychain item
+  (`device-identity`), registered with `POST /remote/devices` and wiped with the
+  directory. Tunnel records reach the webview as raw bytes over a Tauri channel
+  (`kind u8 | stream u32 BE | bytes`; `remote_client_open/op/send`); opening a
+  tunnel refuses an unpinned or changed Host key until the owner accepts it.
+  `src/remote-client.ts` exposes the port shape Remote Web's `HostTunnel` takes.
+  The legacy `remote_v2.rs` view stays until the web panels run on that port.
+  `host_devices.rs` is the Settings, Remote device approval window over the local
+  Host IPC (`devices.*`); the Host never shows the approval code, the owner types
+  the one the device shows. Debug builds can log a tunnel run with
+  `LOMI_TUNNEL_PROBE_FILE`.
 - Plain CSS defines the interface and theme in `src/styles.css`.
 - `src/model.ts` owns the persisted layout and pure layout transformations.
   Workspace tabs are terminals with pane layouts, file editors with project-relative

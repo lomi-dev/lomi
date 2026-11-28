@@ -18,6 +18,7 @@ import {
   openDesktopRemoteV2View,
 } from "./remote-v2-native";
 import { SettingsNotice } from "./settings-ui";
+import { DesktopTunnelView } from "./desktop-tunnel-view";
 import "../../remote-web/src/remote-v2-embed.css";
 
 type AccountLookupState =
@@ -289,6 +290,15 @@ export function DesktopRemoteV2Client({
       <SettingsNotice>The Remote account could not be checked.</SettingsNotice>
     );
   }
+
+  // Remote core build: the workspace list and the tunnel replace the pairing flow.
+  const core = entry === "selector" ? getCoreClient() : null;
+  if (core)
+    return (
+      <div className="desktop-remote-v2-client" style={{ height: "75dvh" }}>
+        <DesktopTunnelView client={core} />
+      </div>
+    );
 
   return (
     <div

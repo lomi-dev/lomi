@@ -1,5 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { mark } from "../../remote-web/src/timing";
+import { createDesktopTunnelPort } from "./remote-client";
+import { nativeTunnelBackend } from "./remote-client-native";
 import {
   NativeCoreClient,
   type NativeCoreDeps,
@@ -21,6 +23,7 @@ const nativeCoreDeps: NativeCoreDeps = {
   names: (hosts) => invoke("remote_v2_core_names", { hosts }),
   renew: () => invoke("remote_v2_core_renew"),
   wipe: () => invoke("remote_v2_core_wipe"),
+  tunnel: createDesktopTunnelPort(nativeTunnelBackend),
   mark,
 };
 

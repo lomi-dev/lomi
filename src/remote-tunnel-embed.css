@@ -1,0 +1,8 @@
+/* Utilities for the Remote Web tunnel view (core/TunnelWorkspace) that remote-v2-embed.css does not scan. */
+@layer theme, utilities;
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@source "../../remote-web/src/core/TunnelWorkspace.tsx";
+@source "../../remote-web/src/RemoteTerminalPane.tsx";
+@source "../../remote-web/src/PanelErrorBoundary.tsx";
+@source "../../remote-web/src/RemoteV2ChatPanel.tsx";

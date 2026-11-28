@@ -4,6 +4,8 @@
  * token renewal. This module only mirrors its state for the shared Remote Web panel, so
  * the Host list has one source of truth. The shape matches the web `CoreClient`.
  */
+import type { DesktopTunnelPort, TunnelEvent } from "./remote-client";
+
 export interface NativeHost {
   id: string;
   name: string | null;
@@ -35,6 +37,8 @@ export type NativeCoreEvent =
   | { type: "mark"; name: string; detail?: Record<string, number> };
 
 export interface NativeCoreDeps {
+  /** The device tunnel (src/remote-client.ts); absent in tests. */
+  tunnel?: DesktopTunnelPort;
   /** Resolves false when the build does not configure the core. */
   start(
     onEvent: (event: NativeCoreEvent) => void,
@@ -117,6 +121,20 @@ export class NativeCoreClient {
     this.startedFor = null;
   }
   stop(): void {}
+
+  // The port Remote Web's `HostTunnel` takes (core/tunnel.ts `tunnelFor`): the tunnel runs in Rust.
+  tunnelRequest = <T>(op: string, data?: unknown): Promise<T> =>
+    this.deps.tunnel
+      ? this.deps.tunnel.request<T>(op, data)
+      : Promise.reject(new Error("TUNNEL_UNAVAILABLE"));
+  onTunnelEvent = (
+    listener: (tunnel: number, event: TunnelEvent) => void,
+  ): (() => void) => this.deps.tunnel?.onTunnelEvent(listener) ?? (() => {});
+  ensureDevice = (): Promise<unknown> =>
+    this.deps.tunnel?.ensureDevice() ?? Promise.resolve();
+  acceptHostKey(hostId: string): Promise<boolean> {
+    return this.tunnelRequest<boolean>("acceptHostKey", { hostId });
+  }
 
   private set(next: NativeCoreState) {
     this.state = next;
