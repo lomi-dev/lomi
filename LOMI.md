@@ -39,8 +39,8 @@ or acronym.
   key and blob. The list is fresh only while the link is ready and heard from
   within 8 s; 16 s without confirmation sets `degraded`. Token renewal uses the
   core's lead and minimum interval. The webview reads state through
-  `remote_v2_core_*` commands (`src/remote-core-instance.ts`); the session
-  exchange answers 401 until `remote_v2_core_authorize` has authorized the
+  `remote_core_*` commands (`src/remote-core-instance.ts`); the session
+  exchange answers 401 until `remote_core_authorize` has authorized the
   desktop session. `src/desktop-remote.tsx` is the one Remote view (Settings
   and the separate workspace window of `remote_view.rs`); both run Remote
   Web's `TunnelWorkspace` over the device tunnel.

@@ -141,7 +141,7 @@ fn push_route_allowed(method: &reqwest::Method, path: &str) -> bool {
     if path.len() > 256 {
         return false;
     }
-    let Some(route) = path.strip_prefix("/v1/remote/native/push/") else {
+    let Some(route) = path.strip_prefix("/remote/native/push/") else {
         return false;
     };
     match (method, route) {
@@ -244,7 +244,7 @@ impl ApiClient {
         let origin = match path {
             "/remote/session" | "/remote/devices" => self.host_remote_api_origin.as_deref(),
             // Authorizes this desktop session for Remote; the identity service owns it.
-            "/v2/remote/consumer-authorizations" => self.host_identity_origin.as_deref(),
+            "/remote/consumer-authorizations" => self.host_identity_origin.as_deref(),
             _ => {
                 return Err(RemoteHttpError::local(
                     HttpProblem::Rejected,

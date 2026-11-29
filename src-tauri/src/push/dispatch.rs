@@ -207,7 +207,7 @@ async fn cloud(
     let result = auth
         .push_request_bound(
             reqwest::Method::POST,
-            "/v1/remote/native/push/events",
+            "/remote/native/push/events",
             Some(&payload),
             &binding,
         )

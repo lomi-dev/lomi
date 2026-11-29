@@ -273,7 +273,7 @@ does not update them. Before tagging a release that changes Remote behavior:
   five column UPDATE permissions needed for authenticated session renewal.
   Run `auth-app/ops/remote-db-inspect.ts` using the owner inspection connection;
   its read-only receipt checks both schema and required renewal permissions.
-  Deploy an API that supports `GET /v1/remote/native/hosts` and conditional
+  Deploy an API that supports `GET /remote/native/hosts` and conditional
   heartbeats with `expectedLastSeen` before updating the desktop. A delayed
   heartbeat must return `409 PUBLICATION_CHANGED` after a newer publication,
   preserving the currently shared workspace and its grants.

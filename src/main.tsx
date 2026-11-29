@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { readRemoteV2ViewReference } from "../../remote-web/src/remote-v2-view-reference";
+import { readRemoteViewReference } from "../../remote-web/src/remote-view-reference";
 import { initializeAppearance } from "./theme/runtime";
 import { initializeLocale, t, useT } from "./i18n";
 import { api, macOS, native } from "./api";
@@ -20,7 +20,7 @@ const DesktopRemote = lazy(() =>
   })),
 );
 const remoteViewParams = new URLSearchParams(location.search);
-const remoteV2View =
+const remoteView =
   remoteViewParams.has("host") || remoteViewParams.has("workspace");
 
 window.addEventListener("contextmenu", (event) => event.preventDefault(), {
@@ -28,11 +28,11 @@ window.addEventListener("contextmenu", (event) => event.preventDefault(), {
 });
 
 initializeAppearance();
-if (!remoteV2View) trackRemoteActivity();
+if (!remoteView) trackRemoteActivity();
 if (native && macOS) document.documentElement.dataset.platform = "macos";
 
-const reference = remoteV2View
-  ? readRemoteV2ViewReference(location.search)
+const reference = remoteView
+  ? readRemoteViewReference(location.search)
   : undefined;
 // The thread id is 32 hex characters (the Host's); anything else opens the workspace only.
 const thread = remoteViewParams.get("thread");
@@ -41,7 +41,7 @@ const initialTarget =
     ? { ...reference, threadId: thread }
     : reference;
 
-function RemoteV2ViewEntry() {
+function RemoteViewEntry() {
   useT();
   const [capability, setCapability] = useState<
     "loading" | "available" | "unavailable"
@@ -93,8 +93,8 @@ void initializeLocale().then(() =>
           <main className="empty-message">{t("Opening workspace…")}</main>
         }
       >
-        {remoteV2View ? <RemoteV2ViewEntry /> : <App />}
-        {native && macOS && !remoteV2View && <QuitHint />}
+        {remoteView ? <RemoteViewEntry /> : <App />}
+        {native && macOS && !remoteView && <QuitHint />}
       </Suspense>
     </StrictMode>,
   ),

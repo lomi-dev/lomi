@@ -14,8 +14,8 @@ import type {
 } from "@lomi/remote-contracts";
 import { validateShape } from "@lomi/remote-contracts";
 import { ExplorerView } from "../../remote-web/src/ExplorerView";
-import { RemoteV2GitPanel } from "../../remote-web/src/RemoteV2GitPanel";
-import type { RemoteV2GitCall } from "../../remote-web/src/RemoteV2GitPanel";
+import { RemoteGitPanel } from "../../remote-web/src/RemoteGitPanel";
+import type { RemoteGitCall } from "../../remote-web/src/RemoteGitPanel";
 import {
   createExplorerPendingStore,
   Explorer,
@@ -26,7 +26,7 @@ import type {
   WatchFrame,
   WorkspaceContext,
 } from "../../remote-web/src/explorer";
-import "../../remote-web/src/remote-v2-embed.css";
+import "../../remote-web/src/remote-embed.css";
 import {
   acknowledgeSharedHostStream,
   importSharedWorkspace,
@@ -450,7 +450,7 @@ export default function HostWorkspacePanels({
   const canWriteGit = authority?.capabilities.has("git.write") ?? false;
   const canUseGitNetwork = authority?.capabilities.has("git.network") ?? false;
   const invokeGit = useMemo(
-    () => (call: RemoteV2GitCall) => sharedHostRawRpc(call),
+    () => (call: RemoteGitCall) => sharedHostRawRpc(call),
     [],
   );
 
@@ -490,7 +490,7 @@ export default function HostWorkspacePanels({
     }
     return (
       <div className="flex min-h-0 min-w-0 flex-1 overflow-auto">
-        <RemoteV2GitPanel
+        <RemoteGitPanel
           context={context}
           invoke={invokeGit}
           canRead={canReadGit}

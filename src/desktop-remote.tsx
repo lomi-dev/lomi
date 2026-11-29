@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import type { RemoteV2ViewReference } from "../../remote-web/src/remote-v2-view-reference";
+import type { RemoteViewReference } from "../../remote-web/src/remote-view-reference";
 import { canShareRemotely } from "./auth/model";
 import { useAuthState } from "./auth/useAuthState";
 import {
@@ -15,7 +15,7 @@ type DesktopRemoteProps = { available: boolean } & (
   | { entry: "selector"; initialTarget?: never }
   | {
       entry: "workspace";
-      initialTarget: (RemoteV2ViewReference & { threadId?: string }) | undefined;
+      initialTarget: (RemoteViewReference & { threadId?: string }) | undefined;
     }
 );
 

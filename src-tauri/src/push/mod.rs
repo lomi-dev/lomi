@@ -466,7 +466,7 @@ where
     let preference = serde_json::from_value(
         request(
             reqwest::Method::GET,
-            "/v1/remote/native/push/preferences".into(),
+            "/remote/native/push/preferences".into(),
             None,
         )
         .await?,
@@ -474,7 +474,7 @@ where
     .map_err(|_| invalid_response())?;
     let sources = request(
         reqwest::Method::GET,
-        "/v1/remote/native/push/sources".into(),
+        "/remote/native/push/sources".into(),
         None,
     )
     .await?;
@@ -482,7 +482,7 @@ where
         serde_json::from_value(sources["sources"].clone()).map_err(|_| invalid_response())?;
     let installations = request(
         reqwest::Method::GET,
-        "/v1/remote/native/push/installations".into(),
+        "/remote/native/push/installations".into(),
         None,
     )
     .await?;
@@ -630,7 +630,7 @@ where
     let preference: Preference = serde_json::from_value(
         request(
             reqwest::Method::GET,
-            "/v1/remote/native/push/preferences".into(),
+            "/remote/native/push/preferences".into(),
             None,
         )
         .await?,
@@ -641,7 +641,7 @@ where
     }
     let sources = request(
         reqwest::Method::GET,
-        "/v1/remote/native/push/sources".into(),
+        "/remote/native/push/sources".into(),
         None,
     )
     .await?;
@@ -656,7 +656,7 @@ where
             valid_id(&source.id)?;
             request(
                 reqwest::Method::POST,
-                format!("/v1/remote/native/push/sources/{}/settings", source.id),
+                format!("/remote/native/push/sources/{}/settings", source.id),
                 Some(json!({
                     "operationId": uuid()?, "expectedRevision": source.revision, "enabled": enabled,
                 })),
@@ -664,7 +664,7 @@ where
             .await?;
         }
     } else if enabled {
-        request(reqwest::Method::POST, "/v1/remote/native/push/sources/register".into(), Some(json!({
+        request(reqwest::Method::POST, "/remote/native/push/sources/register".into(), Some(json!({
             "operationId": uuid()?, "desktopInstallationId": installation_id, "label": "This computer", "enabled": true,
         }))).await?;
     }
@@ -673,7 +673,7 @@ where
     if enabled && !preference.enabled {
         request(
             reqwest::Method::POST,
-            "/v1/remote/native/push/preferences".into(),
+            "/remote/native/push/preferences".into(),
             Some(json!({
                 "operationId": uuid()?, "expectedRevision": preference.revision, "enabled": true,
             })),

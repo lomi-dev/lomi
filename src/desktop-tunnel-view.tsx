@@ -17,7 +17,7 @@ import {
   type NativeCoreClient,
 } from "./remote-core-native";
 // A workspace window loads no Workbench, so the Tailwind theme must come with this view.
-import "../../remote-web/src/remote-v2-embed.css";
+import "../../remote-web/src/remote-embed.css";
 import "./remote-tunnel-embed.css";
 
 const TunnelWorkspace = lazy(() =>

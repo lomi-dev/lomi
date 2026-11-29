@@ -54,7 +54,7 @@ fn valid_hash(hash: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The legacy channel endpoint (`/v2/relay`) and the device link (`/relay`) share an origin.
+/// The configured relay endpoint is normalised to the device link path on its own origin.
 fn link_url(endpoint: &str) -> Option<String> {
     let mut url = tauri::Url::parse(endpoint).ok()?;
     if url.scheme() != "wss" {
@@ -1002,7 +1002,7 @@ fn trusted(window: &Window, webview: &Webview) -> Result<(), String> {
 /// Subscribes this window to the core state and starts the core. `false`: the core is not
 /// configured in this build and the UI keeps the inventory path.
 #[tauri::command]
-pub(crate) fn remote_v2_core_start(
+pub(crate) fn remote_core_start(
     window: Window,
     webview: Webview,
     app: tauri::AppHandle,
@@ -1022,7 +1022,7 @@ pub(crate) fn remote_v2_core_start(
 }
 
 #[tauri::command]
-pub(crate) fn remote_v2_core_names(
+pub(crate) fn remote_core_names(
     window: Window,
     webview: Webview,
     core: State<'_, RemoteCore>,
@@ -1048,7 +1048,7 @@ pub(crate) fn remote_v2_core_names(
 }
 
 #[tauri::command]
-pub(crate) fn remote_v2_core_renew(
+pub(crate) fn remote_core_renew(
     window: Window,
     webview: Webview,
     core: State<'_, RemoteCore>,
@@ -1062,7 +1062,7 @@ pub(crate) fn remote_v2_core_renew(
 
 /// Logout or revoke from the UI: link closed, directory wiped, key destroyed.
 #[tauri::command]
-pub(crate) async fn remote_v2_core_wipe(
+pub(crate) async fn remote_core_wipe(
     window: Window,
     webview: Webview,
     core: State<'_, RemoteCore>,
@@ -1079,10 +1079,10 @@ pub(crate) async fn remote_v2_core_wipe(
     }
 }
 
-/// Authorizes this desktop session for Remote (`POST /v2/remote/consumer-authorizations`);
+/// Authorizes this desktop session for Remote (`POST /remote/consumer-authorizations`);
 /// until then the session exchange answers 401 and the core stays signed out.
 #[tauri::command]
-pub(crate) async fn remote_v2_core_authorize(
+pub(crate) async fn remote_core_authorize(
     window: Window,
     webview: Webview,
     core: State<'_, RemoteCore>,
@@ -1090,7 +1090,7 @@ pub(crate) async fn remote_v2_core_authorize(
 ) -> Result<(), String> {
     trusted(&window, &webview)?;
     match auth
-        .remote_core_post("/v2/remote/consumer-authorizations", b"{}".to_vec())
+        .remote_core_post("/remote/consumer-authorizations", b"{}".to_vec())
         .await
     {
         Ok((_, 200, _)) => {
@@ -1142,7 +1142,7 @@ async fn ask<T>(
 
 /// Opens the device tunnel to a Host (registering this install's device first). Frames of
 /// the tunnel arrive on `events` as raw bytes (see `remote_client::frame`); returns the
-/// tunnel handle. The core must be started (`remote_v2_core_start`) and its link ready.
+/// tunnel handle. The core must be started (`remote_core_start`) and its link ready.
 #[tauri::command]
 pub(crate) async fn remote_client_open(
     window: Window,
@@ -1332,15 +1332,15 @@ mod tests {
     #[test]
     fn link_url_reuses_the_relay_origin_with_the_device_path() {
         assert_eq!(
-            link_url("wss://relay.lomi.dev/v2/relay").as_deref(),
+            link_url("wss://relay.lomi.dev/relay").as_deref(),
             Some("wss://relay.lomi.dev/relay")
         );
         assert_eq!(
-            link_url("wss://127.0.0.1:9443/v2/relay?x=1").as_deref(),
+            link_url("wss://127.0.0.1:9443/relay?x=1").as_deref(),
             Some("wss://127.0.0.1:9443/relay")
         );
-        assert!(link_url("https://relay.lomi.dev/v2/relay").is_none());
-        assert!(link_url("ws://relay.lomi.dev/v2/relay").is_none());
+        assert!(link_url("https://relay.lomi.dev/relay").is_none());
+        assert!(link_url("ws://relay.lomi.dev/relay").is_none());
         assert!(link_url("not a url").is_none());
     }
 

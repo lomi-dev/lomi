@@ -112,7 +112,7 @@ fn open_view_window<R: tauri::Runtime>(
 
 // Async so the window is built off the main thread; a sync command can deadlock the build.
 #[tauri::command]
-pub async fn remote_v2_open_view(
+pub async fn remote_open_view(
     window: Window,
     webview: Webview,
     app: tauri::AppHandle,
@@ -144,7 +144,7 @@ pub async fn remote_v2_open_view(
     let config = view_window_config(base, label, &host_id, &workspace_id, thread_id.as_deref())?;
     let result = open_view_window(&app, &config, app_origin);
     if let Err(error) = &result {
-        eprintln!("remote_v2_open_view: {error}");
+        eprintln!("remote_open_view: {error}");
     }
     result
 }

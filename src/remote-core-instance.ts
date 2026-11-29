@@ -13,11 +13,11 @@ const nativeCoreDeps: NativeCoreDeps = {
   async start(onEvent, expectedAccount) {
     const events = new Channel<NativeCoreEvent>();
     events.onmessage = onEvent;
-    return invoke<boolean>("remote_v2_core_start", { expectedAccount, events });
+    return invoke<boolean>("remote_core_start", { expectedAccount, events });
   },
-  names: (hosts) => invoke("remote_v2_core_names", { hosts }),
-  renew: () => invoke("remote_v2_core_renew"),
-  wipe: () => invoke("remote_v2_core_wipe"),
+  names: (hosts) => invoke("remote_core_names", { hosts }),
+  renew: () => invoke("remote_core_renew"),
+  wipe: () => invoke("remote_core_wipe"),
   tunnel: createDesktopTunnelPort(nativeTunnelBackend),
   mark,
 };
@@ -31,7 +31,7 @@ export function getCoreClient(): NativeCoreClient {
 
 /** Registers this desktop for Remote access; the session exchange fails with 401 until then. */
 export const authorizeRemoteAccess = singleFlight(() =>
-  invoke<void>("remote_v2_core_authorize"),
+  invoke<void>("remote_core_authorize"),
 );
 
 /** Opens a shared workspace (on a chat thread, if given) in its own window (same core, its own tunnel). */
@@ -40,4 +40,4 @@ export const openRemoteView = (
   workspaceId: string,
   threadId?: string,
 ): Promise<void> =>
-  invoke("remote_v2_open_view", { hostId, workspaceId, threadId });
+  invoke("remote_open_view", { hostId, workspaceId, threadId });

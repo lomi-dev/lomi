@@ -42,7 +42,9 @@ pub(crate) fn require_shared_host() -> Result<(), String> {
 }
 
 pub(crate) fn remote_command(command: &str) -> bool {
-    command.starts_with("shared_host_") || command.starts_with("remote_v2_")
+    command.starts_with("shared_host_")
+        || command.starts_with("remote_core_")
+        || command == "remote_open_view"
 }
 
 /// Old Git records do not retain a trustworthy path scope. Preserve their
@@ -88,8 +90,8 @@ mod tests {
         for command in [
             "shared_host_import_workspace",
             "shared_host_rpc",
-            "remote_v2_authorize_consumer",
-            "remote_v2_open_channel",
+            "remote_core_authorize",
+            "remote_open_view",
         ] {
             assert!(remote_command(command), "{command}");
         }

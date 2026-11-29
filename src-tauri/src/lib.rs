@@ -525,17 +525,17 @@ pub fn run() {
                 shared_host::shared_host_register_shell_profile,
                 shared_host::shared_host_terminal_aliases,
                 shared_host::shared_host_save_terminal_alias,
-                remote_view::remote_v2_open_view,
+                remote_view::remote_open_view,
                 #[cfg(feature = "remote-host")]
-                remote_core::remote_v2_core_start,
+                remote_core::remote_core_start,
                 #[cfg(feature = "remote-host")]
-                remote_core::remote_v2_core_names,
+                remote_core::remote_core_names,
                 #[cfg(feature = "remote-host")]
-                remote_core::remote_v2_core_renew,
+                remote_core::remote_core_renew,
                 #[cfg(feature = "remote-host")]
-                remote_core::remote_v2_core_wipe,
+                remote_core::remote_core_wipe,
                 #[cfg(feature = "remote-host")]
-                remote_core::remote_v2_core_authorize,
+                remote_core::remote_core_authorize,
                 #[cfg(feature = "remote-host")]
                 remote_core::remote_client_open,
                 #[cfg(feature = "remote-host")]
