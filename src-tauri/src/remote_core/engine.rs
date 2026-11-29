@@ -136,6 +136,22 @@ pub enum Out {
     State(CoreState),
     Mark(&'static str, Option<(&'static str, u64)>),
     Tunnel(TunnelOut),
+    /// Open a TCP socket for a direct tunnel; report `directOpened`/`directClosed` for it.
+    DirectConnect {
+        tunnel: u32,
+        addr: String,
+        port: u16,
+        timeout_ms: u64,
+    },
+    /// Framed bytes for the socket of a direct tunnel; written in the order they arrive here.
+    Direct {
+        tunnel: u32,
+        bytes: Vec<u8>,
+    },
+    /// The core is done with the socket of this tunnel (no `directClosed` goes back).
+    DirectClose {
+        tunnel: u32,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -162,6 +178,9 @@ pub struct DeviceInfo {
     pub auth_epoch: u64,
 }
 
+/// `hello.resume` holds at most one entry per open stream (16).
+const MAX_RESUME: usize = 16;
+
 /// Operations of a tunnel the UI may ask for (`tunnel.new` and `tunnel.start` are the engine's own).
 const TUNNEL_OPS: [&str; 5] = [
     "tunnel.send",
@@ -179,10 +198,26 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// One race (relay tunnel plus direct ones) behind the handle the UI knows as its tunnel.
+struct RaceInfo {
+    host: String,
+    members: Vec<u32>,
+    /// The members that run over a TCP socket.
+    direct: Vec<u32>,
+    winner: Option<u32>,
+}
+
 pub struct Engine {
     link: u32,
     dir: Option<u32>,
+    /// Race handles: the UI's tunnel ids.
     tunnels: Vec<u32>,
+    races: std::collections::HashMap<u32, RaceInfo>,
+    member_race: std::collections::HashMap<u32, u32>,
+    /// Races whose winner closed (or that all failed): freed once the record list is done.
+    dead: Vec<u32>,
+    /// Host id to the stream cursors of its last tunnel that ended unasked (`hello.resume`).
+    resume: std::collections::HashMap<String, Vec<Value>>,
     /// Streams this device opened as `terminal`: their messages are decoded here.
     terminals: std::collections::HashSet<(u32, u32)>,
     /// Streams the Host opened as `directory` and the Host each tunnel belongs to: their
@@ -227,6 +262,10 @@ impl Engine {
             link: bridge::new_handle("link.new", &args, &[]).unwrap_or(0),
             dir: None,
             tunnels: Vec::new(),
+            races: Default::default(),
+            member_race: Default::default(),
+            dead: Vec::new(),
+            resume: Default::default(),
             terminals: Default::default(),
             directories: Default::default(),
             tunnel_hosts: Default::default(),
@@ -488,11 +527,13 @@ impl Engine {
                 Rec::Connect => out.push(Out::Connect),
                 Rec::Send(bytes) => out.push(Out::Send(bytes)),
                 Rec::Close => out.push(Out::Close),
+                Rec::Direct { tunnel, bytes } => out.push(Out::Direct { tunnel, bytes }),
                 Rec::Message {
                     tunnel,
                     stream,
                     bytes,
                 } => {
+                    let tunnel = self.public(tunnel);
                     if self.directories.contains(&(tunnel, stream)) {
                         self.note_directory(tunnel, &bytes, out);
                     }
@@ -515,12 +556,94 @@ impl Engine {
                         },
                     ))
                 }
-                Rec::Event(event) => match event["tunnel"].as_u64() {
-                    Some(t) => self.tunnel_event(t as u32, event, now, out),
-                    None => self.link_event(&event, now, out),
-                },
+                Rec::Event(event) => self.event(event, now, out),
             }
         }
+        for race in std::mem::take(&mut self.dead) {
+            self.release(race, out);
+        }
+    }
+
+    /// The UI's tunnel id of a member tunnel (the race handle); other handles stay as they are.
+    fn public(&self, member: u32) -> u32 {
+        self.member_race.get(&member).copied().unwrap_or(member)
+    }
+
+    fn event(&mut self, mut event: Value, now: Now, out: &mut Vec<Out>) {
+        let member = event["tunnel"].as_u64().map(|t| t as u32);
+        match (event["type"].as_str().unwrap_or_default(), member) {
+            ("directConnect", Some(tunnel)) => out.push(Out::DirectConnect {
+                tunnel,
+                addr: event["addr"].as_str().unwrap_or_default().to_owned(),
+                port: event["port"].as_u64().unwrap_or(0) as u16,
+                timeout_ms: event["timeoutMs"].as_u64().unwrap_or(0),
+            }),
+            ("directClose", Some(tunnel)) => out.push(Out::DirectClose { tunnel }),
+            ("raceState", _) => self.race_state(&event, out),
+            // The sealed directory carries the remembered path: store it.
+            ("pathRemembered", _) => out.push(Out::Persist),
+            ("pathLost", _) => self.path_lost(&event),
+            ("pathFailed", _) => {}
+            (_, Some(t)) => {
+                event["tunnel"] = json!(self.public(t));
+                self.tunnel_event(self.public(t), event, now, out);
+            }
+            _ => self.link_event(&event, now, out),
+        }
+    }
+
+    /// What the UI learns about the race: the path of the winner (`direct` or `relay`).
+    fn race_state(&mut self, event: &Value, out: &mut Vec<Out>) {
+        let Some(race) = event["race"].as_u64().map(|r| r as u32) else {
+            return;
+        };
+        let Some(info) = self.races.get_mut(&race) else {
+            return;
+        };
+        if event["state"] == "won" {
+            info.winner = event["tunnel"].as_u64().map(|t| t as u32);
+        }
+        let shown = json!({
+            "type": "raceState", "state": event["state"], "path": event["path"],
+            "host": info.host, "tunnel": race,
+        });
+        out.push(Out::Tunnel(TunnelOut::Event {
+            tunnel: race,
+            event: shown,
+        }));
+    }
+
+    /// The winner closed unasked: its cursors seed `hello.resume` of the replacement tunnel.
+    fn path_lost(&mut self, event: &Value) {
+        let race = event["race"].as_u64().map(|r| r as u32);
+        let Some(host) = race
+            .and_then(|r| self.races.get(&r))
+            .map(|r| r.host.clone())
+        else {
+            return;
+        };
+        let resume = event["cursors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(MAX_RESUME)
+            .map(|c| json!({ "kind": c["kind"], "cursor": c["cursor"] }))
+            .collect();
+        self.resume.insert(host, resume);
+    }
+
+    /// Frees a race with its members and tells the driver to drop their sockets.
+    fn release(&mut self, race: u32, out: &mut Vec<Out>) {
+        let Some(info) = self.races.remove(&race) else {
+            return;
+        };
+        for t in info.direct {
+            out.push(Out::DirectClose { tunnel: t });
+        }
+        for t in info.members {
+            self.member_race.remove(&t);
+        }
+        bridge::free(race);
     }
 
     fn tunnel_event(&mut self, tunnel: u32, mut event: Value, now: Now, out: &mut Vec<Out>) {
@@ -538,8 +661,12 @@ impl Engine {
             self.tunnels.retain(|t| *t != tunnel);
             self.terminals.retain(|(t, _)| *t != tunnel);
             self.directories.retain(|(t, _)| *t != tunnel);
-            self.tunnel_hosts.remove(&tunnel);
-            bridge::free(tunnel);
+            if let Some(host) = self.tunnel_hosts.remove(&tunnel) {
+                if event["reason"] == "requested" {
+                    self.resume.remove(&host);
+                }
+            }
+            self.dead.push(tunnel);
         }
         out.push(Out::Tunnel(TunnelOut::Event { tunnel, event }));
     }
@@ -665,11 +792,14 @@ impl Engine {
 
     // ---- tunnels ----
 
-    /// Opens a tunnel to `host_id` on the ready link. The Host key is the directory's pin
-    /// (trust on first use), never the server's current value.
+    /// Opens a tunnel to `host_id` on the ready link: a race between the relay and the Host's
+    /// direct endpoints, answered with the race handle. The Host key is the directory's pin
+    /// (trust on first use), never the server's current value. `network` labels the network
+    /// this device is on, so the core remembers which path worked there.
     pub fn open_tunnel(
         &mut self,
         host_id: &str,
+        network: &str,
         device: &DeviceInfo,
         seed: &[u8],
         random: &[u8; 32],
@@ -700,7 +830,7 @@ impl Engine {
                 .unwrap_or(0)
         };
         let args = json!({
-            "link": self.link, "directory": dir,
+            "link": self.link, "directory": dir, "network": network,
             "deviceBundle": device.bundle, "hostBundle": bundle,
             "hostFingerprint": fingerprint,
             "contractHash": self.contract_hash,
@@ -710,16 +840,41 @@ impl Engine {
                 "authEpoch": device.auth_epoch,
                 "hostAccessEpoch": num(&host.access_epoch),
                 "runtimeGeneration": num(&host.runtime_generation),
-                "resume": [], "sendDirectory": true,
+                "resume": self.resume.get(host_id).cloned().unwrap_or_default(),
+                "sendDirectory": true,
             },
         });
-        let tunnel = bridge::new_handle("tunnel.new", &args, seed)?;
+        let made = bridge::json_call(0, "race.new", &args, seed)?;
+        let handle = |v: &Value| v.as_u64().and_then(|h| u32::try_from(h).ok());
+        let (Some(tunnel), Some(relay)) = (handle(&made["handle"]), handle(&made["relay"])) else {
+            return fail("failed");
+        };
+        let direct: Vec<u32> = made["direct"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|d| handle(&d["tunnel"]))
+            .collect();
+        let mut members = direct.clone();
+        members.push(relay);
+        for m in &members {
+            self.member_race.insert(*m, tunnel);
+        }
+        self.races.insert(
+            tunnel,
+            RaceInfo {
+                host: host_id.to_owned(),
+                members,
+                direct,
+                winner: None,
+            },
+        );
         self.tunnels.push(tunnel);
         self.tunnel_hosts.insert(tunnel, host_id.to_owned());
         let mut out = Vec::new();
         let started = self.run_on(
             tunnel,
-            "tunnel.start",
+            "race.start",
             json!({ "random": hex(random) }),
             &[],
             now,
@@ -729,7 +884,7 @@ impl Engine {
             self.tunnels.retain(|t| *t != tunnel);
             self.tunnel_hosts.remove(&tunnel);
             self.directories.retain(|(t, _)| *t != tunnel);
-            bridge::free(tunnel);
+            self.release(tunnel, &mut out);
             return Err(code);
         }
         self.finish(now, &mut out);
@@ -750,7 +905,13 @@ impl Engine {
         }
         let mut out = Vec::new();
         let terminal = op == "tunnel.openStream" && args["kind"] == "terminal";
-        self.run_on(tunnel, op, args, payload, now, &mut out)?;
+        // Closing goes through the race, which also stops members that have not won yet.
+        let (target, op) = match (op, self.races.get(&tunnel).and_then(|r| r.winner)) {
+            ("tunnel.close", _) => (tunnel, "race.close"),
+            (_, Some(winner)) => (winner, op),
+            _ => return Err("TUNNEL_CLOSED".to_owned()),
+        };
+        self.run_on(target, op, args, payload, now, &mut out)?;
         let stream = out.iter().find_map(|o| match o {
             Out::Tunnel(TunnelOut::Event { event, .. }) if event["type"] == "streamStarted" => {
                 event["stream"].as_u64().map(|s| s as u32)
@@ -762,6 +923,22 @@ impl Engine {
         }
         self.finish(now, &mut out);
         Ok((stream, out))
+    }
+
+    /// The driver's socket of a direct tunnel connected, delivered bytes, or ended. A tunnel the
+    /// core already dropped answers `badHandle`, which is ignored.
+    pub fn direct(
+        &mut self,
+        tunnel: u32,
+        op: &str,
+        args: Value,
+        bytes: &[u8],
+        now: Now,
+    ) -> Vec<Out> {
+        let mut out = Vec::new();
+        let _ = self.run_on(tunnel, op, args, bytes, now, &mut out);
+        self.finish(now, &mut out);
+        out
     }
 
     /// The owner accepted the Host's new key: the server's latest value becomes the pin.
@@ -836,8 +1013,9 @@ impl Engine {
                 tunnel: t,
                 event: json!({ "type": "tunnelState", "state": "closed", "reason": "requested", "tunnel": t }),
             }));
-            bridge::free(t);
+            self.release(t, out);
         }
+        self.resume.clear();
         if let Some(dir) = self.dir.take() {
             let _ = bridge::call(dir, "directory.wipe", &json!({}), &[]);
             bridge::free(dir);
@@ -1275,7 +1453,7 @@ mod tests {
             bundle: json!({}),
             auth_epoch: 1,
         };
-        let open = |e: &mut Engine| e.open_tunnel(HOST, &device, &[], &[7; 32], at(100));
+        let open = |e: &mut Engine| e.open_tunnel(HOST, "net", &device, &[], &[7; 32], at(100));
         let mut e = connected("u1");
         assert_eq!(open(&mut e).unwrap_err(), "HOST_NOT_PINNED");
 
@@ -1404,5 +1582,129 @@ mod tests {
 
         let mut e = connected("u1");
         assert!(e.load_cache(dir(), ids(), at(50)).is_empty());
+    }
+    fn rec(tag: u8, body: &[u8]) -> Vec<u8> {
+        let mut v = vec![tag];
+        v.extend((body.len() as u32).to_be_bytes());
+        v.extend(body);
+        v
+    }
+
+    /// A race 7 over a relay member 8 and a direct member 9, as `race.new` would have made it.
+    fn with_race(e: &mut Engine) {
+        e.races.insert(
+            7,
+            RaceInfo {
+                host: "host-1".into(),
+                members: vec![9, 8],
+                direct: vec![9],
+                winner: None,
+            },
+        );
+        e.member_race.extend([(8, 7), (9, 7)]);
+        e.tunnels.push(7);
+        e.tunnel_hosts.insert(7, "host-1".into());
+    }
+
+    #[test]
+    fn direct_records_keep_the_order_the_core_produced_them_in() {
+        let mut e = Engine::new(HASH, 20);
+        with_race(&mut e);
+        let direct = |n: u8| {
+            let mut b = 9u32.to_be_bytes().to_vec();
+            b.extend([0, 0, 0, 1, n]);
+            rec(7, &b)
+        };
+        let mut data = direct(1);
+        data.extend(rec(4, br#"{"type":"directClose","tunnel":9}"#));
+        data.extend(direct(2));
+        let mut out = Vec::new();
+        e.records(&data, at(1), &mut out);
+        let kinds: Vec<_> = out
+            .iter()
+            .map(|o| match o {
+                Out::Direct { bytes, .. } => bytes[4],
+                Out::DirectClose { .. } => 0,
+                _ => 99,
+            })
+            .collect();
+        assert_eq!(kinds, [1, 0, 2]);
+    }
+
+    #[test]
+    fn the_ui_sees_the_race_handle_the_path_and_the_winner_only() {
+        let mut e = Engine::new(HASH, 21);
+        with_race(&mut e);
+        let mut out = Vec::new();
+        e.event(
+            json!({"type": "raceState", "race": 7, "state": "won", "path": "direct", "tunnel": 9}),
+            at(1),
+            &mut out,
+        );
+        e.event(
+            json!({"type": "tunnelState", "state": "open", "tunnel": 9}),
+            at(2),
+            &mut out,
+        );
+        assert_eq!(e.races[&7].winner, Some(9));
+        let events: Vec<_> = out
+            .iter()
+            .filter_map(|o| match o {
+                Out::Tunnel(TunnelOut::Event { tunnel, event }) => {
+                    Some((*tunnel, event["type"].clone(), event["path"].clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            events,
+            [
+                (7, json!("raceState"), json!("direct")),
+                (7, json!("tunnelState"), json!(null)),
+            ]
+        );
+        // Operations go to the winner; a tunnel without one is not usable yet.
+        with_race(&mut e);
+        e.races.get_mut(&7).unwrap().winner = None;
+        assert_eq!(
+            e.tunnel_op(7, "tunnel.cursors", json!({}), &[], at(3))
+                .unwrap_err(),
+            "TUNNEL_CLOSED"
+        );
+    }
+
+    #[test]
+    fn a_lost_path_resumes_from_its_cursors_and_a_requested_close_forgets_them() {
+        let mut e = Engine::new(HASH, 22);
+        with_race(&mut e);
+        let mut out = Vec::new();
+        e.event(
+            json!({"type": "tunnelState", "state": "closed", "reason": "socketClosed", "tunnel": 9}),
+            at(1),
+            &mut out,
+        );
+        e.event(
+            json!({"type": "pathLost", "race": 7, "path": "direct", "tunnel": 9, "reason": "socketClosed",
+                   "cursors": [{"stream": 3, "kind": "terminal", "cursor": 42}]}),
+            at(1),
+            &mut out,
+        );
+        // The race is freed once the record list is done, not in the middle of it.
+        assert!(e.races.contains_key(&7) && e.dead == [7]);
+        assert_eq!(
+            e.resume["host-1"],
+            [json!({"kind": "terminal", "cursor": 42})]
+        );
+        e.records(&[], at(2), &mut out);
+        assert!(e.races.is_empty() && e.member_race.is_empty());
+        assert!(out.contains(&Out::DirectClose { tunnel: 9 }));
+
+        with_race(&mut e);
+        e.event(
+            json!({"type": "tunnelState", "state": "closed", "reason": "requested", "tunnel": 8}),
+            at(3),
+            &mut out,
+        );
+        assert!(e.resume.is_empty());
     }
 }

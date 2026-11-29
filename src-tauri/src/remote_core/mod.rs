@@ -19,6 +19,7 @@ use engine::{CoreState, DeviceInfo, Engine, Exchange, Ids, NameHint, Out, Status
 use futures_util::{SinkExt, StreamExt};
 use lomi_remote_core::link::Now;
 use serde::Serialize;
+use serde_json::json;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{
@@ -127,6 +128,11 @@ enum Io {
     Open(u64),
     Message(u64, Vec<u8>),
     Closed(u64),
+    /// A direct tunnel's socket (tunnel handle, socket generation): connected, read, or ended
+    /// (`connectFailed`, `socketClosed` or `socketError`).
+    DirectOpened(u32, u64),
+    DirectData(u32, u64, Vec<u8>),
+    DirectClosed(u32, u64, &'static str),
     /// Session exchange result: (epoch, user, status, body) or a local error code.
     Session(u64, Result<(String, u16, Vec<u8>), String>),
     Vault(VaultEvent),
@@ -279,6 +285,8 @@ struct Actor {
     io_rx: Option<mpsc::UnboundedReceiver<Io>>,
     socket: Option<(u64, mpsc::UnboundedSender<SockCmd>)>,
     socket_gen: u64,
+    /// TCP sockets of direct tunnels by tunnel handle, with the generation that owns them.
+    direct: std::collections::HashMap<u32, (u64, mpsc::UnboundedSender<SockCmd>)>,
     started: bool,
     cycle: bool,
     inflight: bool,
@@ -321,6 +329,7 @@ impl Actor {
             io_rx: Some(io_rx),
             socket: None,
             socket_gen: 0,
+            direct: Default::default(),
             started: false,
             cycle: false,
             inflight: false,
@@ -454,10 +463,13 @@ impl Actor {
                     let _ = ring::rand::SystemRandom::new().fill(&mut random[..]);
                 }
                 let now = self.now();
+                #[cfg(debug_assertions)]
+                probe::note(|| "tunnel-open-cmd".to_owned());
+                let network = network_label(local_address());
                 let _ = reply.send(
                     match self
                         .engine
-                        .open_tunnel(&host_id, &device, &seed, &random, now)
+                        .open_tunnel(&host_id, &network, &device, &seed, &random, now)
                     {
                         Ok((tunnel, outs)) => {
                             // Registered first: the handshake events are in `outs`.
@@ -701,9 +713,26 @@ impl Actor {
                 self.socket = None;
                 self.engine.on_close(now)
             }
+            Io::DirectOpened(tunnel, gen) if self.direct_is(tunnel, gen) => {
+                self.engine
+                    .direct(tunnel, "tunnel.directOpened", json!({}), &[], now)
+            }
+            Io::DirectData(tunnel, gen, bytes) if self.direct_is(tunnel, gen) => self
+                .engine
+                .direct(tunnel, "tunnel.directData", json!({}), &bytes, now),
+            Io::DirectClosed(tunnel, gen, reason) if self.direct_is(tunnel, gen) => {
+                self.direct.remove(&tunnel);
+                let args = json!({ "reason": reason });
+                self.engine
+                    .direct(tunnel, "tunnel.directClosed", args, &[], now)
+            }
             _ => return,
         };
         self.apply(outs);
+    }
+
+    fn direct_is(&self, tunnel: u32, gen: u64) -> bool {
+        self.direct.get(&tunnel).is_some_and(|d| d.0 == gen)
     }
 
     /// Runs actions in the order the core produced them. A callback that yields more actions
@@ -724,6 +753,22 @@ impl Actor {
                 }
                 Out::Close => {
                     if let Some((_, tx)) = self.socket.take() {
+                        let _ = tx.send(SockCmd::Close);
+                    }
+                }
+                Out::DirectConnect {
+                    tunnel,
+                    addr,
+                    port,
+                    timeout_ms,
+                } => self.direct_connect(tunnel, &addr, port, timeout_ms),
+                Out::Direct { tunnel, bytes } => {
+                    if let Some((_, tx)) = self.direct.get(&tunnel) {
+                        let _ = tx.send(SockCmd::Send(bytes));
+                    }
+                }
+                Out::DirectClose { tunnel } => {
+                    if let Some((_, tx)) = self.direct.remove(&tunnel) {
                         let _ = tx.send(SockCmd::Close);
                     }
                 }
@@ -749,7 +794,12 @@ impl Actor {
                             )
                         }),
                         engine::TunnelOut::Event { event, .. } => {
-                            probe::note(|| format!("event {}", event["type"]));
+                            probe::note(|| {
+                                format!(
+                                    "event {} {} {}",
+                                    event["type"], event["state"], event["path"]
+                                )
+                            });
                         }
                     }
                     // The window of this tunnel is gone: end the tunnel too.
@@ -784,6 +834,26 @@ impl Actor {
         if let Some((ids, dir)) = self.engine.snapshot() {
             let _ = self.vault.send(VaultJob::Persist(ids, dir));
         }
+    }
+
+    fn direct_connect(&mut self, tunnel: u32, addr: &str, port: u16, timeout_ms: u64) {
+        self.socket_gen += 1;
+        let gen = self.socket_gen;
+        let (tx, rx) = mpsc::unbounded_channel();
+        // A handle can only be asked for once; a stale socket of it is closed.
+        if let Some((_, old)) = self.direct.insert(tunnel, (gen, tx)) {
+            let _ = old.send(SockCmd::Close);
+        }
+        let addr = addr.to_owned();
+        let timeout = Duration::from_millis(timeout_ms.clamp(1, 10_000));
+        tauri::async_runtime::spawn(direct_task(
+            tunnel,
+            gen,
+            (addr, port),
+            timeout,
+            self.io_tx.clone(),
+            rx,
+        ));
     }
 
     fn connect(&mut self) {
@@ -843,6 +913,83 @@ async fn socket_task(
         }
     }
     let _ = io.send(Io::Closed(gen));
+}
+
+/// TCP socket of one direct tunnel (`03-protokol.md` 11): plain framed bytes, Noise inside.
+/// Writes happen in the order the actor queued them; reads go back as they come (the core
+/// reassembles the frames).
+async fn direct_task(
+    tunnel: u32,
+    gen: u64,
+    target: (String, u16),
+    timeout: Duration,
+    io: mpsc::UnboundedSender<Io>,
+    mut cmds: mpsc::UnboundedReceiver<SockCmd>,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let closed = |reason| {
+        let _ = io.send(Io::DirectClosed(tunnel, gen, reason));
+    };
+    let Ok(ip) = target.0.parse::<std::net::IpAddr>() else {
+        return closed("connectFailed");
+    };
+    let connected = tokio::time::timeout(
+        timeout,
+        tokio::net::TcpStream::connect(std::net::SocketAddr::new(ip, target.1)),
+    )
+    .await;
+    let Ok(Ok(mut stream)) = connected else {
+        return closed("connectFailed");
+    };
+    let _ = stream.set_nodelay(true);
+    let _ = io.send(Io::DirectOpened(tunnel, gen));
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        tokio::select! {
+            cmd = cmds.recv() => match cmd {
+                Some(SockCmd::Send(bytes)) => {
+                    if stream.write_all(&bytes).await.is_err() {
+                        return closed("socketError");
+                    }
+                }
+                // Asked by the core: it must not hear about this close.
+                Some(SockCmd::Close) | None => { let _ = stream.shutdown().await; return; }
+            },
+            read = stream.read(&mut buf) => match read {
+                Ok(0) => return closed("socketClosed"),
+                Ok(n) => { let _ = io.send(Io::DirectData(tunnel, gen, buf[..n].to_vec())); }
+                Err(_) => return closed("socketError"),
+            },
+        }
+    }
+}
+
+/// Source address of the default route (a UDP `connect` sends nothing).
+fn local_address() -> Option<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    socket.local_addr().ok().map(|a| a.ip())
+}
+
+/// Stable label of the network this device is on, for the core's path memory: the /24 (IPv4)
+/// or /64 (IPv6) of the default route's source address, hashed. shortcut: the prefix length is
+/// a guess (no interface list), so a /16 LAN looks like several networks; upgrade with the real mask.
+fn network_label(ip: Option<std::net::IpAddr>) -> String {
+    use sha2::{Digest, Sha256};
+    let prefix = match ip {
+        Some(std::net::IpAddr::V4(v4)) => {
+            let o = v4.octets();
+            format!("v4/{}.{}.{}", o[0], o[1], o[2])
+        }
+        Some(std::net::IpAddr::V6(v6)) => {
+            let s = v6.segments();
+            format!("v6/{:x}:{:x}:{:x}:{:x}", s[0], s[1], s[2], s[3])
+        }
+        None => "none".to_owned(),
+    };
+    let digest = Sha256::digest(prefix.as_bytes());
+    let tag: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+    format!("net-{tag}")
 }
 
 // ---- commands ----
@@ -1191,5 +1338,83 @@ mod tests {
         assert!(link_url("https://relay.lomi.dev/v2/relay").is_none());
         assert!(link_url("ws://relay.lomi.dev/v2/relay").is_none());
         assert!(link_url("not a url").is_none());
+    }
+
+    #[test]
+    fn network_label_is_stable_per_subnet_and_fits_the_core_limit() {
+        let ip = |s: &str| Some(s.parse::<std::net::IpAddr>().unwrap());
+        let a = network_label(ip("192.168.1.68"));
+        assert_eq!(a, network_label(ip("192.168.1.20")));
+        assert_ne!(a, network_label(ip("192.168.2.68")));
+        assert_ne!(a, network_label(ip("fd00:1:2:3::5")));
+        assert!(a.len() <= 64 && network_label(None).len() <= 64);
+    }
+    fn socket_events(
+        target: (String, u16),
+    ) -> (mpsc::UnboundedSender<SockCmd>, mpsc::UnboundedReceiver<Io>) {
+        let (io_tx, io_rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::unbounded_channel();
+        tauri::async_runtime::spawn(direct_task(3, 1, target, Duration::from_secs(2), io_tx, rx));
+        (tx, io_rx)
+    }
+
+    #[test]
+    fn a_direct_socket_writes_in_order_reads_whatever_comes_and_reports_its_end() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        tauri::async_runtime::block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let (tx, mut events) = socket_events(("127.0.0.1".into(), port));
+            let (mut peer, _) = listener.accept().await.unwrap();
+            assert!(matches!(events.recv().await, Some(Io::DirectOpened(3, 1))));
+            for n in 0..50u8 {
+                tx.send(SockCmd::Send(vec![n; 3])).unwrap();
+            }
+            let mut got = vec![0u8; 150];
+            peer.read_exact(&mut got).await.unwrap();
+            assert!((0..50u8).all(|n| got[n as usize * 3..][..3] == [n; 3]));
+            peer.write_all(b"hi").await.unwrap();
+            drop(peer);
+            let mut read = Vec::new();
+            loop {
+                match events.recv().await {
+                    Some(Io::DirectData(3, 1, bytes)) => read.extend(bytes),
+                    Some(Io::DirectClosed(3, 1, reason)) => {
+                        assert_eq!((read.as_slice(), reason), (&b"hi"[..], "socketClosed"));
+                        break;
+                    }
+                    other => panic!("unexpected {:?}", other.is_some()),
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn a_direct_socket_that_cannot_connect_or_is_closed_by_the_core_says_so_once() {
+        tauri::async_runtime::block_on(async {
+            let port = {
+                let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                l.local_addr().unwrap().port()
+            };
+            let (_tx, mut events) = socket_events(("127.0.0.1".into(), port));
+            assert!(matches!(
+                events.recv().await,
+                Some(Io::DirectClosed(3, 1, "connectFailed"))
+            ));
+            let (_tx, mut events) = socket_events(("not-an-ip".into(), 1));
+            assert!(matches!(
+                events.recv().await,
+                Some(Io::DirectClosed(3, 1, "connectFailed"))
+            ));
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let (tx, mut events) = socket_events(("127.0.0.1".into(), port));
+            let _peer = listener.accept().await.unwrap();
+            assert!(matches!(events.recv().await, Some(Io::DirectOpened(3, 1))));
+            tx.send(SockCmd::Close).unwrap();
+            // A close the core asked for is not reported back.
+            assert!(events.recv().await.is_none());
+        });
     }
 }

@@ -2582,5 +2582,7 @@
   "Names and terms dictation should spell your way, one per line. After “=”, list how they get misheard: Tauri = tory, tałri": "Имена и термины, которые диктовка должна писать по-вашему, по одному в строке. После «=» перечислите, как их ошибочно распознают: Tauri = tory, tałri",
   "The microphone stopped. Check the connection and try again.": "Микрофон перестал работать. Проверьте подключение и попробуйте снова.",
   "Show text while speaking": "Показывать текст во время речи",
-  "Recognizes speech as you talk and shows it above the microphone. The final text is recognized again when you stop.": "Распознаёт речь по ходу и показывает её над микрофоном. Итоговый текст распознаётся заново после остановки."
+  "Recognizes speech as you talk and shows it above the microphone. The final text is recognized again when you stop.": "Распознаёт речь по ходу и показывает её над микрофоном. Итоговый текст распознаётся заново после остановки.",
+  "Direct": "Напрямую",
+  "Via relay": "Через relay"
 }

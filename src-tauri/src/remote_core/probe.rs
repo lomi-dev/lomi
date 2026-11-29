@@ -2,7 +2,9 @@
 //! `LOMI_TUNNEL_PROBE_FILE` set, once the core has a session and a ready link it registers the
 //! device, opens the tunnel to the first Host, prints the approval code, waits for the Host's
 //! directory, attaches the first terminal and writes one line per step with milliseconds since
-//! the first attempt. Compiled out of release builds; nothing else uses it.
+//! the first attempt. `LOMI_TUNNEL_PROBE_ECHO=<n>` then claims the terminal and types `n` keys
+//! (each followed by a backspace), logging `echo-ms` from sending a key to the next delta.
+//! Compiled out of release builds; nothing else uses it.
 
 use super::{Cmd, Ids};
 use crate::remote_client::{frame, Sink};
@@ -97,6 +99,12 @@ pub(super) fn spawn(tx: mpsc::UnboundedSender<Cmd>, auth: crate::auth::AuthContr
         log(format!("tunnel-new {tunnel}"));
         let (mut directory, mut terminal) = (None, None);
         let mut first_terminal = false;
+        let samples: u32 = std::env::var("LOMI_TUNNEL_PROBE_ECHO")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        // 0 idle, 1 claim sent, 2 key sent (waiting for its echo), 3 backspace sent.
+        let (mut phase, mut seq, mut done, mut sent) = (0u8, 0u64, 0u32, Instant::now());
         while let Some(f) = frames.recv().await {
             let stream = u32::from_be_bytes([f[1], f[2], f[3], f[4]]);
             if f[0] == frame::EVENT {
@@ -131,6 +139,8 @@ pub(super) fn spawn(tx: mpsc::UnboundedSender<Cmd>, auth: crate::auth::AuthContr
                 log(format!("directory workspaces={}", ws.len()));
                 let pane = ws.iter().find_map(|w| {
                     w["terminals"].as_array()?.iter().find_map(|t| {
+                        // Only a live session can be attached (stopped ones have no epoch).
+                        (!t["sessionEpoch"].is_null()).then_some(())?;
                         Some((
                             w["id"].clone(),
                             t["paneId"].clone(),
@@ -148,12 +158,54 @@ pub(super) fn spawn(tx: mpsc::UnboundedSender<Cmd>, auth: crate::auth::AuthContr
                         bytes: Vec::new(),
                         reply,
                     });
-                    terminal = answer.await.ok().and_then(Result::ok).flatten();
+                    let opened = answer.await;
+                    if let Ok(Err(e)) = &opened {
+                        log(format!("terminal-open-error {e}"));
+                    }
+                    terminal = opened.ok().and_then(Result::ok).flatten();
                     log(format!("terminal-stream-opened {terminal:?}"));
                 }
-            } else if Some(stream) == terminal && !first_terminal {
-                first_terminal = true;
-                log(format!("terminal-first-frame bytes={}", f.len() - 5));
+            } else if Some(stream) == terminal {
+                if !first_terminal {
+                    first_terminal = true;
+                    log(format!("terminal-first-frame bytes={}", f.len() - 5));
+                    if samples > 0 {
+                        phase = 1;
+                        type_on(&tx, tunnel, stream, json!({"kind": "claim"}), &[]).await;
+                    }
+                }
+                // Words start at byte 8; word 0 is the message kind (6 lease, 2 delta, 10 error).
+                let kind = f
+                    .get(8..12)
+                    .map_or(0, |k| u32::from_le_bytes([k[0], k[1], k[2], k[3]]));
+                let mut key = |bytes: &'static [u8]| {
+                    seq += 1;
+                    (json!({"kind": "input", "inputSeq": seq}), bytes)
+                };
+                match (phase, kind) {
+                    (_, 10) if phase > 0 => {
+                        log("echo-error".into());
+                        phase = 0;
+                    }
+                    (1, 6) | (3, 2) if done < samples => {
+                        let (m, b) = key(b"x");
+                        sent = Instant::now();
+                        phase = 2;
+                        type_on(&tx, tunnel, stream, m, b).await;
+                    }
+                    (2, 1 | 2) => {
+                        done += 1;
+                        log(format!("echo-ms {} {}", done, sent.elapsed().as_millis()));
+                        phase = 3;
+                        let (m, b) = key(b"\x7f");
+                        type_on(&tx, tunnel, stream, m, b).await;
+                    }
+                    (3, 2) => {
+                        log("echo-done".into());
+                        phase = 0;
+                    }
+                    _ => {}
+                }
             }
         }
     });
@@ -169,4 +221,26 @@ fn compact(e: &Value) -> String {
     let mut e = e.clone();
     e["tunnel"] = Value::Null;
     e.to_string()
+}
+
+/// One encoded terminal client message on the terminal stream.
+async fn type_on(
+    tx: &mpsc::UnboundedSender<Cmd>,
+    tunnel: u32,
+    stream: u32,
+    message: Value,
+    bytes: &[u8],
+) {
+    let Ok(wire) = crate::remote_core::bridge::call(0, "terminal.encode", &message, bytes) else {
+        return;
+    };
+    let (reply, answer) = oneshot::channel();
+    let _ = tx.send(Cmd::TunnelOp {
+        tunnel,
+        op: "tunnel.send".into(),
+        args: json!({ "stream": stream }),
+        bytes: wire,
+        reply,
+    });
+    let _ = answer.await;
 }

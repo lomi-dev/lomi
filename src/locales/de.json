@@ -2516,5 +2516,7 @@
   "Names and terms dictation should spell your way, one per line. After “=”, list how they get misheard: Tauri = tory, tałri": "Namen und Begriffe, die das Diktieren in deiner Schreibweise ausgeben soll, einer pro Zeile. Nach „=“ steht, wie sie falsch erkannt werden: Tauri = tory, tałri",
   "The microphone stopped. Check the connection and try again.": "Das Mikrofon hat aufgehört zu arbeiten. Prüfe die Verbindung und versuche es erneut.",
   "Show text while speaking": "Text beim Sprechen anzeigen",
-  "Recognizes speech as you talk and shows it above the microphone. The final text is recognized again when you stop.": "Erkennt Sprache beim Sprechen und zeigt sie über dem Mikrofon an. Der endgültige Text wird beim Beenden erneut erkannt."
+  "Recognizes speech as you talk and shows it above the microphone. The final text is recognized again when you stop.": "Erkennt Sprache beim Sprechen und zeigt sie über dem Mikrofon an. Der endgültige Text wird beim Beenden erneut erkannt.",
+  "Direct": "Direkt",
+  "Via relay": "Über Relay"
 }

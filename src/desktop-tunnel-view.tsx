@@ -1,4 +1,11 @@
-import { lazy, Suspense, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { useT } from "./i18n";
 import { openRemoteView } from "./remote-core-instance";
 import { SessionsHome } from "../../remote-web/src/core/SessionsHome";
 import { listHosts } from "../../remote-web/src/core/list";
@@ -19,6 +26,24 @@ const TunnelWorkspace = lazy(() =>
   })),
 );
 
+/** The path of the Host's tunnel (core race winner): direct on the LAN or via the relay. */
+function useTunnelPath(client: NativeCoreClient, hostId: string | undefined) {
+  const [won, setWon] = useState<{ tunnel: number; path: string }>();
+  useEffect(
+    () =>
+      client.onTunnelEvent((tunnel, event) => {
+        if (event.type === "raceState" && event.host === hostId) {
+          if (event.state === "won")
+            setWon({ tunnel, path: String(event.path) });
+        } else if (event.type === "tunnelState" && event.state === "closed") {
+          setWon((w) => (w?.tunnel === tunnel ? undefined : w));
+        }
+      }),
+    [client, hostId],
+  );
+  return won?.path;
+}
+
 /**
  * Remote Web's tunnel workspace (P3b) on the native core: pick a shared workspace from the
  * Host list and use its terminal, files and Git over the one device tunnel.
@@ -31,6 +56,7 @@ export function DesktopTunnelView({
   /** A workspace window shows this one workspace without the list. */
   target?: { hostId: string; workspaceId: string; threadId?: string };
 }) {
+  const { t } = useT();
   const state = useSyncExternalStore(client.subscribe, client.getState);
   const [picked, setSelected] = useState<{
     hostId: string;
@@ -41,6 +67,7 @@ export function DesktopTunnelView({
   const [windowError, setWindowError] = useState<string>();
   const hosts = state.hosts.filter((h) => h.workspaces.length > 0);
   const host = hosts.find((h) => h.id === selected?.hostId);
+  const path = useTunnelPath(client, selected?.hostId);
   return (
     <div className="flex h-full min-h-0">
       {!target && (
@@ -80,13 +107,18 @@ export function DesktopTunnelView({
           <p className="p-4">Waiting for the host…</p>
         ) : selected ? (
           <>
-            {!target && (
-              <div className="flex items-center justify-end gap-2 px-2 py-1">
-                {windowError !== undefined && (
-                  <span role="alert" className="text-[12px]">
-                    {windowError}
-                  </span>
-                )}
+            <div className="flex items-center justify-end gap-2 px-2 py-1">
+              {path && (
+                <span className="text-[11px] opacity-70" data-path={path}>
+                  {path === "direct" ? t("Direct") : t("Via relay")}
+                </span>
+              )}
+              {!target && windowError !== undefined && (
+                <span role="alert" className="text-[12px]">
+                  {windowError}
+                </span>
+              )}
+              {!target && (
                 <button
                   type="button"
                   className="button"
@@ -113,8 +145,8 @@ export function DesktopTunnelView({
                 >
                   Open in window
                 </button>
-              </div>
-            )}
+              )}
+            </div>
             <Suspense fallback={null}>
               <TunnelWorkspace
                 key={selected.hostId + selected.workspaceId}

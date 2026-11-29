@@ -17,6 +17,11 @@ pub enum Rec {
     Close,
     /// Link or tunnel event (JSON with a `type`; tunnel events also carry `tunnel`).
     Event(Value),
+    /// Tag 7: framed bytes a direct tunnel wants on its TCP socket, in this order.
+    Direct {
+        tunnel: u32,
+        bytes: Vec<u8>,
+    },
     /// One complete logical message of a tunnel stream.
     Message {
         tunnel: u32,
@@ -101,6 +106,10 @@ pub fn records(data: &[u8]) -> Vec<Rec> {
                 stream: u32::from_be_bytes([body[4], body[5], body[6], body[7]]),
                 bytes: body[8..].to_vec(),
             }),
+            7 if body.len() >= 4 => out.push(Rec::Direct {
+                tunnel: u32::from_be_bytes([body[0], body[1], body[2], body[3]]),
+                bytes: body[4..].to_vec(),
+            }),
             _ => {}
         }
     }
@@ -128,6 +137,9 @@ mod tests {
         msg.extend(b"hi");
         data.extend(rec(5, &msg));
         data.extend(rec(3, b""));
+        let mut direct = 5u32.to_be_bytes().to_vec();
+        direct.extend(b"\0\0\0\x02ab");
+        data.extend(rec(7, &direct));
         data.extend([2, 0, 0, 0, 9, 1]); // truncated: ignored
         assert_eq!(
             records(&data),
@@ -141,6 +153,10 @@ mod tests {
                     bytes: b"hi".to_vec()
                 },
                 Rec::Close,
+                Rec::Direct {
+                    tunnel: 5,
+                    bytes: b"\0\0\0\x02ab".to_vec()
+                },
             ]
         );
     }
