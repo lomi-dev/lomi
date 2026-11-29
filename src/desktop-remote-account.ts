@@ -24,3 +24,12 @@ export function remoteAccountLookupIsCurrent(
     remoteAuthSessionKey(current) === expectedSessionKey
   );
 }
+
+/** Runs `task` once at a time: calls made while it is running share its result. */
+export function singleFlight<T>(task: () => Promise<T>): () => Promise<T> {
+  let running: Promise<T> | undefined;
+  return () =>
+    (running ??= task().finally(() => {
+      running = undefined;
+    }));
+}

@@ -133,3 +133,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSDictionary", "NSURL", "NSError", "NSValue", "NSProcessInfo", "NSUUID", "NSURLRequest", "NSDateFormatter", "NSFormatter", "NSLocale"] }
 objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "WKWebView", "WKSnapshotConfiguration", "WKNavigation", "WKContentWorld", "WKUserScript", "WKUserContentController", "WKFrameInfo", "WKUIDelegate", "WKOpenPanelParameters", "WKSecurityOrigin", "WKWebViewConfiguration", "WKWebsiteDataStore", "block2", "objc2-app-kit"] }
 block2 = { version = "=0.6.2" }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }

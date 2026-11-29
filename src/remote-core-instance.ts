@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { mark } from "../../remote-web/src/timing";
+import { singleFlight } from "./desktop-remote-account";
 import { createDesktopTunnelPort } from "./remote-client";
 import { nativeTunnelBackend } from "./remote-client-native";
 import {
@@ -29,8 +30,9 @@ export function getCoreClient(): NativeCoreClient {
 }
 
 /** Registers this desktop for Remote access; the session exchange fails with 401 until then. */
-export const authorizeRemoteAccess = (): Promise<void> =>
-  invoke("remote_v2_core_authorize");
+export const authorizeRemoteAccess = singleFlight(() =>
+  invoke<void>("remote_v2_core_authorize"),
+);
 
 /** Opens a shared workspace in its own window (same core, its own tunnel). */
 export const openRemoteView = (

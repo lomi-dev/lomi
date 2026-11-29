@@ -32,7 +32,7 @@ export function DesktopTunnelView({
     workspaceId: string;
   }>();
   const selected = target ?? picked;
-  const [windowError, setWindowError] = useState(false);
+  const [windowError, setWindowError] = useState<string>();
   const hosts = state.hosts.filter((h) => h.workspaces.length > 0);
   const host = hosts.find((h) => h.id === selected?.hostId);
   return (
@@ -76,18 +76,25 @@ export function DesktopTunnelView({
           <>
             {!target && (
               <div className="flex items-center justify-end gap-2 px-2 py-1">
-                {windowError && (
+                {windowError !== undefined && (
                   <span role="alert" className="text-[12px]">
-                    The remote workspace window could not be opened.
+                    {windowError}
                   </span>
                 )}
                 <button
                   type="button"
                   className="button"
                   onClick={() => {
-                    setWindowError(false);
+                    setWindowError(undefined);
                     openRemoteView(selected.hostId, selected.workspaceId).catch(
-                      () => setWindowError(true),
+                      (e) => {
+                        console.error("Open in window failed", e);
+                        setWindowError(
+                          typeof e === "string" && e
+                            ? e
+                            : "The remote workspace window could not be opened.",
+                        );
+                      },
                     );
                   }}
                 >

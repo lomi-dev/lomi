@@ -213,6 +213,23 @@ fn create(account: &str, device: &str) -> Result<Stored, Fail> {
     }
 }
 
+/// [`ensure_device`] on the primary item, or on `fallback` when the primary can be neither
+/// read, deleted nor written (a keychain item bound to another code signature).
+pub async fn ensure_device_or_fallback(
+    primary: &(impl SecretStore + Sync),
+    fallback: &(impl SecretStore + Sync),
+    http: &impl DeviceHttp,
+    account: &str,
+    device: &str,
+) -> Result<(DeviceInfo, Zeroizing<Vec<u8>>), Fail> {
+    match ensure_device(primary, http, account, device).await {
+        Err(code) if code == "DEVICE_STORE_UNREADABLE" || code == "DEVICE_STORE" => {
+            ensure_device(fallback, http, account, device).await
+        }
+        other => other,
+    }
+}
+
 /// This install's registered device identity for the session's account and device ids, and
 /// its seed (wipe it after the `tunnel.new` it is for). Created and registered on first use.
 pub async fn ensure_device(
@@ -223,6 +240,11 @@ pub async fn ensure_device(
 ) -> Result<(DeviceInfo, Zeroizing<Vec<u8>>), Fail> {
     if device == "unregistered" {
         return Err("DEVICE_UNAVAILABLE".to_owned());
+    }
+    // An item the keychain refuses to read (an older build's signature) is replaced by a
+    // fresh identity; the old device stays registered and ages out or is revoked.
+    if store.get().is_err() {
+        store.delete().map_err(|_| "DEVICE_STORE_UNREADABLE")?;
     }
     let mut stored = match load(store, account, device) {
         Some(s) => s,
@@ -280,6 +302,7 @@ pub async fn ensure_device(
 mod tests {
     use super::*;
     use crate::remote_core::vault::tests::MemSecrets;
+    use crate::remote_core::vault::VaultError;
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Default)]
@@ -443,6 +466,76 @@ mod tests {
             .await
             .unwrap();
         assert_ne!(other.bundle, again.bundle);
+    }
+
+    /// A keychain item this build cannot read, delete or overwrite.
+    struct Locked;
+
+    impl SecretStore for Locked {
+        fn get(&self) -> Result<Option<Zeroizing<String>>, VaultError> {
+            Err(VaultError)
+        }
+        fn set(&self, _: &str) -> Result<(), VaultError> {
+            Err(VaultError)
+        }
+        fn delete(&self) -> Result<(), VaultError> {
+            Err(VaultError)
+        }
+    }
+
+    /// Readable only as an error until deleted, like an item from an older signature.
+    #[derive(Default)]
+    struct Stale(Mutex<bool>);
+
+    impl SecretStore for Stale {
+        fn get(&self) -> Result<Option<Zeroizing<String>>, VaultError> {
+            if *self.0.lock().unwrap() {
+                Ok(None)
+            } else {
+                Err(VaultError)
+            }
+        }
+        fn set(&self, _: &str) -> Result<(), VaultError> {
+            if *self.0.lock().unwrap() {
+                Ok(())
+            } else {
+                Err(VaultError)
+            }
+        }
+        fn delete(&self) -> Result<(), VaultError> {
+            *self.0.lock().unwrap() = true;
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_identity_is_deleted_and_made_again() {
+        let http = FakeHttp {
+            calls: Mutex::default(),
+            status: 200,
+        };
+        let (_, seed) = ensure_device(&Stale::default(), &http, ACC, DEV)
+            .await
+            .unwrap();
+        assert_eq!(seed.len(), 97);
+        assert_eq!(http.calls.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_undeletable_identity_falls_back_to_another_item() {
+        let http = FakeHttp {
+            calls: Mutex::default(),
+            status: 200,
+        };
+        assert_eq!(
+            ensure_device(&Locked, &http, ACC, DEV).await.err().unwrap(),
+            "DEVICE_STORE_UNREADABLE"
+        );
+        let fallback = MemSecrets::default();
+        ensure_device_or_fallback(&Locked, &fallback, &http, ACC, DEV)
+            .await
+            .unwrap();
+        assert!(fallback.value.lock().unwrap().is_some());
     }
 
     #[tokio::test]

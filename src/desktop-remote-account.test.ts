@@ -4,6 +4,7 @@ import type { AuthState, AuthStatus } from "./auth/model";
 import {
   remoteAccountLookupIsCurrent,
   remoteAuthSessionKey,
+  singleFlight,
 } from "./desktop-remote-account.ts";
 
 function authState(revision: number, status: AuthStatus): AuthState {
@@ -85,4 +86,23 @@ test("an older auth event cannot replace a newer session snapshot", () => {
     ),
     false,
   );
+});
+
+test("a second call while the first runs shares it, a later call runs again", async () => {
+  let runs = 0;
+  let finish: () => void = () => {};
+  const call = singleFlight(
+    () =>
+      new Promise<number>((resolve) => {
+        runs += 1;
+        finish = () => resolve(runs);
+      }),
+  );
+  const [a, b] = [call(), call()];
+  assert.equal(runs, 1);
+  finish();
+  assert.deepEqual(await Promise.all([a, b]), [1, 1]);
+  const c = call();
+  finish();
+  assert.equal(await c, 2);
 });

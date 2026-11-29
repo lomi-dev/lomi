@@ -121,3 +121,15 @@ test("tunnel ops map to open stream answers and raw sends", async () => {
   assert.equal(await port.request("acceptHostKey", { hostId: "h" }), true);
   await assert.rejects(port.request("nope"));
 });
+
+test("a Rust error string reaches the tunnel as an Error with that code", async () => {
+  const backend = {
+    open: () => Promise.reject("DEVICE_STORE_UNREADABLE"),
+  } as unknown as TunnelBackend;
+  const port = createDesktopTunnelPort(backend);
+  await assert.rejects(
+    port.request("tunnelOpen", { hostId: "h" }),
+    (e: unknown) =>
+      e instanceof Error && e.message === "DEVICE_STORE_UNREADABLE",
+  );
+});

@@ -61,33 +61,16 @@ fn is_first_party_entry_path(url: &tauri::Url) -> bool {
     matches!(url.path(), "/" | "/index.html")
 }
 
-#[tauri::command]
-pub fn remote_v2_open_view(
-    window: Window,
-    webview: Webview,
-    app: tauri::AppHandle,
-    host_id: String,
-    workspace_id: String,
-) -> Result<(), String> {
-    crate::shared_host::trusted_full_window(&window, &webview)?;
-    if !valid_uuid(&host_id) || !valid_uuid(&workspace_id) {
+/// The window config of one workspace view, derived from the main window's.
+fn view_window_config(
+    mut config: tauri::utils::config::WindowConfig,
+    label: String,
+    host_id: &str,
+    workspace_id: &str,
+) -> Result<tauri::utils::config::WindowConfig, String> {
+    if !valid_uuid(host_id) || !valid_uuid(workspace_id) {
         return Err("Invalid remote workspace reference.".into());
     }
-    let source_url = webview
-        .url()
-        .map_err(|_| "The desktop application URL is unavailable.")?;
-    let app_origin = FirstPartyWebviewOrigin::from_url(&source_url)
-        .ok_or("Remote workspace windows require the first-party application page.")?;
-
-    let mut config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|config| config.label == "main")
-        .cloned()
-        .ok_or("The desktop window configuration is unavailable.")?;
-    let label = format!("remoteview{}", new_uuid()?.replace('-', ""));
     validate_window_label(&label)?;
     config.create = false;
     config.label = label;
@@ -98,13 +81,52 @@ pub fn remote_v2_open_view(
     config.decorations = true;
     config.transparent = false;
     config.visible = true;
+    Ok(config)
+}
 
-    tauri::WebviewWindowBuilder::from_config(&app, &config)
-        .map_err(|_| "The remote workspace window could not be prepared.")?
+fn open_view_window<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    config: &tauri::utils::config::WindowConfig,
+    app_origin: FirstPartyWebviewOrigin,
+) -> Result<(), String> {
+    tauri::WebviewWindowBuilder::from_config(app, config)
+        .map_err(|e| format!("The remote workspace window could not be prepared: {e}"))?
         .on_navigation(move |url| app_origin.allows(url))
         .build()
-        .map_err(|_| "The remote workspace window could not be opened.")?;
+        .map_err(|e| format!("The remote workspace window could not be opened: {e}"))?;
     Ok(())
+}
+
+// Async so the window is built off the main thread; a sync command can deadlock the build.
+#[tauri::command]
+pub async fn remote_v2_open_view(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+    host_id: String,
+    workspace_id: String,
+) -> Result<(), String> {
+    crate::shared_host::trusted_full_window(&window, &webview)?;
+    let source_url = webview
+        .url()
+        .map_err(|_| "The desktop application URL is unavailable.")?;
+    let app_origin = FirstPartyWebviewOrigin::from_url(&source_url)
+        .ok_or("Remote workspace windows require the first-party application page.")?;
+    let base = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == "main")
+        .cloned()
+        .ok_or("The desktop window configuration is unavailable.")?;
+    let label = format!("remoteview{}", new_uuid()?.replace('-', ""));
+    let config = view_window_config(base, label, &host_id, &workspace_id)?;
+    let result = open_view_window(&app, &config, app_origin);
+    if let Err(error) = &result {
+        eprintln!("remote_v2_open_view: {error}");
+    }
+    result
 }
 
 fn new_uuid() -> Result<String, String> {
@@ -138,7 +160,32 @@ fn valid_uuid(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_remote_view_window_label, FirstPartyWebviewOrigin};
+    use super::{
+        is_remote_view_window_label, open_view_window, view_window_config, FirstPartyWebviewOrigin,
+    };
+
+    const HOST: &str = "11111111-1111-4111-8111-111111111111";
+    const WORKSPACE: &str = "22222222-2222-4222-8222-222222222222";
+
+    #[test]
+    fn a_view_window_opens_for_valid_ids_and_not_for_others() {
+        let app = tauri::test::mock_app();
+        let base = tauri::utils::config::WindowConfig {
+            label: "main".into(),
+            ..Default::default()
+        };
+        let label = format!("remoteview{}", "a".repeat(32));
+        let config = view_window_config(base.clone(), label.clone(), HOST, WORKSPACE).unwrap();
+        let origin = FirstPartyWebviewOrigin::from_url(
+            &tauri::Url::parse("tauri://localhost/index.html").unwrap(),
+        )
+        .unwrap();
+        open_view_window(app.handle(), &config, origin).unwrap();
+        assert!(tauri::Manager::get_webview_window(app.handle(), &label).is_some());
+
+        assert!(view_window_config(base.clone(), label.clone(), "nope", WORKSPACE).is_err());
+        assert!(view_window_config(base, "bad label!".into(), HOST, WORKSPACE).is_err());
+    }
 
     #[test]
     fn remote_view_event_targets_match_only_generated_window_labels() {

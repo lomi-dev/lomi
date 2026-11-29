@@ -89,6 +89,8 @@ enum Cmd {
     AuthChanged,
     Names(Vec<NameHint>),
     Renew,
+    /// The UI just authorized this device: ask for the session now, whatever the spacing.
+    Authorized,
     Wipe(oneshot::Sender<bool>),
     /// Account and device ids of the directory in use, for the device identity.
     Ids(oneshot::Sender<Option<Ids>>),
@@ -391,6 +393,18 @@ impl Actor {
                 self.apply(outs);
             }
             Cmd::Renew => self.user_session(),
+            Cmd::Authorized => {
+                self.last_cycle = None;
+                if self.cycle {
+                    // A cycle waiting out a backoff must not delay the first real session.
+                    if !self.inflight {
+                        self.retry_at = None;
+                        self.attempt_session();
+                    }
+                } else {
+                    self.user_session();
+                }
+            }
             Cmd::Wipe(reply) => {
                 self.wipe(Status::SignedOut);
                 self.wipe_waiters.push(reply);
@@ -881,6 +895,7 @@ pub(crate) async fn remote_v2_core_wipe(
 pub(crate) async fn remote_v2_core_authorize(
     window: Window,
     webview: Webview,
+    core: State<'_, RemoteCore>,
     auth: State<'_, crate::auth::AuthController>,
 ) -> Result<(), String> {
     trusted(&window, &webview)?;
@@ -888,7 +903,12 @@ pub(crate) async fn remote_v2_core_authorize(
         .remote_core_post("/v2/remote/consumer-authorizations", b"{}".to_vec())
         .await
     {
-        Ok((_, 200, _)) => Ok(()),
+        Ok((_, 200, _)) => {
+            if let Some(tx) = core.tx.lock().ok().and_then(|s| s.clone()) {
+                let _ = tx.send(Cmd::Authorized);
+            }
+            Ok(())
+        }
         Ok((_, status, _)) => Err(format!("AUTHORIZE_{status}")),
         Err(e) => Err(e.code),
     }
@@ -954,7 +974,9 @@ pub(crate) async fn remote_client_open(
     let (device, seed) = {
         let _one_at_a_time = core.device.lock().await;
         let store = KeyringStore::with_account(keyring_service(), "device-identity");
-        remote_client::ensure_device(&store, &*auth, &ids.account, &ids.device).await?
+        let fallback = KeyringStore::with_account(keyring_service(), "device-identity-2");
+        remote_client::ensure_device_or_fallback(&store, &fallback, &*auth, &ids.account, &ids.device)
+            .await?
     };
     ask(&tx, |reply| Cmd::TunnelOpen {
         host_id,

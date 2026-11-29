@@ -66,6 +66,53 @@ export function createDesktopTunnelPort(
   const emit = (tunnel: number, event: TunnelEvent) => {
     for (const l of [...listeners]) l(tunnel, event);
   };
+  // Tauri rejects with the Rust error string; the web tunnel only reads `Error.message`.
+  const asError = (e: unknown) =>
+    e instanceof Error
+      ? e
+      : new Error(typeof e === "string" ? e : "TUNNEL_FAILED");
+  const dispatch = async <T>(op: string, data?: unknown): Promise<T> => {
+    const d = (data ?? {}) as Record<string, unknown>;
+    switch (op) {
+      case "tunnelOpen": {
+        let handle = 0;
+        const early: TunnelEvent[] = [];
+        const onFrame = (frame: ArrayBuffer) => {
+          const event = decodeFrame(frame);
+          if (handle) emit(handle, event);
+          else early.push(event);
+        };
+        handle = await backend.open(String(d.hostId), onFrame);
+        // Delivered after the caller has the handle, as the web worker does.
+        queueMicrotask(() => {
+          for (const e of early.splice(0)) emit(handle, e);
+        });
+        return { tunnel: handle } as T;
+      }
+      case "tunnelOp": {
+        const tunnel = Number(d.tunnel);
+        const name = String(d.op);
+        const args = (d.args ?? {}) as { stream?: number };
+        if (name === "tunnel.send") {
+          await backend.send(
+            tunnel,
+            Number(args.stream),
+            d.bytes as Uint8Array,
+          );
+          return {} as T;
+        }
+        const stream = await backend.op(tunnel, name, args);
+        return (stream === null ? {} : { stream }) as T;
+      }
+      case "directoryDecode":
+        return (await backend.directoryDecode(d.bytes as Uint8Array)) as T;
+      case "acceptHostKey":
+        await backend.acceptHostKey(String(d.hostId));
+        return true as T;
+      default:
+        throw new Error("UNKNOWN_OP");
+    }
+  };
   return {
     onTunnelEvent(listener) {
       listeners.add(listener);
@@ -73,47 +120,9 @@ export function createDesktopTunnelPort(
     },
     // The device is made and registered by Rust when the tunnel opens.
     ensureDevice: () => Promise.resolve({ registered: true }),
-    async request<T>(op: string, data?: unknown): Promise<T> {
-      const d = (data ?? {}) as Record<string, unknown>;
-      switch (op) {
-        case "tunnelOpen": {
-          let handle = 0;
-          const early: TunnelEvent[] = [];
-          const onFrame = (frame: ArrayBuffer) => {
-            const event = decodeFrame(frame);
-            if (handle) emit(handle, event);
-            else early.push(event);
-          };
-          handle = await backend.open(String(d.hostId), onFrame);
-          // Delivered after the caller has the handle, as the web worker does.
-          queueMicrotask(() => {
-            for (const e of early.splice(0)) emit(handle, e);
-          });
-          return { tunnel: handle } as T;
-        }
-        case "tunnelOp": {
-          const tunnel = Number(d.tunnel);
-          const name = String(d.op);
-          const args = (d.args ?? {}) as { stream?: number };
-          if (name === "tunnel.send") {
-            await backend.send(
-              tunnel,
-              Number(args.stream),
-              d.bytes as Uint8Array,
-            );
-            return {} as T;
-          }
-          const stream = await backend.op(tunnel, name, args);
-          return (stream === null ? {} : { stream }) as T;
-        }
-        case "directoryDecode":
-          return (await backend.directoryDecode(d.bytes as Uint8Array)) as T;
-        case "acceptHostKey":
-          await backend.acceptHostKey(String(d.hostId));
-          return true as T;
-        default:
-          throw new Error("UNKNOWN_OP");
-      }
-    },
+    request: <T>(op: string, data?: unknown): Promise<T> =>
+      dispatch<T>(op, data).catch((e) => {
+        throw asError(e);
+      }),
   };
 }
