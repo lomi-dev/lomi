@@ -170,6 +170,12 @@ pub trait DeviceHttp {
     ) -> impl Future<Output = Result<(u16, Value), String>> + Send;
 }
 
+const READ_RETRIES: usize = 4;
+#[cfg(not(test))]
+const READ_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
+#[cfg(test)]
+const READ_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
+
 fn load(store: &dyn SecretStore, account: &str, device: &str) -> Option<Stored> {
     let text = store.get().ok()??;
     let stored: Stored = serde_json::from_str(&text).ok()?;
@@ -222,6 +228,10 @@ pub async fn ensure_device_or_fallback(
     account: &str,
     device: &str,
 ) -> Result<(DeviceInfo, Zeroizing<Vec<u8>>), Fail> {
+    // An identity already in the fallback item is reused, never made again.
+    if load(primary, account, device).is_none() && load(fallback, account, device).is_some() {
+        return ensure_device(fallback, http, account, device).await;
+    }
     match ensure_device(primary, http, account, device).await {
         Err(code) if code == "DEVICE_STORE_UNREADABLE" || code == "DEVICE_STORE" => {
             ensure_device(fallback, http, account, device).await
@@ -241,9 +251,18 @@ pub async fn ensure_device(
     if device == "unregistered" {
         return Err("DEVICE_UNAVAILABLE".to_owned());
     }
-    // An item the keychain refuses to read (an older build's signature) is replaced by a
-    // fresh identity; the old device stays registered and ages out or is revoked.
-    if store.get().is_err() {
+    // A read can fail for a moment (a busy keychain reader): retry before judging the item.
+    // Only an item that stays unreadable (an older build's signature) is replaced by a fresh
+    // identity; the old device stays registered and ages out or is revoked.
+    let mut read = store.get();
+    for _ in 0..READ_RETRIES {
+        if read.is_ok() {
+            break;
+        }
+        tokio::time::sleep(READ_RETRY_PAUSE).await;
+        read = store.get();
+    }
+    if read.is_err() {
         store.delete().map_err(|_| "DEVICE_STORE_UNREADABLE")?;
     }
     let mut stored = match load(store, account, device) {
@@ -519,6 +538,44 @@ mod tests {
             .unwrap();
         assert_eq!(seed.len(), 97);
         assert_eq!(http.calls.lock().unwrap().len(), 2);
+    }
+
+    /// Fails its first reads, then answers like a store holding the identity.
+    struct Flaky(MemSecrets, Mutex<u32>, Mutex<u32>);
+
+    impl SecretStore for Flaky {
+        fn get(&self) -> Result<Option<Zeroizing<String>>, VaultError> {
+            let mut n = self.1.lock().unwrap();
+            if *n > 0 {
+                *n -= 1;
+                return Err(VaultError);
+            }
+            self.0.get()
+        }
+        fn set(&self, v: &str) -> Result<(), VaultError> {
+            self.0.set(v)
+        }
+        fn delete(&self) -> Result<(), VaultError> {
+            *self.2.lock().unwrap() += 1;
+            self.0.delete()
+        }
+    }
+
+    #[tokio::test]
+    async fn reconnecting_reuses_the_identity_despite_transient_read_errors() {
+        let http = FakeHttp {
+            calls: Mutex::default(),
+            status: 200,
+        };
+        let store = Flaky(MemSecrets::default(), Mutex::new(0), Mutex::new(0));
+        ensure_device(&store, &http, ACC, DEV).await.unwrap();
+        for _ in 0..10 {
+            *store.1.lock().unwrap() = 2;
+            ensure_device(&store, &http, ACC, DEV).await.unwrap();
+        }
+        // One creation and registration (two POSTs) and no deletion in 11 connects.
+        assert_eq!(http.calls.lock().unwrap().len(), 2);
+        assert_eq!(*store.2.lock().unwrap(), 0);
     }
 
     #[tokio::test]

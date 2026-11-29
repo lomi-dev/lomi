@@ -179,11 +179,20 @@ enum SockCmd {
     Close,
 }
 
+/// The registered identity for one account and device id pair.
+struct CachedDevice {
+    account: String,
+    device: String,
+    info: DeviceInfo,
+    seed: zeroize::Zeroizing<Vec<u8>>,
+}
+
 #[derive(Default)]
 pub(crate) struct RemoteCore {
     tx: Mutex<Option<mpsc::UnboundedSender<Cmd>>>,
-    /// One device creation and registration at a time.
-    device: tokio::sync::Mutex<()>,
+    /// One device creation and registration at a time; holds the identity once known, so a
+    /// reconnect never reads the keychain again.
+    device: tokio::sync::Mutex<Option<CachedDevice>>,
 }
 
 impl RemoteCore {
@@ -972,11 +981,31 @@ pub(crate) async fn remote_client_open(
         .await?
         .ok_or("DEVICE_UNAVAILABLE".to_owned())?;
     let (device, seed) = {
-        let _one_at_a_time = core.device.lock().await;
-        let store = KeyringStore::with_account(keyring_service(), "device-identity");
-        let fallback = KeyringStore::with_account(keyring_service(), "device-identity-2");
-        remote_client::ensure_device_or_fallback(&store, &fallback, &*auth, &ids.account, &ids.device)
-            .await?
+        let mut cache = core.device.lock().await;
+        if let Some(c) = cache
+            .as_ref()
+            .filter(|c| c.account == ids.account && c.device == ids.device)
+        {
+            (c.info.clone(), c.seed.clone())
+        } else {
+            let store = KeyringStore::with_account(keyring_service(), "device-identity");
+            let fallback = KeyringStore::with_account(keyring_service(), "device-identity-2");
+            let (info, seed) = remote_client::ensure_device_or_fallback(
+                &store,
+                &fallback,
+                &*auth,
+                &ids.account,
+                &ids.device,
+            )
+            .await?;
+            *cache = Some(CachedDevice {
+                account: ids.account.clone(),
+                device: ids.device.clone(),
+                info: info.clone(),
+                seed: seed.clone(),
+            });
+            (info, seed)
+        }
     };
     ask(&tx, |reply| Cmd::TunnelOpen {
         host_id,
