@@ -153,12 +153,26 @@ fn vault_worker(
 ) {
     while let Ok(job) = jobs.recv() {
         let event = match job {
-            VaultJob::Load(user) => Some(VaultEvent::Loaded(
-                vault::open_for(&mut *vault, &user).map_err(|_| ()),
-            )),
+            VaultJob::Load(user) => {
+                let loaded = vault::open_for(&mut *vault, &user).map_err(|_| ());
+                #[cfg(debug_assertions)]
+                probe::note(|| {
+                    format!(
+                        "vault-load {}",
+                        match &loaded {
+                            Ok(Some(_)) => "found",
+                            Ok(None) => "none",
+                            Err(()) => "error",
+                        }
+                    )
+                });
+                Some(VaultEvent::Loaded(loaded))
+            }
             VaultJob::Persist(ids, dir) => {
                 // Best effort: the next change seals again.
-                let _ = vault::persist(&mut *vault, &ids, dir);
+                let _result = vault::persist(&mut *vault, &ids, dir);
+                #[cfg(debug_assertions)]
+                probe::note(|| format!("vault-persist ok={}", _result.is_ok()));
                 None
             }
             // The device identity goes with the directory: logout, revoke and a changed account
@@ -213,7 +227,13 @@ impl RemoteCore {
             .map_err(|_| "Remote core storage is unavailable.")?
             .join("remote-core")
             .join("directory.bin");
-        let vault = FileVault::new(dir, KeyringStore::new(keyring_service()));
+        let vault = FileVault::new(
+            dir,
+            vault::WithFallback(
+                KeyringStore::new(keyring_service()),
+                KeyringStore::with_account(keyring_service(), "directory-key-2"),
+            ),
+        );
         let device = KeyringStore::with_account(keyring_service(), "device-identity");
         let (tx, rx) = mpsc::unbounded_channel();
         let actor = Actor::new(auth.clone(), Box::new(vault), Box::new(device), hash, link);

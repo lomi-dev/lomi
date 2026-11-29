@@ -88,6 +88,41 @@ impl SecretStore for KeyringStore {
     }
 }
 
+/// The key item, or `fallback` when the primary item can be neither read nor written: a
+/// keychain item made by a build with another code signature. Without it no directory is
+/// ever sealed again and Host names are lost on every relaunch.
+pub struct WithFallback<A, B>(pub A, pub B);
+
+impl<A: SecretStore, B: SecretStore> SecretStore for WithFallback<A, B> {
+    fn get(&self) -> Result<Option<Zeroizing<String>>, VaultError> {
+        match self.0.get() {
+            Ok(Some(value)) => Ok(Some(value)),
+            Ok(None) => self.1.get(),
+            // A primary read error must not look like "no key" (that wipes the directory).
+            Err(e) => match self.1.get() {
+                Ok(Some(value)) => Ok(Some(value)),
+                _ => Err(e),
+            },
+        }
+    }
+
+    fn set(&self, value: &str) -> Result<(), VaultError> {
+        if self.0.set(value).is_ok() {
+            // A key left in the fallback is stale now.
+            let _ = self.1.delete();
+            return Ok(());
+        }
+        // The primary may still hold a readable older key; it must not win over this one.
+        let _ = self.0.delete();
+        self.1.set(value)
+    }
+
+    fn delete(&self) -> Result<(), VaultError> {
+        let (a, b) = (self.0.delete(), self.1.delete());
+        a.and(b)
+    }
+}
+
 pub struct FileVault<S: SecretStore> {
     path: std::path::PathBuf,
     secrets: S,
@@ -430,6 +465,57 @@ pub mod tests {
             .unwrap()
             .is_none());
         assert!(!path.exists());
+    }
+
+    /// A keychain item of another code signature: unreadable, unwritable, undeletable.
+    struct Foreign;
+    impl SecretStore for Foreign {
+        fn get(&self) -> Result<Option<Zeroizing<String>>, VaultError> {
+            Err(VaultError)
+        }
+        fn set(&self, _: &str) -> Result<(), VaultError> {
+            Err(VaultError)
+        }
+        fn delete(&self) -> Result<(), VaultError> {
+            Err(VaultError)
+        }
+    }
+
+    #[test]
+    fn a_foreign_key_item_falls_back_so_the_directory_survives_a_relaunch() {
+        let path = temp("foreign");
+        let fallback = MemSecrets::default();
+        let mut vault = FileVault::new(path.clone(), WithFallback(Foreign, fallback.clone()));
+        let key = vault.key(&ids("u")).unwrap();
+        vault.write(&ids("u"), b"sealed").unwrap();
+
+        let mut relaunched = FileVault::new(path.clone(), WithFallback(Foreign, fallback));
+        let stored = relaunched.load().unwrap().unwrap();
+        assert_eq!((stored.blob, *stored.key), (b"sealed".to_vec(), *key));
+    }
+
+    #[test]
+    fn a_failed_primary_read_with_an_empty_fallback_is_an_error_not_a_wipe() {
+        let path = temp("busy");
+        let mut vault = FileVault::new(path.clone(), MemSecrets::default());
+        vault.key(&ids("u")).unwrap();
+        vault.write(&ids("u"), b"x").unwrap();
+        let mut busy = FileVault::new(path.clone(), WithFallback(Foreign, MemSecrets::default()));
+        assert!(busy.load().is_err());
+        assert!(path.exists(), "a read error keeps the sealed directory");
+    }
+
+    #[test]
+    fn a_writable_primary_takes_the_key_and_clears_the_fallback() {
+        let (a, b) = (MemSecrets::default(), MemSecrets::default());
+        b.set("old").unwrap();
+        let store = WithFallback(a.clone(), b.clone());
+        store.set("new").unwrap();
+        assert_eq!(
+            store.get().unwrap().as_deref().map(|s| s.as_str()),
+            Some("new")
+        );
+        assert!(b.value.lock().unwrap().is_none());
     }
 
     #[cfg(unix)]
