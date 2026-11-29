@@ -81,6 +81,11 @@ fn view_window_config(
     );
     config.decorations = true;
     config.transparent = false;
+    // The main window's overlay title bar and clear background (macOS config)
+    // would put the traffic lights over the view and show windows behind it.
+    config.title_bar_style = tauri::TitleBarStyle::Visible;
+    config.hidden_title = false;
+    config.background_color = None;
     config.visible = true;
     Ok(config)
 }
