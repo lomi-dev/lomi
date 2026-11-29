@@ -4,7 +4,10 @@
  * token renewal. This module only mirrors its state for the shared Remote Web panel, so
  * the Host list has one source of truth. The shape matches the web `CoreClient`.
  */
-import type { DirectoryChat } from "../../remote-web/src/core/host";
+import type {
+  DirectoryChat,
+  DirectoryTerminal,
+} from "../../remote-web/src/core/host";
 import type { DesktopTunnelPort, TunnelEvent } from "./remote-client";
 
 export interface NativeHost {
@@ -20,6 +23,7 @@ export interface NativeHost {
     name: string | null;
     epoch: string;
     chats?: DirectoryChat[];
+    terminals?: DirectoryTerminal[];
   }>;
 }
 export interface NativeCoreState {

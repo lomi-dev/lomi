@@ -45,6 +45,8 @@ pub struct WorkspaceView {
     pub epoch: String,
     /// Chat sessions the Host's directory stream reported (metadata only), as the core snapshot has them.
     pub chats: Vec<Value>,
+    /// Terminals the same directory message reported (title and last activity), cached like the chats.
+    pub terminals: Vec<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -876,6 +878,7 @@ impl Engine {
                                 name: text(&w["name"]),
                                 epoch: text(&w["epoch"]).unwrap_or_default(),
                                 chats: w["chats"].as_array().cloned().unwrap_or_default(),
+                                terminals: w["terminals"].as_array().cloned().unwrap_or_default(),
                             })
                             .collect(),
                     })

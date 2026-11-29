@@ -162,3 +162,38 @@ test("a Rust error string reaches the tunnel as an Error with that code", async 
       e instanceof Error && e.message === "DEVICE_STORE_UNREADABLE",
   );
 });
+
+test("an upload opens a transfer stream, sends chunk bytes unchanged and sees backpressure", async () => {
+  const { port, calls } = setup();
+  await port.request("tunnelOp", {
+    tunnel: 5,
+    op: "tunnel.openStream",
+    args: { kind: "transfer", params: { requestId: "web-1" } },
+  });
+  assert.deepEqual(calls.at(-1), [
+    "op",
+    5,
+    "tunnel.openStream",
+    { kind: "transfer", params: { requestId: "web-1" } },
+  ]);
+  // A chunk that is not JSON (0xff is not valid UTF-8) reaches the backend byte for byte.
+  await port.request("tunnelOp", {
+    tunnel: 5,
+    op: "tunnel.send",
+    args: { stream: 3 },
+    bytes: new Uint8Array([0xff, 0, 7]),
+  });
+  assert.deepEqual(calls.at(-1), ["send", 5, 3, [0xff, 0, 7]]);
+  const full = createDesktopTunnelPort({
+    send: () => Promise.reject("backpressure"),
+  } as unknown as TunnelBackend);
+  await assert.rejects(
+    full.request("tunnelOp", {
+      tunnel: 5,
+      op: "tunnel.send",
+      args: { stream: 3 },
+      bytes: new Uint8Array(1),
+    }),
+    /backpressure/,
+  );
+});
