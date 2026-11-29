@@ -34,8 +34,10 @@ export const authorizeRemoteAccess = singleFlight(() =>
   invoke<void>("remote_v2_core_authorize"),
 );
 
-/** Opens a shared workspace in its own window (same core, its own tunnel). */
+/** Opens a shared workspace (on a chat thread, if given) in its own window (same core, its own tunnel). */
 export const openRemoteView = (
   hostId: string,
   workspaceId: string,
-): Promise<void> => invoke("remote_v2_open_view", { hostId, workspaceId });
+  threadId?: string,
+): Promise<void> =>
+  invoke("remote_v2_open_view", { hostId, workspaceId, threadId });

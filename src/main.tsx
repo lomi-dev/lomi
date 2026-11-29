@@ -31,9 +31,15 @@ initializeAppearance();
 if (!remoteV2View) trackRemoteActivity();
 if (native && macOS) document.documentElement.dataset.platform = "macos";
 
-const initialTarget = remoteV2View
+const reference = remoteV2View
   ? readRemoteV2ViewReference(location.search)
   : undefined;
+// The thread id is 32 hex characters (the Host's); anything else opens the workspace only.
+const thread = remoteViewParams.get("thread");
+const initialTarget =
+  reference && thread && /^[0-9a-f]{32}$/i.test(thread)
+    ? { ...reference, threadId: thread }
+    : reference;
 
 function RemoteV2ViewEntry() {
   useT();

@@ -1,5 +1,8 @@
 import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 import { openRemoteView } from "./remote-core-instance";
+import { SessionsHome } from "../../remote-web/src/core/SessionsHome";
+import { listHosts } from "../../remote-web/src/core/list";
+import type { SnapshotHost } from "../../remote-web/src/core/host";
 import type { CoreClient } from "../../remote-web/src/core/client";
 import {
   hostLabel,
@@ -26,12 +29,13 @@ export function DesktopTunnelView({
 }: {
   client: NativeCoreClient;
   /** A workspace window shows this one workspace without the list. */
-  target?: { hostId: string; workspaceId: string };
+  target?: { hostId: string; workspaceId: string; threadId?: string };
 }) {
   const state = useSyncExternalStore(client.subscribe, client.getState);
   const [picked, setSelected] = useState<{
     hostId: string;
     workspaceId: string;
+    threadId?: string;
   }>();
   const selected = target ?? picked;
   const [windowError, setWindowError] = useState<string>();
@@ -88,7 +92,11 @@ export function DesktopTunnelView({
                   className="button"
                   onClick={() => {
                     setWindowError(undefined);
-                    openRemoteView(selected.hostId, selected.workspaceId).then(
+                    openRemoteView(
+                      selected.hostId,
+                      selected.workspaceId,
+                      selected.threadId,
+                    ).then(
                       // The window takes the workspace over: this view's tunnel would keep
                       // the terminal's control lease and the window's claim would be refused.
                       () => setSelected(undefined),
@@ -115,11 +123,21 @@ export function DesktopTunnelView({
                 hostId={selected.hostId}
                 workspaceId={selected.workspaceId}
                 pinMismatch={host?.pinMismatch === true}
+                openThreadId={selected.threadId}
               />
             </Suspense>
           </>
         ) : (
-          <p className="p-4">Choose a shared workspace.</p>
+          <>
+            <SessionsHome
+              hosts={listHosts(state.hosts as SnapshotHost[], state.fresh)}
+              onOpen={setSelected}
+            />
+            <p className="p-4 text-[11px] opacity-70">
+              Chats here live on the Host. The AI chat of this app keeps its
+              own, separate history.
+            </p>
+          </>
         )}
       </main>
     </div>

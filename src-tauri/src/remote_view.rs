@@ -68,8 +68,9 @@ fn view_window_config(
     label: String,
     host_id: &str,
     workspace_id: &str,
+    thread_id: Option<&str>,
 ) -> Result<tauri::utils::config::WindowConfig, String> {
-    if !valid_uuid(host_id) || !valid_uuid(workspace_id) {
+    if !valid_uuid(host_id) || !valid_uuid(workspace_id) || !thread_id.is_none_or(valid_thread) {
         return Err("Invalid remote workspace reference.".into());
     }
     validate_window_label(&label)?;
@@ -77,7 +78,13 @@ fn view_window_config(
     config.label = label;
     config.title = "Remote workspace".into();
     config.url = tauri::WebviewUrl::App(
-        format!("index.html?host={host_id}&workspace={workspace_id}").into(),
+        match thread_id {
+            Some(thread) => {
+                format!("index.html?host={host_id}&workspace={workspace_id}&thread={thread}")
+            }
+            None => format!("index.html?host={host_id}&workspace={workspace_id}"),
+        }
+        .into(),
     );
     config.decorations = true;
     config.transparent = false;
@@ -111,6 +118,7 @@ pub async fn remote_v2_open_view(
     app: tauri::AppHandle,
     host_id: String,
     workspace_id: String,
+    thread_id: Option<String>,
 ) -> Result<(), String> {
     crate::shared_host::trusted_full_window(&window, &webview)?;
     let source_url = webview
@@ -133,7 +141,7 @@ pub async fn remote_v2_open_view(
         .cloned()
         .ok_or("The desktop window configuration is unavailable.")?;
     let label = format!("remoteview{}", new_uuid()?.replace('-', ""));
-    let config = view_window_config(base, label, &host_id, &workspace_id)?;
+    let config = view_window_config(base, label, &host_id, &workspace_id, thread_id.as_deref())?;
     let result = open_view_window(&app, &config, app_origin);
     if let Err(error) = &result {
         eprintln!("remote_v2_open_view: {error}");
@@ -157,6 +165,11 @@ fn new_uuid() -> Result<String, String> {
         &hex[16..20],
         &hex[20..]
     ))
+}
+
+/// A chat thread id of the Host: 32 hex characters, never a path or a query.
+fn valid_thread(value: &str) -> bool {
+    value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn valid_uuid(value: &str) -> bool {
@@ -187,7 +200,8 @@ mod tests {
             ..Default::default()
         };
         let label = format!("remoteview{}", "a".repeat(32));
-        let config = view_window_config(base.clone(), label.clone(), HOST, WORKSPACE).unwrap();
+        let config =
+            view_window_config(base.clone(), label.clone(), HOST, WORKSPACE, None).unwrap();
         let origin = FirstPartyWebviewOrigin::from_url(
             &tauri::Url::parse("tauri://localhost/index.html").unwrap(),
         )
@@ -195,8 +209,16 @@ mod tests {
         open_view_window(app.handle(), &config, origin).unwrap();
         assert!(tauri::Manager::get_webview_window(app.handle(), &label).is_some());
 
-        assert!(view_window_config(base.clone(), label.clone(), "nope", WORKSPACE).is_err());
-        assert!(view_window_config(base, "bad label!".into(), HOST, WORKSPACE).is_err());
+        assert!(view_window_config(base.clone(), label.clone(), "nope", WORKSPACE, None).is_err());
+        assert!(
+            view_window_config(base.clone(), "bad label!".into(), HOST, WORKSPACE, None).is_err()
+        );
+        let thread = "ab".repeat(16);
+        let with = view_window_config(base.clone(), label.clone(), HOST, WORKSPACE, Some(&thread));
+        assert!(
+            matches!(with.unwrap().url, tauri::WebviewUrl::App(p) if p.to_string_lossy().ends_with(&format!("&thread={thread}")))
+        );
+        assert!(view_window_config(base, label, HOST, WORKSPACE, Some("a&b=1")).is_err());
     }
 
     #[test]

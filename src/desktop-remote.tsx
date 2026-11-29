@@ -13,7 +13,10 @@ import { DesktopTunnelView } from "./desktop-tunnel-view";
 
 type DesktopRemoteProps = { available: boolean } & (
   | { entry: "selector"; initialTarget?: never }
-  | { entry: "workspace"; initialTarget: RemoteV2ViewReference | undefined }
+  | {
+      entry: "workspace";
+      initialTarget: (RemoteV2ViewReference & { threadId?: string }) | undefined;
+    }
 );
 
 /** Remote on the desktop: the native core lists the Hosts, each workspace runs over a device tunnel. */

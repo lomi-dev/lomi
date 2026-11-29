@@ -43,6 +43,8 @@ pub struct WorkspaceView {
     pub id: String,
     pub name: Option<String>,
     pub epoch: String,
+    /// Chat sessions the Host's directory stream reported (metadata only), as the core snapshot has them.
+    pub chats: Vec<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -181,6 +183,10 @@ pub struct Engine {
     tunnels: Vec<u32>,
     /// Streams this device opened as `terminal`: their messages are decoded here.
     terminals: std::collections::HashSet<(u32, u32)>,
+    /// Streams the Host opened as `directory` and the Host each tunnel belongs to: their
+    /// messages go into the directory (`directory.applyHostDirectory`) before the UI sees them.
+    directories: std::collections::HashSet<(u32, u32)>,
+    tunnel_hosts: std::collections::HashMap<u32, String>,
     /// Host bundles of the session response and `inventory.changed` (the pin holds only the hash).
     bundles: BTreeMap<String, Value>,
     ids: Option<Ids>,
@@ -220,6 +226,8 @@ impl Engine {
             dir: None,
             tunnels: Vec::new(),
             terminals: Default::default(),
+            directories: Default::default(),
+            tunnel_hosts: Default::default(),
             bundles: BTreeMap::new(),
             ids: None,
             expected_account: None,
@@ -482,24 +490,29 @@ impl Engine {
                     tunnel,
                     stream,
                     bytes,
-                } => out.push(Out::Tunnel(
-                    match self
-                        .terminals
-                        .contains(&(tunnel, stream))
-                        .then(|| bridge::call(0, "terminal.decode", &json!({}), &bytes))
-                    {
-                        Some(Ok(bytes)) => TunnelOut::Terminal {
-                            tunnel,
-                            stream,
-                            bytes,
+                } => {
+                    if self.directories.contains(&(tunnel, stream)) {
+                        self.note_directory(tunnel, &bytes, out);
+                    }
+                    out.push(Out::Tunnel(
+                        match self
+                            .terminals
+                            .contains(&(tunnel, stream))
+                            .then(|| bridge::call(0, "terminal.decode", &json!({}), &bytes))
+                        {
+                            Some(Ok(bytes)) => TunnelOut::Terminal {
+                                tunnel,
+                                stream,
+                                bytes,
+                            },
+                            _ => TunnelOut::Message {
+                                tunnel,
+                                stream,
+                                bytes,
+                            },
                         },
-                        _ => TunnelOut::Message {
-                            tunnel,
-                            stream,
-                            bytes,
-                        },
-                    },
-                )),
+                    ))
+                }
                 Rec::Event(event) => match event["tunnel"].as_u64() {
                     Some(t) => self.tunnel_event(t as u32, event, now, out),
                     None => self.link_event(&event, now, out),
@@ -510,17 +523,39 @@ impl Engine {
 
     fn tunnel_event(&mut self, tunnel: u32, mut event: Value, now: Now, out: &mut Vec<Out>) {
         localize_deadline(&mut event, now);
+        let stream = event["stream"].as_u64().unwrap_or(0) as u32;
+        if event["type"] == "streamOpened" && event["kind"] == "directory" {
+            self.directories.insert((tunnel, stream));
+        }
         if matches!(event["type"].as_str(), Some("streamClosed" | "streamReset")) {
-            self.terminals
-                .remove(&(tunnel, event["stream"].as_u64().unwrap_or(0) as u32));
+            self.terminals.remove(&(tunnel, stream));
+            self.directories.remove(&(tunnel, stream));
         }
         if event["type"] == "tunnelState" && event["state"] == "closed" {
             // A closed tunnel stays closed: its handle goes after this report.
             self.tunnels.retain(|t| *t != tunnel);
             self.terminals.retain(|(t, _)| *t != tunnel);
+            self.directories.retain(|(t, _)| *t != tunnel);
+            self.tunnel_hosts.remove(&tunnel);
             bridge::free(tunnel);
         }
         out.push(Out::Tunnel(TunnelOut::Event { tunnel, event }));
+    }
+
+    /// One Host `directory` message into the device memory, so the sessions list shows chats
+    /// before any tunnel. A message the core refuses changes nothing; the view still gets it.
+    fn note_directory(&mut self, tunnel: u32, bytes: &[u8], out: &mut Vec<Out>) {
+        let Some(host) = self.tunnel_hosts.get(&tunnel) else {
+            return;
+        };
+        let args = json!({ "hostId": host });
+        if self
+            .dir_json("directory.applyHostDirectory", args, bytes)
+            .is_some_and(|v| v["changed"] == true)
+        {
+            self.sync_hosts();
+            out.push(Out::Persist);
+        }
     }
 
     pub fn on_open(&mut self, now: Now) -> Vec<Out> {
@@ -678,6 +713,7 @@ impl Engine {
         });
         let tunnel = bridge::new_handle("tunnel.new", &args, seed)?;
         self.tunnels.push(tunnel);
+        self.tunnel_hosts.insert(tunnel, host_id.to_owned());
         let mut out = Vec::new();
         let started = self.run_on(
             tunnel,
@@ -689,6 +725,8 @@ impl Engine {
         );
         if let Err(code) = started {
             self.tunnels.retain(|t| *t != tunnel);
+            self.tunnel_hosts.remove(&tunnel);
+            self.directories.retain(|(t, _)| *t != tunnel);
             bridge::free(tunnel);
             return Err(code);
         }
@@ -789,6 +827,8 @@ impl Engine {
     fn wipe_into(&mut self, status: Status, now: Now, out: &mut Vec<Out>) {
         let _ = self.run_link("link.stop", json!({}), &[], now, out);
         // Tunnels the stop did not already report closed are gone with the link.
+        self.tunnel_hosts.clear();
+        self.directories.clear();
         for t in std::mem::take(&mut self.tunnels) {
             out.push(Out::Tunnel(TunnelOut::Event {
                 tunnel: t,
@@ -835,6 +875,7 @@ impl Engine {
                                 id: text(&w["id"]).unwrap_or_default(),
                                 name: text(&w["name"]),
                                 epoch: text(&w["epoch"]).unwrap_or_default(),
+                                chats: w["chats"].as_array().cloned().unwrap_or_default(),
                             })
                             .collect(),
                     })
@@ -1248,6 +1289,17 @@ mod tests {
         assert!(!e.state().hosts[0].pin_mismatch);
         // Pinned now; what is missing is the Host bundle, not the pin.
         assert_eq!(open(&mut e).unwrap_err(), "HOST_UNKNOWN");
+    }
+
+    #[test]
+    fn a_host_directory_message_the_core_refuses_changes_nothing() {
+        let mut e = connected("u1");
+        e.tunnel_hosts.insert(5, HOST.into());
+        e.directories.insert((5, 2));
+        let mut out = Vec::new();
+        e.note_directory(5, b"not postcard", &mut out);
+        e.note_directory(6, b"another tunnel", &mut out);
+        assert!(out.is_empty());
     }
 
     #[test]
