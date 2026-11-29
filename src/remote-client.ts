@@ -68,7 +68,7 @@ export interface TunnelBackend {
     bytes: Uint8Array,
     message?: object,
   ): Promise<void>;
-  acceptHostKey(hostId: string): Promise<void>;
+  acceptHostKey(hostId: string, fingerprint: string): Promise<void>;
   /** One message of the Host's directory stream, decoded to JSON by the core. */
   directoryDecode(bytes: Uint8Array): Promise<unknown>;
 }
@@ -139,7 +139,7 @@ export function createDesktopTunnelPort(
       case "directoryDecode":
         return (await backend.directoryDecode(d.bytes as Uint8Array)) as T;
       case "acceptHostKey":
-        await backend.acceptHostKey(String(d.hostId));
+        await backend.acceptHostKey(String(d.hostId), String(d.fingerprint));
         return true as T;
       default:
         throw new Error("UNKNOWN_OP");

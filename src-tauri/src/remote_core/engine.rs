@@ -59,6 +59,9 @@ pub struct HostView {
     pub runtime_generation: String,
     /// The server reports another Host key than the pinned one (trust on first use).
     pub pin_mismatch: bool,
+    /// The pinned key and, while mismatched, the server's new one (first 16 bytes, eight hex groups).
+    pub pin_fingerprint: Option<String>,
+    pub pending_fingerprint: Option<String>,
     pub workspaces: Vec<WorkspaceView>,
 }
 
@@ -941,11 +944,16 @@ impl Engine {
         out
     }
 
-    /// The owner accepted the Host's new key: the server's latest value becomes the pin.
-    pub fn accept_host_key(&mut self, host_id: &str, now: Now) -> Vec<Out> {
+    /// The owner accepted the Host's new key after comparing `fingerprint`: the core pins the
+    /// pending value only if it equals it (else nothing changes).
+    pub fn accept_host_key(&mut self, host_id: &str, fingerprint: &str, now: Now) -> Vec<Out> {
         let mut out = Vec::new();
         let changed = self
-            .dir_json("directory.acceptHostKey", json!({ "hostId": host_id }), &[])
+            .dir_json(
+                "directory.acceptHostKey",
+                json!({ "hostId": host_id, "fingerprint": fingerprint }),
+                &[],
+            )
             .is_some_and(|v| v["changed"] == true);
         if changed {
             self.sync_hosts();
@@ -1047,6 +1055,8 @@ impl Engine {
                         access_epoch: text(&h["accessEpoch"]).unwrap_or_default(),
                         runtime_generation: text(&h["runtimeGeneration"]).unwrap_or_default(),
                         pin_mismatch: h["pinMismatch"] == true,
+                        pin_fingerprint: text(&h["pinFingerprint"]),
+                        pending_fingerprint: text(&h["pendingFingerprint"]),
                         workspaces: h["workspaces"]
                             .as_array()
                             .into_iter()
@@ -1464,8 +1474,15 @@ mod tests {
         assert!(e.state().hosts[0].pin_mismatch);
         assert_eq!(open(&mut e).unwrap_err(), "HOST_KEY_CHANGED");
 
-        // The owner accepts it explicitly: the mismatch is gone and the directory is stored.
-        let out = e.accept_host_key(HOST, at(70));
+        // A stale or foreign fingerprint pins nothing.
+        let shown = "bbbb ".repeat(8);
+        let shown = shown.trim();
+        let out = e.accept_host_key(HOST, &"aaaa ".repeat(8), at(65));
+        assert!(!has(&out, &Out::Persist));
+        assert!(e.state().hosts[0].pin_mismatch);
+        assert_eq!(e.state().hosts[0].pending_fingerprint.as_deref(), Some(shown));
+        // The owner accepts the displayed one: the mismatch is gone and the directory is stored.
+        let out = e.accept_host_key(HOST, shown, at(70));
         assert!(has(&out, &Out::Persist));
         assert!(!e.state().hosts[0].pin_mismatch);
         // Pinned now; what is missing is the Host bundle, not the pin.

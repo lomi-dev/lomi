@@ -106,7 +106,7 @@ test("the tunnel members delegate to the port and fail closed without one", asyn
   };
   const base = setup().deps;
   const withPort = new NativeCoreClient({ ...base, tunnel: port });
-  assert.equal(await withPort.acceptHostKey("h"), true);
+  assert.equal(await withPort.acceptHostKey("h", "aaaa"), true);
   assert.deepEqual(seen, ["acceptHostKey"]);
   await assert.rejects(new NativeCoreClient(base).tunnelRequest("tunnelOpen"));
 });

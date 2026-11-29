@@ -261,6 +261,7 @@ mod tests {
     fn empty(mode: LocalDeviceMode) -> LocalDevices {
         LocalDevices {
             mode,
+            host_fingerprint: None,
             grants: BoundedList(vec![]),
             pending: BoundedList(vec![]),
         }

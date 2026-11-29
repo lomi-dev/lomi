@@ -20,6 +20,6 @@ export const nativeTunnelBackend: TunnelBackend = {
       },
     }),
   directoryDecode: (bytes) => invoke("remote_client_directory_decode", bytes),
-  acceptHostKey: (hostId) =>
-    invoke("remote_client_accept_host_key", { hostId }),
+  acceptHostKey: (hostId, fingerprint) =>
+    invoke("remote_client_accept_host_key", { hostId, fingerprint }),
 };

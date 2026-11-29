@@ -155,6 +155,7 @@ export function DesktopTunnelView({
                 hostId={selected.hostId}
                 workspaceId={selected.workspaceId}
                 pinMismatch={host?.pinMismatch === true}
+                pin={host}
                 openThreadId={selected.threadId}
               />
             </Suspense>

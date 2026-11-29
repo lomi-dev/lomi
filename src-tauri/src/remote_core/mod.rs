@@ -109,7 +109,7 @@ enum Cmd {
         bytes: Vec<u8>,
         reply: oneshot::Sender<Result<Option<u32>, String>>,
     },
-    AcceptHostKey(String),
+    AcceptHostKey(String, String),
     /// Debug probe: the first Host of the list.
     #[cfg(debug_assertions)]
     FirstHost(oneshot::Sender<Option<String>>),
@@ -511,8 +511,8 @@ impl Actor {
             Cmd::FirstHost(reply) => {
                 let _ = reply.send(self.engine.state().hosts.first().map(|h| h.id.clone()));
             }
-            Cmd::AcceptHostKey(host_id) => {
-                let outs = self.engine.accept_host_key(&host_id, self.now());
+            Cmd::AcceptHostKey(host_id, fingerprint) => {
+                let outs = self.engine.accept_host_key(&host_id, &fingerprint, self.now());
                 self.apply(outs);
             }
         }
@@ -1295,20 +1295,24 @@ pub(crate) fn remote_client_directory_decode(
     bridge::json_call(0, "directory.decodeMessage", &serde_json::json!({}), bytes)
 }
 
-/// The owner accepted a changed Host key after an explicit decision.
+/// The owner accepted a changed Host key; `fingerprint` is the one displayed, which the core must still hold as pending.
 #[tauri::command]
 pub(crate) fn remote_client_accept_host_key(
     window: Window,
     webview: Webview,
     core: State<'_, RemoteCore>,
     host_id: String,
+    fingerprint: String,
 ) -> Result<(), String> {
     trusted(&window, &webview)?;
     if !valid_uuid(&host_id) {
         return Err("INVALID_HOST".into());
     }
+    if fingerprint.len() > 64 {
+        return Err("INVALID_FINGERPRINT".into());
+    }
     if let Some(tx) = core.tx.lock().ok().and_then(|s| s.clone()) {
-        let _ = tx.send(Cmd::AcceptHostKey(host_id));
+        let _ = tx.send(Cmd::AcceptHostKey(host_id, fingerprint));
     }
     Ok(())
 }

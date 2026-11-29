@@ -18,6 +18,8 @@ export interface NativeHost {
   runtimeGeneration: string;
   /** The server reports another Host key than the pinned one. */
   pinMismatch?: boolean;
+  pinFingerprint?: string | null;
+  pendingFingerprint?: string | null;
   workspaces: Array<{
     id: string;
     name: string | null;
@@ -171,8 +173,8 @@ export class NativeCoreClient {
   ): (() => void) => this.deps.tunnel?.onTunnelEvent(listener) ?? (() => {});
   ensureDevice = (): Promise<unknown> =>
     this.deps.tunnel?.ensureDevice() ?? Promise.resolve();
-  acceptHostKey(hostId: string): Promise<boolean> {
-    return this.tunnelRequest<boolean>("acceptHostKey", { hostId });
+  acceptHostKey(hostId: string, fingerprint: string): Promise<boolean> {
+    return this.tunnelRequest<boolean>("acceptHostKey", { hostId, fingerprint });
   }
 
   private set(next: NativeCoreState) {

@@ -66,8 +66,8 @@ function setup() {
     async directoryDecode(bytes) {
       return { snapshot: { n: bytes.length } };
     },
-    async acceptHostKey(hostId) {
-      calls.push(["accept", hostId]);
+    async acceptHostKey(hostId, fingerprint) {
+      calls.push(["accept", hostId, fingerprint]);
     },
   };
   return {
@@ -147,7 +147,8 @@ test("tunnel ops map to open stream answers and raw sends", async () => {
     message: { kind: "claim" },
   });
   assert.deepEqual(calls.at(-1), ["send", 5, 3, [], { kind: "claim" }]);
-  assert.equal(await port.request("acceptHostKey", { hostId: "h" }), true);
+  assert.equal(await port.request("acceptHostKey", { hostId: "h", fingerprint: "aaaa" }), true);
+  assert.deepEqual(calls.at(-1), ["accept", "h", "aaaa"]);
   await assert.rejects(port.request("nope"));
 });
 
