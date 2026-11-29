@@ -207,12 +207,19 @@ struct CachedDevice {
     seed: zeroize::Zeroizing<Vec<u8>>,
 }
 
+type DeviceCache = std::sync::Arc<tokio::sync::Mutex<Option<CachedDevice>>>;
+
+/// Drops the cached identity; `Zeroizing` overwrites the seed. Waits for a registration that holds the lock.
+async fn clear_device(cache: &tokio::sync::Mutex<Option<CachedDevice>>) {
+    cache.lock().await.take();
+}
+
 #[derive(Default)]
 pub(crate) struct RemoteCore {
     tx: Mutex<Option<mpsc::UnboundedSender<Cmd>>>,
     /// One device creation and registration at a time; holds the identity once known, so a
     /// reconnect never reads the keychain again.
-    device: tokio::sync::Mutex<Option<CachedDevice>>,
+    device: DeviceCache,
 }
 
 impl RemoteCore {
@@ -242,7 +249,14 @@ impl RemoteCore {
         );
         let device = KeyringStore::with_account(keyring_service(), "device-identity");
         let (tx, rx) = mpsc::unbounded_channel();
-        let actor = Actor::new(auth.clone(), Box::new(vault), Box::new(device), hash, link);
+        let actor = Actor::new(
+            auth.clone(),
+            Box::new(vault),
+            Box::new(device),
+            self.device.clone(),
+            hash,
+            link,
+        );
         tauri::async_runtime::spawn(actor.run(rx));
         *slot = Some(tx.clone());
         #[cfg(debug_assertions)]
@@ -299,6 +313,7 @@ struct Actor {
     wipe_waiters: Vec<oneshot::Sender<bool>>,
     retry_at: Option<Instant>,
     wipe_retry_at: Option<Instant>,
+    device_cache: DeviceCache,
 }
 
 impl Actor {
@@ -306,6 +321,7 @@ impl Actor {
         auth: crate::auth::AuthController,
         vault: Box<dyn Vault>,
         device: Box<dyn Vault_SecretStore>,
+        device_cache: DeviceCache,
         hash: &str,
         link: String,
     ) -> Self {
@@ -342,6 +358,7 @@ impl Actor {
             wipe_waiters: Vec::new(),
             retry_at: None,
             wipe_retry_at: None,
+            device_cache,
         }
     }
 
@@ -512,7 +529,9 @@ impl Actor {
                 let _ = reply.send(self.engine.state().hosts.first().map(|h| h.id.clone()));
             }
             Cmd::AcceptHostKey(host_id, fingerprint) => {
-                let outs = self.engine.accept_host_key(&host_id, &fingerprint, self.now());
+                let outs = self
+                    .engine
+                    .accept_host_key(&host_id, &fingerprint, self.now());
                 self.apply(outs);
             }
         }
@@ -567,6 +586,9 @@ impl Actor {
     }
 
     fn wipe_vault(&mut self) {
+        // Sign-out, revoke and every other wipe: the keychain item goes, so must the seed in memory.
+        let cache = self.device_cache.clone();
+        tauri::async_runtime::spawn(async move { clear_device(&cache).await });
         self.wipe_retry_at = None;
         if self.wipe_inflight {
             self.wipe_queued = true;
@@ -1320,6 +1342,23 @@ pub(crate) fn remote_client_accept_host_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn clearing_the_device_cache_drops_the_seed() {
+        let cache: DeviceCache = Default::default();
+        *cache.lock().await = Some(CachedDevice {
+            account: "a".into(),
+            device: "d".into(),
+            info: DeviceInfo {
+                account: "a".into(),
+                bundle: serde_json::Value::Null,
+                auth_epoch: 1,
+            },
+            seed: zeroize::Zeroizing::new(vec![7u8; 32]),
+        });
+        clear_device(&cache).await;
+        assert!(cache.lock().await.is_none());
+    }
 
     #[test]
     fn contract_hash_must_be_lowercase_hex_of_64() {
