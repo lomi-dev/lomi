@@ -66,7 +66,13 @@ impl SecretStore for KeyringStore {
         match crate::credential_store::get_password(&self.service, self.account, 4096) {
             Ok(value) => Ok(Some(Zeroizing::new(value))),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(_) => Err(VaultError),
+            Err(error) => {
+                #[cfg(debug_assertions)]
+                crate::remote_core::probe::note(|| {
+                    format!("keychain-get-error {}: {error}", self.account)
+                });
+                Err(VaultError)
+            }
         }
     }
 

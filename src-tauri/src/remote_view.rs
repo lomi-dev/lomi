@@ -58,7 +58,8 @@ impl FirstPartyWebviewOrigin {
 }
 
 fn is_first_party_entry_path(url: &tauri::Url) -> bool {
-    matches!(url.path(), "/" | "/index.html")
+    // `tauri://localhost` (a non-special scheme) has an empty path, not "/".
+    matches!(url.path(), "" | "/" | "/index.html")
 }
 
 /// The window config of one workspace view, derived from the main window's.
@@ -110,8 +111,14 @@ pub async fn remote_v2_open_view(
     let source_url = webview
         .url()
         .map_err(|_| "The desktop application URL is unavailable.")?;
-    let app_origin = FirstPartyWebviewOrigin::from_url(&source_url)
-        .ok_or("Remote workspace windows require the first-party application page.")?;
+    let app_origin = FirstPartyWebviewOrigin::from_url(&source_url).ok_or_else(|| {
+        format!(
+            "Remote workspace windows require the first-party application page (this one is {}://{}{}).",
+            source_url.scheme(),
+            source_url.host_str().unwrap_or("-"),
+            source_url.path()
+        )
+    })?;
     let base = app
         .config()
         .app
@@ -224,6 +231,7 @@ mod tests {
     #[test]
     fn remote_view_navigation_accepts_platform_application_urls() {
         for source in [
+            "tauri://localhost",
             "tauri://localhost/index.html",
             "http://tauri.localhost/index.html",
         ] {

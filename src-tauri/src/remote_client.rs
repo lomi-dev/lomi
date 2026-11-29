@@ -177,7 +177,21 @@ const READ_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(5
 const READ_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
 
 fn load(store: &dyn SecretStore, account: &str, device: &str) -> Option<Stored> {
-    let text = store.get().ok()??;
+    let got = store.get();
+    #[cfg(debug_assertions)]
+    crate::remote_core::probe::note(|| match &got {
+        Ok(Some(t)) => match serde_json::from_str::<Stored>(t) {
+            Ok(s) => format!(
+                "device-load found account_match={} device_match={}",
+                s.account == account,
+                s.device == device
+            ),
+            Err(e) => format!("device-load parse-error {e}"),
+        },
+        Ok(None) => "device-load none".into(),
+        Err(_) => "device-load read-error".into(),
+    });
+    let text = got.ok()??;
     let stored: Stored = serde_json::from_str(&text).ok()?;
     let seed = unhex(&stored.seed)?;
     (stored.account == account && stored.device == device && seed.len() == SEED_BYTES)
