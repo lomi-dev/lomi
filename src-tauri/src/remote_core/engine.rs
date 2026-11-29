@@ -106,6 +106,13 @@ pub enum TunnelOut {
         stream: u32,
         bytes: Vec<u8>,
     },
+    /// A message of a terminal stream, decoded by `terminal.decode`: three pad bytes, the
+    /// u32 words, then the text blob (no status byte).
+    Terminal {
+        tunnel: u32,
+        stream: u32,
+        bytes: Vec<u8>,
+    },
 }
 
 /// An action for the driver.
@@ -172,6 +179,8 @@ pub struct Engine {
     link: u32,
     dir: Option<u32>,
     tunnels: Vec<u32>,
+    /// Streams this device opened as `terminal`: their messages are decoded here.
+    terminals: std::collections::HashSet<(u32, u32)>,
     /// Host bundles of the session response and `inventory.changed` (the pin holds only the hash).
     bundles: BTreeMap<String, Value>,
     ids: Option<Ids>,
@@ -210,6 +219,7 @@ impl Engine {
             link: bridge::new_handle("link.new", &args, &[]).unwrap_or(0),
             dir: None,
             tunnels: Vec::new(),
+            terminals: Default::default(),
             bundles: BTreeMap::new(),
             ids: None,
             expected_account: None,
@@ -472,11 +482,24 @@ impl Engine {
                     tunnel,
                     stream,
                     bytes,
-                } => out.push(Out::Tunnel(TunnelOut::Message {
-                    tunnel,
-                    stream,
-                    bytes,
-                })),
+                } => out.push(Out::Tunnel(
+                    match self
+                        .terminals
+                        .contains(&(tunnel, stream))
+                        .then(|| bridge::call(0, "terminal.decode", &json!({}), &bytes))
+                    {
+                        Some(Ok(bytes)) => TunnelOut::Terminal {
+                            tunnel,
+                            stream,
+                            bytes,
+                        },
+                        _ => TunnelOut::Message {
+                            tunnel,
+                            stream,
+                            bytes,
+                        },
+                    },
+                )),
                 Rec::Event(event) => match event["tunnel"].as_u64() {
                     Some(t) => self.tunnel_event(t as u32, event, now, out),
                     None => self.link_event(&event, now, out),
@@ -487,9 +510,14 @@ impl Engine {
 
     fn tunnel_event(&mut self, tunnel: u32, mut event: Value, now: Now, out: &mut Vec<Out>) {
         localize_deadline(&mut event, now);
+        if matches!(event["type"].as_str(), Some("streamClosed" | "streamReset")) {
+            self.terminals
+                .remove(&(tunnel, event["stream"].as_u64().unwrap_or(0) as u32));
+        }
         if event["type"] == "tunnelState" && event["state"] == "closed" {
             // A closed tunnel stays closed: its handle goes after this report.
             self.tunnels.retain(|t| *t != tunnel);
+            self.terminals.retain(|(t, _)| *t != tunnel);
             bridge::free(tunnel);
         }
         out.push(Out::Tunnel(TunnelOut::Event { tunnel, event }));
@@ -681,6 +709,7 @@ impl Engine {
             return Err("TUNNEL_CLOSED".to_owned());
         }
         let mut out = Vec::new();
+        let terminal = op == "tunnel.openStream" && args["kind"] == "terminal";
         self.run_on(tunnel, op, args, payload, now, &mut out)?;
         let stream = out.iter().find_map(|o| match o {
             Out::Tunnel(TunnelOut::Event { event, .. }) if event["type"] == "streamStarted" => {
@@ -688,6 +717,9 @@ impl Engine {
             }
             _ => None,
         });
+        if let Some(stream) = stream.filter(|_| terminal) {
+            self.terminals.insert((tunnel, stream));
+        }
         self.finish(now, &mut out);
         Ok((stream, out))
     }

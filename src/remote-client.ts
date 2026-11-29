@@ -12,6 +12,8 @@ export type TunnelEvent = { type: string; [key: string]: unknown };
 
 export const FRAME_MESSAGE = 1;
 export const FRAME_EVENT = 2;
+/** A terminal stream message the core already decoded: 3 pad bytes, u32 words, text blob. */
+export const FRAME_TERMINAL = 3;
 
 export function decodeFrame(frame: ArrayBuffer | Uint8Array): TunnelEvent {
   const bytes = frame instanceof Uint8Array ? frame : new Uint8Array(frame);
@@ -26,6 +28,22 @@ export function decodeFrame(frame: ArrayBuffer | Uint8Array): TunnelEvent {
         stream: view.getUint32(1),
         bytes: body.slice(),
       };
+    case FRAME_TERMINAL: {
+      // The words start at byte 8 of the frame: viewed in place unless the frame is misaligned.
+      const b = bytes.length >= 16 && (bytes.byteOffset + 8) % 4 === 0 ? bytes : bytes.slice();
+      const at = b.byteOffset + 8;
+      const n = b.length >= 16 ? new Uint32Array(b.buffer, at, 2)[1] + 2 : 0;
+      const end = at + n * 4;
+      if (n < 2 || end > b.byteOffset + b.byteLength) throw new Error("BAD_FRAME");
+      const words = new Uint32Array(b.buffer, at, n);
+      return {
+        type: "terminal",
+        stream: view.getUint32(1),
+        kind: words[0],
+        words,
+        blob: new Uint8Array(b.buffer, end, b.byteOffset + b.byteLength - end),
+      };
+    }
     case FRAME_EVENT: {
       const event = JSON.parse(new TextDecoder().decode(body)) as TunnelEvent;
       // The core's `deadline` runs on its own clock; the tunnel view compares it with
@@ -43,7 +61,13 @@ export function decodeFrame(frame: ArrayBuffer | Uint8Array): TunnelEvent {
 export interface TunnelBackend {
   open(hostId: string, onFrame: (frame: ArrayBuffer) => void): Promise<number>;
   op(tunnel: number, op: string, args?: object): Promise<number | null>;
-  send(tunnel: number, stream: number, bytes: Uint8Array): Promise<void>;
+  /** `message`: a terminal client message the core encodes (`terminal.encode`); `bytes` are its input. */
+  send(
+    tunnel: number,
+    stream: number,
+    bytes: Uint8Array,
+    message?: object,
+  ): Promise<void>;
   acceptHostKey(hostId: string): Promise<void>;
   /** One message of the Host's directory stream, decoded to JSON by the core. */
   directoryDecode(bytes: Uint8Array): Promise<unknown>;
@@ -104,6 +128,14 @@ export function createDesktopTunnelPort(
         const stream = await backend.op(tunnel, name, args);
         return (stream === null ? {} : { stream }) as T;
       }
+      case "terminalSend":
+        await backend.send(
+          Number(d.tunnel),
+          Number(d.stream),
+          (d.bytes as Uint8Array | undefined) ?? new Uint8Array(),
+          (d.message ?? {}) as object,
+        );
+        return {} as T;
       case "directoryDecode":
         return (await backend.directoryDecode(d.bytes as Uint8Array)) as T;
       case "acceptHostKey":

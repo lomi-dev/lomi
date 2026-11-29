@@ -56,8 +56,12 @@ function setup() {
       calls.push(["op", tunnel, op, args]);
       return op === "tunnel.openStream" ? 3 : null;
     },
-    async send(tunnel, stream, bytes) {
-      calls.push(["send", tunnel, stream, [...bytes]]);
+    async send(tunnel, stream, bytes, message) {
+      calls.push(
+        message
+          ? ["send", tunnel, stream, [...bytes], message]
+          : ["send", tunnel, stream, [...bytes]],
+      );
     },
     async directoryDecode(bytes) {
       return { snapshot: { n: bytes.length } };
@@ -72,6 +76,25 @@ function setup() {
     push: (f: Uint8Array) => push(f.buffer as ArrayBuffer),
   };
 }
+
+test("terminal frames view the decoded words and the blob, aligned or not", () => {
+  const words = new Uint32Array([7, 2, 11, 22]);
+  const body = new Uint8Array(3 + 16 + 2);
+  body.set(new Uint8Array(words.buffer), 3);
+  body.set([104, 105], 19);
+  const f = frame(3, 9, body);
+  for (const pad of [0, 1, 2]) {
+    const shifted = new Uint8Array(pad + f.length);
+    shifted.set(f, pad);
+    const e = decodeFrame(shifted.subarray(pad));
+    assert.equal(e.type, "terminal");
+    assert.equal(e.stream, 9);
+    assert.equal(e.kind, 7);
+    assert.deepEqual([...(e.words as Uint32Array)], [...words]);
+    assert.equal(new TextDecoder().decode(e.blob as Uint8Array), "hi");
+  }
+  assert.throws(() => decodeFrame(f.subarray(0, 20)));
+});
 
 test("the port opens a tunnel, delivers early and later frames with its handle", async () => {
   const { port, calls, push } = setup();
@@ -118,6 +141,12 @@ test("tunnel ops map to open stream answers and raw sends", async () => {
     await port.request("directoryDecode", { bytes: new Uint8Array(3) }),
     { snapshot: { n: 3 } },
   );
+  await port.request("terminalSend", {
+    tunnel: 5,
+    stream: 3,
+    message: { kind: "claim" },
+  });
+  assert.deepEqual(calls.at(-1), ["send", 5, 3, [], { kind: "claim" }]);
   assert.equal(await port.request("acceptHostKey", { hostId: "h" }), true);
   await assert.rejects(port.request("nope"));
 });

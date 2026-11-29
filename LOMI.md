@@ -50,7 +50,9 @@ or acronym.
   public bundle) is made by the core and kept in one OS keychain item
   (`device-identity`), registered with `POST /remote/devices` and wiped with the
   directory. Tunnel records reach the webview as raw bytes over a Tauri channel
-  (`kind u8 | stream u32 BE | bytes`; `remote_client_open/op/send`); opening a
+  (`kind u8 | stream u32 BE | bytes`: 1 message, 2 event, 3 terminal message
+  the core decoded; `remote_client_open/op/send`, where a `message` header on
+  send makes the core encode a terminal client message); opening a
   tunnel refuses an unpinned or changed Host key until the owner accepts it.
   `src/remote-client.ts` exposes the port shape Remote Web's `HostTunnel` takes.
   `host_devices.rs` is the Settings, Remote device approval window over the local

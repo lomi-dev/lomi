@@ -24,10 +24,13 @@ const SEED_BYTES: usize = 97;
 
 /// Frames sent to the UI: `kind u8 | stream u32 BE | bytes`.
 /// Kind 1 is one logical stream message (raw bytes); kind 2 an event (JSON in `bytes`,
-/// stream 0), such as `tunnelState`, `controlPending` or `streamStarted`.
+/// stream 0), such as `tunnelState`, `controlPending` or `streamStarted`. Kind 3 is a
+/// decoded terminal message (`terminal.decode`): three pad bytes, then the words and the
+/// blob, so the words start at byte 8 of the frame and need no copy.
 pub mod frame {
     pub const MESSAGE: u8 = 1;
     pub const EVENT: u8 = 2;
+    pub const TERMINAL: u8 = 3;
 
     pub fn encode(kind: u8, stream: u32, bytes: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(5 + bytes.len());
@@ -77,6 +80,15 @@ impl<S: Sink> Router<S> {
                 stream,
                 bytes,
             } => (tunnel, frame::encode(frame::MESSAGE, stream, &bytes), false),
+            TunnelOut::Terminal {
+                tunnel,
+                stream,
+                bytes,
+            } => (
+                tunnel,
+                frame::encode(frame::TERMINAL, stream, &bytes),
+                false,
+            ),
             TunnelOut::Event { tunnel, event } => {
                 let closed = event["type"] == "tunnelState" && event["state"] == "closed";
                 let body = serde_json::to_vec(&event).unwrap_or_default();
@@ -373,6 +385,22 @@ mod tests {
         assert_eq!(*b.0.lock().unwrap(), vec![frame::encode(1, 9, b"two")]);
         // Stream ids are big-endian after the kind byte.
         assert_eq!(a.0.lock().unwrap()[0][..5], [1, 0, 0, 0, 7]);
+    }
+
+    #[test]
+    fn decoded_terminal_messages_are_kind_three_frames() {
+        let a = Rec::default();
+        let mut router = Router::default();
+        router.add(1, a.clone());
+        router.route(TunnelOut::Terminal {
+            tunnel: 1,
+            stream: 4,
+            bytes: vec![0, 0, 0, 9],
+        });
+        assert_eq!(
+            *a.0.lock().unwrap(),
+            vec![frame::encode(frame::TERMINAL, 4, &[0, 0, 0, 9])]
+        );
     }
 
     #[test]

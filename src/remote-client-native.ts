@@ -11,9 +11,13 @@ export const nativeTunnelBackend: TunnelBackend = {
   },
   op: (tunnel, op, args) =>
     invoke<number | null>("remote_client_op", { tunnel, op, args }),
-  send: (tunnel, stream, bytes) =>
+  send: (tunnel, stream, bytes, message) =>
     invoke("remote_client_send", bytes, {
-      headers: { tunnel: String(tunnel), stream: String(stream) },
+      headers: {
+        tunnel: String(tunnel),
+        stream: String(stream),
+        ...(message && { message: JSON.stringify(message) }),
+      },
     }),
   directoryDecode: (bytes) => invoke("remote_client_directory_decode", bytes),
   acceptHostKey: (hostId) =>

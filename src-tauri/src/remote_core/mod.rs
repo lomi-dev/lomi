@@ -735,8 +735,22 @@ impl Actor {
                 }
                 Out::Tunnel(record) => {
                     #[cfg(debug_assertions)]
-                    if let engine::TunnelOut::Message { stream, bytes, .. } = &record {
-                        probe::note(|| format!("recv stream={stream} len={}", bytes.len()));
+                    match &record {
+                        engine::TunnelOut::Message { stream, bytes, .. } => {
+                            probe::note(|| format!("recv stream={stream} len={}", bytes.len()));
+                        }
+                        engine::TunnelOut::Terminal { stream, bytes, .. } => probe::note(|| {
+                            let kind = bytes
+                                .get(3..7)
+                                .map_or(0, |k| u32::from_le_bytes([k[0], k[1], k[2], k[3]]));
+                            format!(
+                                "recv terminal stream={stream} kind={kind} len={}",
+                                bytes.len()
+                            )
+                        }),
+                        engine::TunnelOut::Event { event, .. } => {
+                            probe::note(|| format!("event {}", event["type"]));
+                        }
                     }
                     // The window of this tunnel is gone: end the tunnel too.
                     if let Some(tunnel) = self.router.route(record) {
@@ -1056,6 +1070,8 @@ pub(crate) async fn remote_client_op(
 }
 
 /// One logical message on a stream: the raw request body, with `tunnel` and `stream` headers.
+/// A `message` header (JSON) makes it a terminal client message: the core encodes it
+/// (`terminal.encode`), the body being the input bytes.
 #[tauri::command]
 pub(crate) async fn remote_client_send(
     window: Window,
@@ -1076,12 +1092,20 @@ pub(crate) async fn remote_client_send(
             .ok_or_else(|| "INVALID_STREAM".to_owned())
     };
     let (tunnel, stream) = (number("tunnel")?, number("stream")?);
+    let wire = match request.headers().get("message") {
+        Some(m) => {
+            let message: serde_json::Value =
+                serde_json::from_slice(m.as_bytes()).map_err(|_| "INVALID_MESSAGE".to_owned())?;
+            bridge::call(0, "terminal.encode", &message, bytes)?
+        }
+        None => bytes.clone(),
+    };
     tunnel_op(
         &core,
         tunnel,
         "tunnel.send".into(),
         serde_json::json!({ "stream": stream }),
-        bytes.clone(),
+        wire,
     )
     .await
     .map(|_| ())
