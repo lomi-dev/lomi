@@ -186,20 +186,23 @@ impl CredentialStore {
     pub fn save_active(&mut self, secret: &str) -> Result<bool, CredentialSaveError> {
         // Reuse an orphan to bound the journal when the key store stays unavailable.
         // Never overwrite the committed credential, including after a tombstone.
-        let id = match self.metadata.reusable_id() {
-            Some(id) => id.to_string(),
+        let reused = self.metadata.reusable_id().map(str::to_string);
+        let fresh = reused.is_none();
+        let id = match reused {
+            Some(id) => id,
             None => new_credential_id().map_err(|_| CredentialSaveError::Metadata)?,
         };
-        let previous = self.metadata.clone();
-        self.metadata.stage(&id);
-        if self.persist().is_err() {
-            self.metadata = previous;
-            return Err(CredentialSaveError::Metadata);
-        }
-        self.entry(&id)
-            .map_err(|_| CredentialSaveError::KeyStore)?
-            .set_password(secret)
-            .map_err(|_| CredentialSaveError::KeyStore)?;
+        let id = match self.stage_and_write(&id, secret) {
+            // The orphan can belong to an item another signature wrote, which this
+            // build can never overwrite; try once with a new identifier. The journal
+            // cap keeps a store that is down altogether from growing it per sign-in.
+            Err(CredentialSaveError::KeyStore) if !fresh && self.metadata.journal_ids.len() < 8 => {
+                let id = new_credential_id().map_err(|_| CredentialSaveError::Metadata)?;
+                self.stage_and_write(&id, secret)?;
+                id
+            }
+            result => result.map(|()| id)?,
+        };
 
         let previous = self.metadata.clone();
         self.metadata.commit(&id);
@@ -208,6 +211,19 @@ impl CredentialStore {
             return Err(CredentialSaveError::Metadata);
         }
         Ok(self.cleanup_journal())
+    }
+
+    fn stage_and_write(&mut self, id: &str, secret: &str) -> Result<(), CredentialSaveError> {
+        let previous = self.metadata.clone();
+        self.metadata.stage(id);
+        if self.persist().is_err() {
+            self.metadata = previous;
+            return Err(CredentialSaveError::Metadata);
+        }
+        self.entry(id)
+            .map_err(|_| CredentialSaveError::KeyStore)?
+            .set_password(secret)
+            .map_err(|_| CredentialSaveError::KeyStore)
     }
 
     pub fn tombstone(&mut self) -> Result<(), String> {
