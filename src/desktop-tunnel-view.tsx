@@ -6,6 +6,8 @@ import {
   workspaceLabel,
   type NativeCoreClient,
 } from "./remote-core-native";
+// A workspace window loads no Workbench, so the Tailwind theme must come with this view.
+import "../../remote-web/src/remote-v2-embed.css";
 import "./remote-tunnel-embed.css";
 
 const TunnelWorkspace = lazy(() =>
@@ -86,7 +88,10 @@ export function DesktopTunnelView({
                   className="button"
                   onClick={() => {
                     setWindowError(undefined);
-                    openRemoteView(selected.hostId, selected.workspaceId).catch(
+                    openRemoteView(selected.hostId, selected.workspaceId).then(
+                      // The window takes the workspace over: this view's tunnel would keep
+                      // the terminal's control lease and the window's claim would be refused.
+                      () => setSelected(undefined),
                       (e) => {
                         console.error("Open in window failed", e);
                         setWindowError(
