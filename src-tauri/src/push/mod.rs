@@ -341,7 +341,7 @@ impl Push {
         }
     }
     pub fn state(&self, auth: &crate::auth::AuthController) -> PushState {
-        let binding = crate::desktop_runtime::shared_host_enabled()
+        let binding = crate::desktop_runtime::remote_client_enabled()
             .then(|| auth.remote_binding().ok())
             .flatten();
         let c = self.inner.lock().unwrap();
@@ -391,7 +391,7 @@ impl Push {
         );
     }
     pub async fn refresh(&self, app: &AppHandle) -> Result<PushState, PushRequestError> {
-        if !crate::desktop_runtime::shared_host_enabled() {
+        if !crate::desktop_runtime::remote_client_enabled() {
             return Err(PushRequestError::local("FEATURE_DISABLED"));
         }
         let auth = app.state::<crate::auth::AuthController>();
@@ -543,7 +543,7 @@ pub(crate) fn retire_owner(app: &AppHandle, _user: &str, session: &str) -> Resul
 pub(crate) fn capture(app: &AppHandle) -> Admission {
     let auth = app.state::<crate::auth::AuthController>();
     let local = auth.local_notification_binding().ok();
-    let cloud = crate::desktop_runtime::shared_host_enabled()
+    let cloud = crate::desktop_runtime::remote_client_enabled()
         .then(|| auth.remote_binding().ok())
         .flatten();
     let push = app.state::<Push>();
@@ -690,7 +690,7 @@ pub async fn push_set_current_source_enabled(
     enabled: bool,
 ) -> Result<PushState, PushRequestError> {
     trusted(&window, true)?;
-    if !crate::desktop_runtime::shared_host_enabled() {
+    if !crate::desktop_runtime::remote_client_enabled() {
         return Err(PushRequestError::local("FEATURE_DISABLED"));
     }
     let auth = app.state::<crate::auth::AuthController>();

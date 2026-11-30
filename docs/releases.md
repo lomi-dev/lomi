@@ -21,13 +21,17 @@ the release workflow:
 - `LOMI_REMOTE_CORE_SHA`: a full 40- or 64-hex commit SHA from that repository.
 - `REMOTE_WEB_SHA`: a full 40- or 64-hex commit SHA from `lomi-dev/remote-web`.
 
-Release builds enable Remote (`--features stt,remote-host`). The workflow
+There is one desktop build (`--features stt`). The Remote client is always
+compiled in and is active when the five bootstrap pins are set at build time;
+local workspaces always stay local and never use an installed Host. The
+shared-host backend exists only behind the unused opt-in `remote-host` Cargo
+feature. Release builds must carry Remote. The workflow
 fails early unless these repository variables are set: the five public
 bootstrap pins `LOMI_HOST_IDENTITY_ORIGIN`, `LOMI_HOST_REMOTE_API_ORIGIN`,
 `LOMI_HOST_RELAY_ENDPOINT`, `LOMI_HOST_CLIENT_ID` and
 `LOMI_HOST_REMOTE_WEB_ORIGIN`, plus `LOMI_REMOTE_CONTRACT_HASH`, the contract
-hash of the pinned host source. Local builds without `remote-host` do not
-need them.
+hash of the pinned host source. Local and debug builds without the pins
+still work fully; only Remote is unavailable.
 
 Before enabling desktop release builds, publish the canonical host source to
 its own Git repository and set its actual owner/repository and full commit SHA.

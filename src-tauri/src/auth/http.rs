@@ -10,9 +10,7 @@ pub(super) struct ApiClient {
     client: Client,
     config: AuthConfig,
     remote_origin: Option<String>,
-    #[cfg(feature = "remote-host")]
     host_identity_origin: Option<String>,
-    #[cfg(feature = "remote-host")]
     host_remote_api_origin: Option<String>,
 }
 
@@ -56,7 +54,6 @@ impl RemoteHttpError {
         }
     }
 
-    #[cfg(feature = "remote-host")]
     pub(crate) fn local_code(code: &str) -> Self {
         Self::local(HttpProblem::Rejected, code)
     }
@@ -224,9 +221,7 @@ impl ApiClient {
             client,
             config,
             remote_origin,
-            #[cfg(feature = "remote-host")]
             host_identity_origin: option_env!("LOMI_HOST_IDENTITY_ORIGIN").map(str::to_owned),
-            #[cfg(feature = "remote-host")]
             host_remote_api_origin: option_env!("LOMI_HOST_REMOTE_API_ORIGIN").map(str::to_owned),
         })
     }
@@ -234,7 +229,6 @@ impl ApiClient {
     /// `POST /remote/session` for the shared Remote core (plan-1.0 P2.19): the desktop
     /// bearer authenticates, the body is the core's canonical request. The status and
     /// body go back unparsed: the core owns their meaning.
-    #[cfg(feature = "remote-host")]
     pub async fn remote_core_post(
         &self,
         token: &str,

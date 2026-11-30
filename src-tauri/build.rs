@@ -55,18 +55,9 @@ fn configure_host_auth_bootstrap() {
         })
         .collect();
     let configured = values.iter().filter(|value| value.is_some()).count();
-    if std::env::var_os("CARGO_FEATURE_REMOTE_HOST").is_none() {
-        println!("cargo:rustc-env=LOMI_HOST_AUTH_BOOTSTRAP_CONFIGURED=0");
-        return;
-    }
     if configured != 0 && configured != VARIABLES.len() {
         panic!("Set all five Lomi host authentication bootstrap variables together.");
     }
-    let release = std::env::var("PROFILE").as_deref() == Ok("release");
-    if release && configured != VARIABLES.len() {
-        panic!("Release builds require the five public Lomi host authentication bootstrap values.");
-    }
-
     if configured == VARIABLES.len() {
         let values: Vec<String> = values.into_iter().map(Option::unwrap).collect();
         LocalAuthOrigin::try_from(values[0].clone()).expect("LOMI_HOST_IDENTITY_ORIGIN is invalid");

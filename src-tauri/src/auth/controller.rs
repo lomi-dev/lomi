@@ -1,4 +1,3 @@
-#[cfg(feature = "remote-host")]
 use super::http::RemoteHttpError;
 use super::{
     callback::{self, CallbackError},
@@ -173,7 +172,6 @@ impl Core {
 
 /// Local account as the Remote core sees it. Offline, locked or checking states are
 /// `Unknown`: they never wipe the on-device directory, only a sign-out or another user does.
-#[cfg(feature = "remote-host")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CoreIdentity {
     SignedOut,
@@ -312,7 +310,7 @@ impl AuthController {
         body: Option<&serde_json::Value>,
         expected: Option<&RemoteBinding>,
     ) -> Result<(RemoteBinding, serde_json::Value), PushRequestError> {
-        if !crate::desktop_runtime::shared_host_enabled() {
+        if !crate::desktop_runtime::remote_client_enabled() {
             return Err(PushRequestError::local("FEATURE_DISABLED"));
         }
         let (token, binding) = {
@@ -508,7 +506,6 @@ impl AuthController {
     /// The shared Remote core's session exchange, under the same guards as
     /// [`Self::remote_core_post`]: the answer counts only while the exact local
     /// session that sent the request is still current.
-    #[cfg(feature = "remote-host")]
     pub(crate) async fn remote_core_session(
         &self,
         body: Vec<u8>,
@@ -517,13 +514,12 @@ impl AuthController {
     }
 
     /// `POST` of the core's session or device registration with the desktop bearer.
-    #[cfg(feature = "remote-host")]
     pub(crate) async fn remote_core_post(
         &self,
         path: &str,
         body: Vec<u8>,
     ) -> Result<(RemoteBinding, u16, Vec<u8>), RemoteHttpError> {
-        if !crate::desktop_runtime::shared_host_enabled() {
+        if !crate::desktop_runtime::remote_client_enabled() {
             return Err(RemoteHttpError::local_code("REMOTE_DISABLED"));
         }
         if !self
@@ -566,7 +562,6 @@ impl AuthController {
     }
 
     /// What the Remote core needs to know about the local account without touching tokens.
-    #[cfg(feature = "remote-host")]
     pub(crate) fn remote_core_identity(&self) -> CoreIdentity {
         match self.inner.core.lock() {
             Ok(core) if core.state.status == AuthStatus::SignedOut => CoreIdentity::SignedOut,
@@ -1624,7 +1619,6 @@ impl AuthController {
             let app = core.app.clone();
             (snapshot, app)
         };
-        #[cfg(feature = "remote-host")]
         if let Some(app) = snapshot.1.as_ref() {
             crate::remote_core::auth_changed(app);
         }

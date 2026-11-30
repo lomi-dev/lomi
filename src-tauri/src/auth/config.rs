@@ -12,7 +12,7 @@ pub(super) struct AuthConfig {
 
 impl AuthConfig {
     pub fn from_build() -> Result<Self, String> {
-        let host_identity_origin = crate::desktop_runtime::shared_host_enabled()
+        let host_identity_origin = crate::desktop_runtime::remote_client_enabled()
             .then_some(option_env!("LOMI_HOST_IDENTITY_ORIGIN"))
             .flatten();
         if cfg!(debug_assertions) {
@@ -33,9 +33,8 @@ impl AuthConfig {
         }
     }
 
-    #[cfg(feature = "remote-host")]
     pub fn is_host_identity_origin(&self) -> bool {
-        crate::desktop_runtime::shared_host_enabled()
+        crate::desktop_runtime::remote_client_enabled()
             && option_env!("LOMI_HOST_IDENTITY_ORIGIN") == Some(self.origin.as_str())
     }
 

@@ -1480,7 +1480,10 @@ mod tests {
         let out = e.accept_host_key(HOST, &"aaaa ".repeat(8), at(65));
         assert!(!has(&out, &Out::Persist));
         assert!(e.state().hosts[0].pin_mismatch);
-        assert_eq!(e.state().hosts[0].pending_fingerprint.as_deref(), Some(shown));
+        assert_eq!(
+            e.state().hosts[0].pending_fingerprint.as_deref(),
+            Some(shown)
+        );
         // The owner accepts the displayed one: the mismatch is gone and the directory is stored.
         let out = e.accept_host_key(HOST, shown, at(70));
         assert!(has(&out, &Out::Persist));

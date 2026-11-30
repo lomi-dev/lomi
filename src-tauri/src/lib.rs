@@ -59,9 +59,7 @@ mod onboarding_state;
 mod plugins;
 mod project_sources;
 mod project_write_guard;
-#[cfg(feature = "remote-host")]
 mod remote_client;
-#[cfg(feature = "remote-host")]
 mod remote_core;
 mod remote_view;
 #[cfg(unix)]
@@ -91,6 +89,7 @@ struct AppInfo {
     platform: String,
     terminal_renderer: &'static str,
     workspace_backend: &'static str,
+    remote_client: bool,
     profiles: Vec<shell::Profile>,
 }
 
@@ -110,6 +109,7 @@ fn app_info(window: Window, shells: State<'_, terminal::Shells>) -> Result<AppIn
         home: shell::home().to_string_lossy().into_owned(),
         platform: std::env::consts::OS.into(),
         workspace_backend: desktop_runtime::workspace_backend(),
+        remote_client: desktop_runtime::remote_client_enabled(),
         terminal_renderer: terminal_renderer::select(
             std::env::consts::OS,
             std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").as_deref(),
@@ -252,7 +252,6 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("theme", themes::protocol)
         .register_asynchronous_uri_scheme_protocol("plugin", plugins::protocol)
         .setup(|app| {
-            #[cfg(feature = "remote-host")]
             app.manage(remote_core::RemoteCore::default());
             host_devices::start_notices(app.handle().clone());
             #[cfg(feature = "stt")]
@@ -332,10 +331,8 @@ pub fn run() {
                     .reject("Web pages cannot call application commands.");
                 return true;
             }
-            if !desktop_runtime::shared_host_enabled()
-                && desktop_runtime::remote_command(invoke.message.command())
-            {
-                invoke.resolver.reject(desktop_runtime::REMOTE_DISABLED);
+            if let Err(message) = desktop_runtime::command_allowed(invoke.message.command()) {
+                invoke.resolver.reject(message);
                 return true;
             }
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
@@ -526,25 +523,15 @@ pub fn run() {
                 shared_host::shared_host_terminal_aliases,
                 shared_host::shared_host_save_terminal_alias,
                 remote_view::remote_open_view,
-                #[cfg(feature = "remote-host")]
                 remote_core::remote_core_start,
-                #[cfg(feature = "remote-host")]
                 remote_core::remote_core_names,
-                #[cfg(feature = "remote-host")]
                 remote_core::remote_core_renew,
-                #[cfg(feature = "remote-host")]
                 remote_core::remote_core_wipe,
-                #[cfg(feature = "remote-host")]
                 remote_core::remote_core_authorize,
-                #[cfg(feature = "remote-host")]
                 remote_core::remote_client_open,
-                #[cfg(feature = "remote-host")]
                 remote_core::remote_client_op,
-                #[cfg(feature = "remote-host")]
                 remote_core::remote_client_send,
-                #[cfg(feature = "remote-host")]
                 remote_core::remote_client_directory_decode,
-                #[cfg(feature = "remote-host")]
                 remote_core::remote_client_accept_host_key,
                 files::list_directory,
                 files::watch::watch_explorer_directories,

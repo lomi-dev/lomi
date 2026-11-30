@@ -1,5 +1,5 @@
-//! Native host of the shared Remote core (plan-1.0 P2.19), compiled only with the
-//! `remote-host` feature and active only when the build pins `LOMI_REMOTE_CONTRACT_HASH`.
+//! Native host of the shared Remote core (plan-1.0 P2.19), always compiled
+//! and active only when the build pins `LOMI_REMOTE_CONTRACT_HASH`.
 //!
 //! One actor owns the sans-I/O [`engine::Engine`] and performs its I/O: the session
 //! exchange over the existing desktop HTTP stack with the desktop bearer (which never
@@ -1018,7 +1018,7 @@ fn network_label(ip: Option<std::net::IpAddr>) -> String {
 
 fn trusted(window: &Window, webview: &Webview) -> Result<(), String> {
     crate::shared_host::trusted_full_window(window, webview)?;
-    crate::desktop_runtime::require_shared_host()
+    crate::desktop_runtime::require_remote_client()
 }
 
 /// Subscribes this window to the core state and starts the core. `false`: the core is not

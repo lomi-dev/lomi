@@ -255,7 +255,7 @@ fn event_type(intent: &Intent) -> &'static str {
 }
 pub(super) fn start(app: AppHandle) {
     // There is exactly one cloud dispatcher.
-    if !crate::desktop_runtime::shared_host_enabled() {
+    if !crate::desktop_runtime::remote_client_enabled() {
         return;
     }
     tauri::async_runtime::spawn(async move {

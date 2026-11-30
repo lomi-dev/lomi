@@ -45,7 +45,6 @@ pub(crate) fn reqwest_builder(
 }
 
 /// Bundled web roots plus the extra CA for the relay link; `None` keeps the default connector.
-#[cfg(feature = "remote-host")]
 pub(crate) fn relay_connector() -> Result<Option<tokio_tungstenite::Connector>, &'static str> {
     use std::sync::Arc;
     let Some(extra) = extra_roots()? else {

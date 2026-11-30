@@ -165,7 +165,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "Configure TAURI_SIGNING_PRIVATE_KEY before publishing."; exit 1; }
 
-      - name: require the Remote Host build configuration
+      - name: require the Remote build configuration
         shell: bash
         env:
           LOMI_HOST_IDENTITY_ORIGIN: ${{ vars.LOMI_HOST_IDENTITY_ORIGIN }}
@@ -205,11 +205,12 @@ jobs:
           prerelease: false
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
-          # `remote-host` enables Remote; its public pins come from repository variables.
+          # One build: the Remote client is compiled in and its public pins come from
+          # repository variables; local workspaces never use a Host.
           # The `stt` overlay adds the worker sidecar and the macOS
           # audio-input entitlement used with the hardened runtime.
           # The GPU overlay in matrix.args must follow it: it lists both workers.
-          args: --config src-tauri/tauri.stt.conf.json ${{ matrix.args }} --features stt,remote-host -- --locked
+          args: --config src-tauri/tauri.stt.conf.json ${{ matrix.args }} --features stt -- --locked
 
       - name: verify AppImage backend selection before publishing
         if: runner.os == 'Linux'

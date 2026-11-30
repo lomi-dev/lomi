@@ -8,6 +8,11 @@ pub(crate) const fn shared_host_enabled() -> bool {
     cfg!(feature = "remote-host")
 }
 
+/// The Remote client is built in when the five public Remote pins were set at build time.
+pub(crate) const fn remote_client_enabled() -> bool {
+    matches!(option_env!("LOMI_HOST_AUTH_BOOTSTRAP_CONFIGURED"), Some(v) if v.len() == 1 && v.as_bytes()[0] == b'1')
+}
+
 pub(crate) const fn workspace_backend() -> &'static str {
     if shared_host_enabled() {
         "shared-host"
@@ -20,6 +25,7 @@ pub(crate) const fn workspace_backend() -> &'static str {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RuntimeInfo {
     workspace_backend: &'static str,
+    remote_client: bool,
 }
 
 #[tauri::command]
@@ -30,6 +36,7 @@ pub(crate) fn desktop_runtime_info(
     crate::shared_host::trusted_full_window(&window, &webview)?;
     Ok(RuntimeInfo {
         workspace_backend: workspace_backend(),
+        remote_client: remote_client_enabled(),
     })
 }
 
@@ -41,10 +48,33 @@ pub(crate) fn require_shared_host() -> Result<(), String> {
     }
 }
 
-pub(crate) fn remote_command(command: &str) -> bool {
+pub(crate) fn require_remote_client() -> Result<(), String> {
+    if remote_client_enabled() {
+        Ok(())
+    } else {
+        Err(REMOTE_DISABLED.into())
+    }
+}
+
+pub(crate) fn shared_host_command(command: &str) -> bool {
     command.starts_with("shared_host_")
-        || command.starts_with("remote_core_")
+}
+
+pub(crate) fn remote_client_command(command: &str) -> bool {
+    command.starts_with("remote_core_")
+        || command.starts_with("remote_client_")
         || command == "remote_open_view"
+}
+
+/// `Err` when the command belongs to a capability this build does not have.
+pub(crate) fn command_allowed(command: &str) -> Result<(), String> {
+    if shared_host_command(command) {
+        require_shared_host()
+    } else if remote_client_command(command) {
+        require_remote_client()
+    } else {
+        Ok(())
+    }
 }
 
 /// Old Git records do not retain a trustworthy path scope. Preserve their
@@ -87,13 +117,17 @@ mod tests {
 
     #[test]
     fn remote_authority_is_separate_from_local_application_commands() {
+        for command in ["shared_host_import_workspace", "shared_host_rpc"] {
+            assert!(shared_host_command(command), "{command}");
+            assert!(!remote_client_command(command), "{command}");
+        }
         for command in [
-            "shared_host_import_workspace",
-            "shared_host_rpc",
             "remote_core_authorize",
+            "remote_client_open",
             "remote_open_view",
         ] {
-            assert!(remote_command(command), "{command}");
+            assert!(remote_client_command(command), "{command}");
+            assert!(!shared_host_command(command), "{command}");
         }
         for command in [
             "start_terminal",
@@ -103,7 +137,25 @@ mod tests {
             "push_get_desktop_state",
             "agent_task_send",
         ] {
-            assert!(!remote_command(command), "{command}");
+            assert!(!shared_host_command(command), "{command}");
+            assert!(!remote_client_command(command), "{command}");
+            assert!(command_allowed(command).is_ok(), "{command}");
         }
+    }
+
+    #[test]
+    fn one_build_keeps_workspaces_local_and_gates_commands_by_capability() {
+        if !cfg!(feature = "remote-host") {
+            assert_eq!(workspace_backend(), "local");
+            assert!(command_allowed("shared_host_rpc").is_err());
+        }
+        assert_eq!(
+            command_allowed("remote_client_open").is_ok(),
+            remote_client_enabled()
+        );
+        assert_eq!(
+            command_allowed("remote_open_view").is_ok(),
+            remote_client_enabled()
+        );
     }
 }

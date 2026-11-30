@@ -23,15 +23,19 @@ or acronym.
 - Vite serves the frontend during development and builds it into `dist/`.
 - The default desktop owns local terminals, file operations, Git, and coding
   tools without an installed Lomi Remote Host. `desktop_runtime.rs` exposes the
-  immutable `workspaceBackend` capability through `app_info`. The opt-in
-  `remote-host` Cargo feature retains the shared Host workspace backend;
-  Remote UI and native Remote commands are disabled in the default build.
+  immutable `workspaceBackend` capability through `app_info`. There is one
+  desktop build: local workspaces are always local, and the Remote client is
+  always compiled in. `remoteClient` (`app_info`, `desktop_runtime_info`) is
+  true when the five `LOMI_HOST_*` pins were set at build time; `remote_core_*`,
+  `remote_client_*` and `remote_open_view` are rejected otherwise. The opt-in
+  `remote-host` Cargo feature (used by no build) retains the shared Host
+  workspace backend and its `shared_host_*` commands.
   Never switch backends after an operation has started or replay an uncertain
   Host effect locally. Preserve pending Host journals and writer participants
   for explicit recovery in a Host-enabled build.
 - The shared Remote core (`lomi-remote-core`, plan-1.0 P2.19) runs natively in
-  `src-tauri/src/remote_core/` (`remote-host` feature, and the build pins
-  `LOMI_REMOTE_CONTRACT_HASH`). A sans-I/O `engine` owns the link and the Host directory; the
+  `src-tauri/src/remote_core/` (always compiled; active when the build pins the
+  five Remote values and `LOMI_REMOTE_CONTRACT_HASH`). A sans-I/O `engine` owns the link and the Host directory; the
   actor performs `POST /remote/session` with the desktop bearer (never in the
   webview), the relay link (`/relay` on the pinned relay origin) and keeps the
   sealed directory in `app_data/remote-core/directory.bin` with its key in the
