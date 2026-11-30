@@ -36,6 +36,8 @@ export interface WorkspaceBackend {
   supports(feature: BackendFeature): boolean;
   /** Interval between Source Control status refreshes. */
   gitPollMs: number;
+  /** The workspace lives on a Host reached over the tunnel (shown with a globe). */
+  remote?: boolean;
 }
 
 export const localBackend: WorkspaceBackend = {

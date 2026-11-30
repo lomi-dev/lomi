@@ -80,6 +80,7 @@ const UNSUPPORTED = new Set<BackendFeature>([
  */
 export class RemoteWorkspaceBackend implements WorkspaceBackend {
   readonly gitPollMs = 15_000;
+  readonly remote = true;
   private readonly channel: TunnelWorkspaceChannel;
   private readonly index: EntryIndex;
   private readonly repositories = new Map<string, Repository>();

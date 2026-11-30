@@ -8,6 +8,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Globe,
   RefreshCw,
   Search,
   Terminal,
@@ -366,13 +367,17 @@ export default function Explorer(props: Props) {
                 onCut={(event) => onClipboard(event, rootEntry)}
                 onPaste={(event) => onClipboard(event, rootEntry)}
               >
-                <ResourceIcon
-                  path={props.root}
-                  folder
-                  root
-                  expanded
-                  size={14}
-                />
+                {backend.remote ? (
+                  <Globe size={14} aria-hidden="true" />
+                ) : (
+                  <ResourceIcon
+                    path={props.root}
+                    folder
+                    root
+                    expanded
+                    size={14}
+                  />
+                )}
                 <span title={props.root}>{basename(props.root)}</span>
               </button>
             </div>
