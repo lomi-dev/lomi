@@ -61,7 +61,6 @@ mod project_sources;
 mod project_write_guard;
 mod remote_client;
 mod remote_core;
-mod remote_view;
 #[cfg(unix)]
 mod settings_control;
 mod settings_window;
@@ -522,7 +521,6 @@ pub fn run() {
                 shared_host::shared_host_register_shell_profile,
                 shared_host::shared_host_terminal_aliases,
                 shared_host::shared_host_save_terminal_alias,
-                remote_view::remote_open_view,
                 remote_core::remote_core_start,
                 remote_core::remote_core_names,
                 remote_core::remote_core_renew,

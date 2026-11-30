@@ -2584,5 +2584,17 @@
   "Terminal input could not be confirmed by the Host and was not sent again.": "El Host no confirmó la entrada del terminal; no se volvió a enviar.",
   "{action} did not complete ({code}). The workspace was refreshed; try again.": "{action} no se completó ({code}). El espacio de trabajo se actualizó; inténtalo de nuevo.",
   "{action} has an uncertain outcome. Check the tabs before trying again; it was not repeated.": "{action} tiene un resultado incierto. Revisa las pestañas antes de reintentar; no se repitió.",
-  "The Host offers no shell profile for new terminals.": "El Host no ofrece un perfil de shell para nuevos terminales."
+  "The Host offers no shell profile for new terminals.": "El Host no ofrece un perfil de shell para nuevos terminales.",
+  "Remote workspace viewing is available in the desktop app.": "La visualización de espacios de trabajo remotos está disponible en la aplicación de escritorio.",
+  "The identity, Remote API, and relay services are not configured in this build.": "Los servicios de identidad, Remote API y relé no están configurados en esta compilación.",
+  "Checking the signed-in Lomi account…": "Comprobando la cuenta de Lomi con la sesión iniciada…",
+  "Sign in to your Lomi account on this device to view workspaces shared by another Lomi host.": "Inicia sesión en tu cuenta de Lomi en este dispositivo para ver espacios de trabajo compartidos por otro host de Lomi.",
+  "An online Lomi account session is required to view shared workspaces.": "Se necesita una sesión en línea de la cuenta de Lomi para ver espacios de trabajo compartidos.",
+  "The Lomi account session is unavailable.": "La sesión de la cuenta de Lomi no está disponible.",
+  "Enabling…": "Activando…",
+  "Enable workspace access": "Activar acceso a espacios de trabajo",
+  "Workspace access could not be enabled. Try again.": "No se pudo activar el acceso a espacios de trabajo. Inténtalo de nuevo.",
+  "Enable this device to view workspaces shared by another Lomi host.": "Activa este dispositivo para ver espacios de trabajo compartidos por otro host de Lomi.",
+  "Update Lomi to view shared workspaces.": "Actualiza Lomi para ver espacios de trabajo compartidos.",
+  "Workspace access is enabled on this device. Shared workspaces appear in the Workspaces sidebar.": "El acceso a espacios de trabajo está activado en este dispositivo. Los espacios de trabajo compartidos aparecen en la barra lateral Espacios de trabajo."
 }

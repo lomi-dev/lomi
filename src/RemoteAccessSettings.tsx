@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import type { RemoteViewReference } from "../../remote-web/src/remote-view-reference";
 import { canShareRemotely } from "./auth/model";
 import { useAuthState } from "./auth/useAuthState";
 import {
@@ -7,25 +6,13 @@ import {
   remoteAuthSessionKey,
 } from "./desktop-remote-account";
 import { native } from "./api";
+import { t, useT } from "./i18n";
 import { authorizeRemoteAccess, getCoreClient } from "./remote-core-instance";
 import { SettingsNotice } from "./settings-ui";
-import { DesktopTunnelView } from "./desktop-tunnel-view";
 
-type DesktopRemoteProps = { available: boolean } & (
-  | { entry: "selector"; initialTarget?: never }
-  | {
-      /** A workspace window fills the viewport. */
-      entry: "workspace";
-      initialTarget: (RemoteViewReference & { threadId?: string }) | undefined;
-    }
-);
-
-/** Remote on the desktop: the native core lists the Hosts, each workspace runs over a device tunnel. */
-export function DesktopRemote({
-  available,
-  entry,
-  initialTarget,
-}: DesktopRemoteProps) {
+/** Keeps the native core connected and lets the user authorize this device for shared workspaces. */
+export function RemoteAccessSettings({ available }: { available: boolean }) {
+  useT();
   const core = getCoreClient();
   const status = useSyncExternalStore(core.subscribe, core.getState).status;
   const [authorizationBusy, setAuthorizationBusy] = useState(false);
@@ -65,48 +52,46 @@ export function DesktopRemote({
   if (!native) {
     return (
       <SettingsNotice>
-        Remote workspace viewing is available in the desktop app.
+        {t("Remote workspace viewing is available in the desktop app.")}
       </SettingsNotice>
     );
   }
   if (!available) {
     return (
       <SettingsNotice>
-        The identity, Remote API, and relay services are not configured in this
-        build.
-      </SettingsNotice>
-    );
-  }
-  if (entry !== "selector" && !initialTarget) {
-    return (
-      <SettingsNotice>
-        This remote workspace reference is invalid. Open a workspace again from
-        its current view.
+        {t(
+          "The identity, Remote API, and relay services are not configured in this build.",
+        )}
       </SettingsNotice>
     );
   }
   if (!authState) {
     return (
-      <SettingsNotice>Checking the signed-in Lomi account…</SettingsNotice>
+      <SettingsNotice>
+        {t("Checking the signed-in Lomi account…")}
+      </SettingsNotice>
     );
   }
   if (authState.status === "signed-out") {
     return (
       <SettingsNotice>
-        Sign in to your Lomi account on this device to view workspaces shared by
-        another Lomi host.
+        {t(
+          "Sign in to your Lomi account on this device to view workspaces shared by another Lomi host.",
+        )}
       </SettingsNotice>
     );
   }
   if (!canShareRemotely(authState)) {
     const message =
       authState.status === "offline"
-        ? "An online Lomi account session is required to view shared workspaces."
+        ? t(
+            "An online Lomi account session is required to view shared workspaces.",
+          )
         : authState.status === "error" ||
             authState.status === "storage-locked" ||
             authState.status === "unavailable"
-          ? (authState.message ?? "The Lomi account session is unavailable.")
-          : "Checking the signed-in Lomi account…";
+          ? (authState.message ?? t("The Lomi account session is unavailable."))
+          : t("Checking the signed-in Lomi account…");
     return (
       <SettingsNotice tone={authState.status === "error" ? "error" : "info"}>
         {message}
@@ -126,32 +111,30 @@ export function DesktopRemote({
             disabled={authorizationBusy}
             onClick={() => void enableWorkspaceAccess()}
           >
-            {authorizationBusy ? "Enabling…" : "Enable workspace access"}
+            {authorizationBusy ? t("Enabling…") : t("Enable workspace access")}
           </button>
         }
       >
         {authorizationError
-          ? "Workspace access could not be enabled. Try again."
-          : "Enable this device to view workspaces shared by another Lomi host."}
+          ? t("Workspace access could not be enabled. Try again.")
+          : t(
+              "Enable this device to view workspaces shared by another Lomi host.",
+            )}
       </SettingsNotice>
     );
   }
   if (status === "update-required") {
     return (
       <SettingsNotice tone="error" role="alert">
-        Update Lomi to view shared workspaces.
+        {t("Update Lomi to view shared workspaces.")}
       </SettingsNotice>
     );
   }
-
   return (
-    <div
-      className="desktop-remote"
-      style={{
-        height: entry === "workspace" ? "100dvh" : "75dvh",
-      }}
-    >
-      <DesktopTunnelView client={core} target={initialTarget} />
-    </div>
+    <SettingsNotice>
+      {t(
+        "Workspace access is enabled on this device. Shared workspaces appear in the Workspaces sidebar.",
+      )}
+    </SettingsNotice>
   );
 }

@@ -2619,5 +2619,17 @@
   "Terminal input could not be confirmed by the Host and was not sent again.": "Host не подтвердил ввод в терминал; он не был отправлен повторно.",
   "{action} did not complete ({code}). The workspace was refreshed; try again.": "{action}: операция не завершена ({code}). Рабочая область обновлена; повторите попытку.",
   "{action} has an uncertain outcome. Check the tabs before trying again; it was not repeated.": "{action}: результат неизвестен. Проверьте вкладки перед повторной попыткой; операция не повторялась.",
-  "The Host offers no shell profile for new terminals.": "Host не предлагает профиль оболочки для новых терминалов."
+  "The Host offers no shell profile for new terminals.": "Host не предлагает профиль оболочки для новых терминалов.",
+  "Remote workspace viewing is available in the desktop app.": "Просмотр удалённых рабочих областей доступен в настольном приложении.",
+  "The identity, Remote API, and relay services are not configured in this build.": "Службы идентификации, Remote API и ретрансляции не настроены в этой сборке.",
+  "Checking the signed-in Lomi account…": "Проверка учётной записи Lomi…",
+  "Sign in to your Lomi account on this device to view workspaces shared by another Lomi host.": "Войдите в учётную запись Lomi на этом устройстве, чтобы просматривать рабочие области, которыми поделился другой хост Lomi.",
+  "An online Lomi account session is required to view shared workspaces.": "Для просмотра общих рабочих областей нужен сеанс учётной записи Lomi в сети.",
+  "The Lomi account session is unavailable.": "Сеанс учётной записи Lomi недоступен.",
+  "Enabling…": "Включение…",
+  "Enable workspace access": "Включить доступ к рабочим областям",
+  "Workspace access could not be enabled. Try again.": "Не удалось включить доступ к рабочим областям. Попробуйте ещё раз.",
+  "Enable this device to view workspaces shared by another Lomi host.": "Разрешите этому устройству просматривать рабочие области, которыми поделился другой хост Lomi.",
+  "Update Lomi to view shared workspaces.": "Обновите Lomi, чтобы просматривать общие рабочие области.",
+  "Workspace access is enabled on this device. Shared workspaces appear in the Workspaces sidebar.": "Доступ к рабочим областям включён на этом устройстве. Общие рабочие области отображаются на боковой панели «Рабочие области»."
 }

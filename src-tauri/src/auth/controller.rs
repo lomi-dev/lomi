@@ -1628,15 +1628,6 @@ impl AuthController {
                 STATE_CHANGED_EVENT,
                 &snapshot.0,
             );
-            for label in app.webview_windows().keys() {
-                if crate::remote_view::is_remote_view_window_label(label) {
-                    let _ = app.emit_to(
-                        EventTarget::webview(label.clone()),
-                        STATE_CHANGED_EVENT,
-                        &snapshot.0,
-                    );
-                }
-            }
         }
         snapshot.0
     }

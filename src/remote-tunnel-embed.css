@@ -1,14 +1,10 @@
-/* Utilities for the Remote Web tunnel view (core/TunnelWorkspace) that remote-embed.css does not scan. */
+/* Utilities for the Remote Web panels of remote workspaces that remote-embed.css does not scan. */
 @layer theme, utilities;
 /* The same theme as remote-embed.css: without it spacing and colour utilities are not generated here. */
 @import "tailwindcss/theme.css" layer(theme);
 @import "../../remote-web/src/remote-theme.css";
 @import "tailwindcss/utilities.css" layer(utilities);
 
-@source "./desktop-tunnel-view.tsx";
-@source "../../remote-web/src/core/TunnelWorkspace.tsx";
-@source "../../remote-web/src/core/TerminalWorkbench.tsx";
-@source "../../remote-web/src/core/SessionsHome.tsx";
-@source "../../remote-web/src/RemoteTerminalPane.tsx";
+@source "./HostWorkspacePanels.tsx";
 @source "../../remote-web/src/PanelErrorBoundary.tsx";
 @source "../../remote-web/src/RemoteChatPanel.tsx";

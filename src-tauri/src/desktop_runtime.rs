@@ -61,9 +61,7 @@ pub(crate) fn shared_host_command(command: &str) -> bool {
 }
 
 pub(crate) fn remote_client_command(command: &str) -> bool {
-    command.starts_with("remote_core_")
-        || command.starts_with("remote_client_")
-        || command == "remote_open_view"
+    command.starts_with("remote_core_") || command.starts_with("remote_client_")
 }
 
 /// `Err` when the command belongs to a capability this build does not have.
@@ -121,11 +119,7 @@ mod tests {
             assert!(shared_host_command(command), "{command}");
             assert!(!remote_client_command(command), "{command}");
         }
-        for command in [
-            "remote_core_authorize",
-            "remote_client_open",
-            "remote_open_view",
-        ] {
+        for command in ["remote_core_authorize", "remote_client_open"] {
             assert!(remote_client_command(command), "{command}");
             assert!(!shared_host_command(command), "{command}");
         }
@@ -151,10 +145,6 @@ mod tests {
         }
         assert_eq!(
             command_allowed("remote_client_open").is_ok(),
-            remote_client_enabled()
-        );
-        assert_eq!(
-            command_allowed("remote_open_view").is_ok(),
             remote_client_enabled()
         );
     }

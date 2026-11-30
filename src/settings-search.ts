@@ -411,17 +411,6 @@ const remote = build(
   "host, share, relay, collaborate, workspace sharing, online",
   [
     [
-      msg("Connect to a shared workspace"),
-      "join, guest",
-      [
-        [
-          msg("Choose an online host"),
-          msg("Request approval and open an existing workspace."),
-          "join workspace, guest, connect host",
-        ],
-      ],
-    ],
-    [
       msg("Host account"),
       "sign in, host login",
       [

@@ -2551,5 +2551,17 @@
   "Terminal input could not be confirmed by the Host and was not sent again.": "Der Host hat die Terminaleingabe nicht bestätigt; sie wurde nicht erneut gesendet.",
   "{action} did not complete ({code}). The workspace was refreshed; try again.": "{action} wurde nicht abgeschlossen ({code}). Der Arbeitsbereich wurde aktualisiert; versuche es erneut.",
   "{action} has an uncertain outcome. Check the tabs before trying again; it was not repeated.": "{action} hat ein ungewisses Ergebnis. Prüfe die Tabs, bevor du es erneut versuchst; es wurde nicht wiederholt.",
-  "The Host offers no shell profile for new terminals.": "Der Host bietet kein Shell-Profil für neue Terminals an."
+  "The Host offers no shell profile for new terminals.": "Der Host bietet kein Shell-Profil für neue Terminals an.",
+  "Remote workspace viewing is available in the desktop app.": "Das Anzeigen entfernter Arbeitsbereiche ist in der Desktop-App verfügbar.",
+  "The identity, Remote API, and relay services are not configured in this build.": "Die Identitäts-, Remote-API- und Relay-Dienste sind in diesem Build nicht konfiguriert.",
+  "Checking the signed-in Lomi account…": "Angemeldetes Lomi-Konto wird geprüft…",
+  "Sign in to your Lomi account on this device to view workspaces shared by another Lomi host.": "Melde dich auf diesem Gerät bei deinem Lomi-Konto an, um Arbeitsbereiche zu sehen, die ein anderer Lomi-Host freigibt.",
+  "An online Lomi account session is required to view shared workspaces.": "Zum Anzeigen freigegebener Arbeitsbereiche ist eine Online-Sitzung des Lomi-Kontos erforderlich.",
+  "The Lomi account session is unavailable.": "Die Sitzung des Lomi-Kontos ist nicht verfügbar.",
+  "Enabling…": "Wird aktiviert…",
+  "Enable workspace access": "Zugriff auf Arbeitsbereiche aktivieren",
+  "Workspace access could not be enabled. Try again.": "Der Zugriff auf Arbeitsbereiche konnte nicht aktiviert werden. Versuche es erneut.",
+  "Enable this device to view workspaces shared by another Lomi host.": "Aktiviere dieses Gerät, um Arbeitsbereiche zu sehen, die ein anderer Lomi-Host freigibt.",
+  "Update Lomi to view shared workspaces.": "Aktualisiere Lomi, um freigegebene Arbeitsbereiche zu sehen.",
+  "Workspace access is enabled on this device. Shared workspaces appear in the Workspaces sidebar.": "Der Zugriff auf Arbeitsbereiche ist auf diesem Gerät aktiviert. Freigegebene Arbeitsbereiche erscheinen in der Seitenleiste Arbeitsbereiche."
 }

@@ -33,11 +33,3 @@ export function getCoreClient(): NativeCoreClient {
 export const authorizeRemoteAccess = singleFlight(() =>
   invoke<void>("remote_core_authorize"),
 );
-
-/** Opens a shared workspace (on a chat thread, if given) in its own window (same core, its own tunnel). */
-export const openRemoteView = (
-  hostId: string,
-  workspaceId: string,
-  threadId?: string,
-): Promise<void> =>
-  invoke("remote_open_view", { hostId, workspaceId, threadId });

@@ -26,8 +26,8 @@ or acronym.
   immutable `workspaceBackend` capability through `app_info`. There is one
   desktop build: local workspaces are always local, and the Remote client is
   always compiled in. `remoteClient` (`app_info`, `desktop_runtime_info`) is
-  true when the five `LOMI_HOST_*` pins were set at build time; `remote_core_*`,
-  `remote_client_*` and `remote_open_view` are rejected otherwise. The opt-in
+  true when the five `LOMI_HOST_*` pins were set at build time; `remote_core_*`
+  and `remote_client_*` are rejected otherwise. The opt-in
   `remote-host` Cargo feature (used by no build) retains the shared Host
   workspace backend and its `shared_host_*` commands.
   Never switch backends after an operation has started or replay an uncertain
@@ -45,9 +45,9 @@ or acronym.
   core's lead and minimum interval. The webview reads state through
   `remote_core_*` commands (`src/remote-core-instance.ts`); the session
   exchange answers 401 until `remote_core_authorize` has authorized the
-  desktop session. `src/desktop-remote.tsx` is the one Remote view (Settings
-  and the separate workspace window of `remote_view.rs`); both run Remote
-  Web's `TunnelWorkspace` over the device tunnel.
+  desktop session. `src/RemoteAccessSettings.tsx` (Settings → Remote) connects
+  the core and authorizes this device; shared workspaces open as panels in the
+  main window.
 - The same actor owns the device tunnels (plan-1.0 P3c, `remote_client.rs`).
   The core's link, directory and tunnels are bridge handles (`remote_core/bridge.rs`,
   the boundary web and mobile use). This install's device identity (97-byte seed,
