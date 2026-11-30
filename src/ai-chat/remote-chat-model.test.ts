@@ -96,6 +96,13 @@ test("Host threads and messages take the local shapes", () => {
   assert.equal(running.state, "dispatching");
   assert.equal(running.content, "");
   assert.equal(running.streamSeq, 0);
+
+  // The Host stores the user's own message as `committed`: it keeps its text and is not a running turn.
+  const user = hostMessage(
+    message({ role: "user", state: "committed", content: "hej" }),
+  );
+  assert.equal(user.content, "hej");
+  assert.equal(user.state, "committed");
 });
 
 test("Host providers become settings, CLI statuses and models", () => {

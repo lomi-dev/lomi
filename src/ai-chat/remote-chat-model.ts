@@ -101,13 +101,16 @@ export const hostThread = (
  * stored content (a seq no delta reaches).
  */
 export function hostMessage(message: HostMessage): ThreadMessage {
-  const active = activeState(message.state);
+  // The Host stores the user's own messages as `committed`: only a reply is a running turn.
+  const reply = message.role === "assistant";
+  const active = reply && activeState(message.state);
   return {
     messageId: message.messageId,
     seq: Number(message.seq),
     role: message.role,
     content: active ? "" : message.content,
-    state: message.state === "committed" ? "dispatching" : message.state,
+    state:
+      reply && message.state === "committed" ? "dispatching" : message.state,
     instanceId: message.providerId,
     model: message.model,
     streamSeq: active ? 0 : Number.MAX_SAFE_INTEGER,
