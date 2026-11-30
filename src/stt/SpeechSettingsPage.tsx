@@ -48,14 +48,15 @@ interface Progress {
 }
 
 // Five-step scales over the catalog's measured CPU time per 30 s of speech
-// and word error rate; exact values stay in each rating's tooltip.
+// and word error rate; exact values stay in each rating's tooltip. An
+// unmeasured value has no score, so it is not shown as the worst rating.
 const speedScore = (seconds: number | null) =>
   seconds === null
-    ? 0
+    ? null
     : 5 - [2.5, 4, 8, 22].filter((limit) => seconds > limit).length;
 const accuracyScore = (error: number | null) =>
   error === null
-    ? 0
+    ? null
     : 5 - [5, 7, 10, 15].filter((limit) => error > limit).length;
 
 function Rating({
@@ -64,10 +65,16 @@ function Rating({
   detail,
 }: {
   label: string;
-  score: number;
+  score: number | null;
   detail: string;
 }) {
   const { t } = useT();
+  if (score === null)
+    return (
+      <span className="speech-rating" aria-label={label}>
+        –
+      </span>
+    );
   const text = t("{label}: {score} of 5", { label, score });
   return (
     <span

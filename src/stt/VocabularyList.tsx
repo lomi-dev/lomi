@@ -80,8 +80,8 @@ export default function VocabularyList() {
             >
               <span className="speech-vocabulary-term">{entry.term}</span>
               <span className="speech-vocabulary-heard">
-                {entry.heard.map((alias) => (
-                  <span key={alias} className="speech-chip">
+                {entry.heard.map((alias, aliasIndex) => (
+                  <span key={`${aliasIndex}:${alias}`} className="speech-chip">
                     {alias}
                   </span>
                 ))}
