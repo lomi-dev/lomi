@@ -9,7 +9,7 @@ import {
 import { errorMessage } from "../api";
 import { useT } from "../i18n";
 import { History, Plus } from "../icons";
-import { registerChatUsage } from "../chat-usage";
+import { registerChatUsage, registerRemoteChatUsage } from "../chat-usage";
 import { newId, type ThreadTab } from "../model";
 import { IconButton, Modal } from "../ui";
 import { useAttachments } from "./attachment-store";
@@ -163,13 +163,18 @@ export default function ThreadPane({
   }, [thread, entries, settings]);
   const value = choice ?? fallback;
   const entry = entries.find((item) => item.instanceId === value.instanceId);
-  const usageCli =
-    entry?.kind === "cli" && chat.supports("usage") ? entry.cli : null;
+  const usageCli = entry?.kind === "cli" ? entry.cli : null;
+  // A remote chat's CLI runs on the Host: its usage comes from the Host, not this machine.
+  const localUsage = chat.supports("usage");
   useEffect(() => {
     // No cleanup: usage stays visible while the chat runs in a background tab.
     // Skipped until providers load so a remount never clears the entry.
-    if (entries.length) registerChatUsage(tab.id, usageCli);
-  }, [tab.id, usageCli, entries.length]);
+    if (entries.length)
+      (localUsage ? registerChatUsage : registerRemoteChatUsage)(
+        tab.id,
+        usageCli,
+      );
+  }, [tab.id, usageCli, localUsage, entries.length]);
   const efforts = useEfforts(entry, value.model);
   const effort = effortFor(
     thread

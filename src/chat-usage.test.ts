@@ -5,6 +5,8 @@ import {
   registerChatUsage,
   subscribeChatUsage,
   withChatTargets,
+  registerRemoteChatUsage,
+  remoteChatClis,
 } from "./chat-usage.ts";
 
 test("chat targets fill CLIs without a terminal and skip unknown ones", () => {
@@ -38,4 +40,22 @@ test("chat usage survives remounts and leaves with its tab", () => {
   assert.deepEqual(withChatTargets([]), []);
   assert.equal(notified, 4);
   stop();
+});
+
+test("remote chat panes name Host CLIs and never become local targets", () => {
+  registerRemoteChatUsage("remote-a", "codex");
+  registerRemoteChatUsage("remote-b", "claude");
+  registerRemoteChatUsage("remote-c", "codex");
+  registerRemoteChatUsage("remote-d", "not-a-cli");
+  assert.deepEqual(
+    remoteChatClis(new Set(["remote-a", "remote-b", "remote-c", "remote-d"])),
+    ["claude", "codex"],
+  );
+  assert.deepEqual(remoteChatClis(new Set(["remote-c"])), ["codex"]);
+  assert.deepEqual(
+    withChatTargets([]).filter(({ id }) => id.includes("remote")),
+    [],
+  );
+  registerRemoteChatUsage("remote-a", null);
+  assert.deepEqual(remoteChatClis(new Set(["remote-a"])), []);
 });

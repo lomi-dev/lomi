@@ -403,7 +403,8 @@ or acronym.
   titlebar account/settings control. Show one summary per provider using its
   tightest remaining quota across sessions; the menu groups details by CLI account
   using opaque native keys and keeps unknown identities separate.
-  Native `cli_usage.rs` verifies owned CLI processes, reads existing credential stores
+  Native `cli_usage.rs` verifies owned CLI processes; the shared readers in
+  `lomi-remote/crates/lomi-cli-usage` (also used by the Host) read existing credential stores
   or verified read-only CLI reports, and shares bounded requests with scoped
   caching. Keep credentials out of webviews; never initiate CLI login or infer
   subscription quota from transcript tokens. Antigravity uses its version-gated
@@ -411,7 +412,11 @@ or acronym.
   fill shows remaining quota: 100% available, 0% exhausted. Normalize provider
   reports in native readers. Unsupported agents remain visible
   with an explicit availability status. `src-tauri/src/cli_usage.rs` owns
-  availability and qualification checks.
+  availability and qualification checks. A selected remote workspace shows the
+  Host's usage instead (`src/RemoteAgentUsage.tsx`, `cli.usage` polled every
+  15 s while visible, `workspace.read`): CLIs in its Host terminals, its running
+  chat turns and its open chat panes, labelled with the Host name; Keychain
+  access is never requested for a Host.
 - On macOS, passive CLI credential reads keep Keychain interaction disabled.
   Claude Code rewrites its item through `/usr/bin/security`, which resets the
   item's access list to that tool; when the silent native read is denied, read

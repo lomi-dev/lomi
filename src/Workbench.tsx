@@ -2,7 +2,12 @@ import { newThreadTab, updateThread } from "./model";
 import MicStatusButton from "./stt/MicStatusButton";
 import { dictationShortcut } from "./stt/stt-shortcut";
 import type { DictationTarget } from "./stt/stt-runtime";
-import { pruneChatUsage } from "./chat-usage";
+import {
+  pruneChatUsage,
+  remoteChatClis,
+  subscribeChatUsage,
+} from "./chat-usage";
+import { useHostAgentUsage } from "./RemoteAgentUsage";
 import { workMode } from "./onboarding-state";
 import { useRemoteWorkspaces } from "./remote-workspaces";
 import { canShareRemotely } from "./auth/model";
@@ -67,6 +72,7 @@ import {
   useLayoutEffect,
   useId,
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -442,6 +448,20 @@ export default function Workbench() {
   );
   const remotePanelsShell = useRef(remotePanels);
   remotePanelsShell.current = remotePanels;
+  // Remote chat panes name CLIs that run on the Host; re-read when one registers.
+  const [, chatUsageChanged] = useReducer((value: number) => value + 1, 0);
+  useEffect(() => subscribeChatUsage(chatUsageChanged), []);
+  const remoteUsageBar = useHostAgentUsage(
+    remoteSelectedRow && remote.tunnel && remote.context
+      ? {
+          tunnel: remote.tunnel,
+          workspaceId: remoteSelectedRow.workspaceId,
+          context: remote.context,
+          hostName: remote.view.hostName,
+        }
+      : undefined,
+    remoteChatClis(new Set(remotePanels.tabs.map((tab) => tab.id))),
+  );
   // Read at click time from the latest session so the target is the panel
   // that was active when dictation started.
   const dictationTarget = (): DictationTarget | null => {
@@ -3487,7 +3507,7 @@ export default function Workbench() {
                 />
               )}
               <div className="titlebar-space" data-tauri-drag-region />
-              {agentUsage.bar}
+              {remoteSelectedRow ? remoteUsageBar : agentUsage.bar}
               <TitlebarAccount
                 key="account"
                 onError={setError}

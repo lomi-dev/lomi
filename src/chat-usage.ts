@@ -24,6 +24,27 @@ export function pruneChatUsage(live: ReadonlySet<string>) {
   if (changed) notify();
 }
 
+// Remote chat panes, keyed by tab id: their CLI runs on the Host, whose usage the
+// Host reports (`cli.usage`), so they never become local usage targets.
+const remoteChats = new Map<string, string>();
+
+export function registerRemoteChatUsage(tabId: string, cli: string | null) {
+  const next = cli && isCliAgent(cli) ? cli : undefined;
+  if (remoteChats.get(tabId) === next) return;
+  if (next) remoteChats.set(tabId, next);
+  else remoteChats.delete(tabId);
+  notify();
+}
+
+/** CLIs of the remote chat panes still open (`live` tab ids), sorted and unique. */
+export function remoteChatClis(live: ReadonlySet<string>): string[] {
+  return [
+    ...new Set(
+      [...remoteChats].filter(([id]) => live.has(id)).map(([, cli]) => cli),
+    ),
+  ].sort();
+}
+
 export function subscribeChatUsage(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);

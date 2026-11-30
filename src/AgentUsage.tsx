@@ -149,7 +149,7 @@ function entryStatus(
   }
 }
 
-function entryDescription(entry: AgentUsageEntry | null) {
+function entryDescription(entry: AgentUsageEntry | null, host?: string) {
   if (!entry) return t("Checking this agent's account usage.");
   switch (entry.status) {
     case "ready":
@@ -157,9 +157,11 @@ function entryDescription(entry: AgentUsageEntry | null) {
         ? ""
         : t("No quota windows are currently available.");
     case "keychain-access-required":
-      return t(
-        "Allow Lomi to read Cursor’s saved account from macOS Keychain.",
-      );
+      return host
+        ? t("Allow Lomi on {host} to read this account from macOS Keychain.", {
+            host,
+          })
+        : t("Allow Lomi to read Cursor’s saved account from macOS Keychain.");
     case "unauthenticated":
       return t("Sign in to this CLI account to view usage.");
     case "unsupported":
@@ -421,7 +423,9 @@ export function useAgentUsage() {
   return { observe, bar, usage: { entries, now, failed: requestFailed } };
 }
 
-function AgentUsageBar({
+/** `host`: the entries are a Host's (remote workspace); no local Keychain action. */
+export function AgentUsageBar({
+  host,
   targets,
   entries,
   requestFailed,
@@ -431,6 +435,7 @@ function AgentUsageBar({
   onAuthorize,
   onOpen,
 }: {
+  host?: string;
   targets: AgentUsageTarget[];
   entries: AgentUsageEntry[];
   requestFailed: boolean;
@@ -475,7 +480,8 @@ function AgentUsageBar({
         providerEntries
           .map(
             (entry) =>
-              safeMessage(entry?.message ?? null) ?? entryDescription(entry),
+              safeMessage(entry?.message ?? null) ??
+              entryDescription(entry, host),
           )
           .filter((reason): reason is string => Boolean(reason)),
       ),
@@ -514,13 +520,23 @@ function AgentUsageBar({
     ];
   });
   const count = targets.length;
-  const title = t("{summaries}. Open account usage details.", {
-    summaries: providers.map(({ title }) => title).join("; "),
-  });
-  const label = t(
-    "CLI account usage. {summaries}. Activate to open account usage details.",
-    { summaries: providers.map(({ summary }) => summary).join("; ") },
-  );
+  const titles = providers.map(({ title }) => title).join("; ");
+  const summaries = providers.map(({ summary }) => summary).join("; ");
+  const title = host
+    ? t("On {host}: {summaries}. Open account usage details.", {
+        host,
+        summaries: titles,
+      })
+    : t("{summaries}. Open account usage details.", { summaries: titles });
+  const label = host
+    ? t(
+        "CLI account usage on {host}. {summaries}. Activate to open account usage details.",
+        { host, summaries },
+      )
+    : t(
+        "CLI account usage. {summaries}. Activate to open account usage details.",
+        { summaries },
+      );
 
   const close = useCallback((restoreFocus: boolean) => {
     setOpen(false);
@@ -722,7 +738,11 @@ function AgentUsageBar({
             }}
           >
             <div className="agent-usage-menu-heading" role="presentation">
-              <strong>{t("Account usage")}</strong>
+              <strong>
+                {host
+                  ? t("Account usage on {host}", { host })
+                  : t("Account usage")}
+              </strong>
             </div>
             <div
               ref={agentList}
@@ -735,7 +755,9 @@ function AgentUsageBar({
                 const stale = isStale(entry, requestFailed, now);
                 const statusText = entryStatus(entry, requestFailed, now);
                 const message = safeMessage(entry?.message ?? null);
-                const description = message ? "" : entryDescription(entry);
+                const description = message
+                  ? ""
+                  : entryDescription(entry, host);
                 return (
                   <section
                     className="agent-usage-agent"
@@ -772,7 +794,8 @@ function AgentUsageBar({
                     {message && (
                       <p className="agent-usage-description">{message}</p>
                     )}
-                    {target.process.cli === "cursor" &&
+                    {!host &&
+                      target.process.cli === "cursor" &&
                       entry?.status === "keychain-access-required" && (
                         <div className="agent-usage-keychain">
                           <button
