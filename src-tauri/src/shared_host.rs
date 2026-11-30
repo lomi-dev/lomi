@@ -382,7 +382,8 @@ impl Drop for NativeGitBridge<'_> {
     }
 }
 
-#[cfg(feature = "remote-host")]
+// The control broker exists only on Unix (lomi-control-core gates `broker`).
+#[cfg(all(feature = "remote-host", unix))]
 impl lomi_control_core::broker::GitMutationHost for NativeGitBridge<'_> {
     fn prepare_guarded(
         &mut self,
