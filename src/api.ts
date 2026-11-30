@@ -57,6 +57,8 @@ export interface GitCommitFile {
 }
 export interface GitCommitDetails {
   statisticsUnavailable?: boolean;
+  /** Set when the backend reports no parents, committer or emails (a remote Host). */
+  parentsUnknown?: boolean;
   omittedEntries?: number;
   commit: GitCommitSummary;
   authorEmail: string;

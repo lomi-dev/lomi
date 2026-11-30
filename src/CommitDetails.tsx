@@ -3,7 +3,8 @@ import { DisclosureSummary } from "./ui";
 import ResourceIcon from "./ResourceIcon";
 import { useEffect, useMemo, useState } from "react";
 import { FileDiff, GitCommitHorizontal } from "./icons";
-import { api, errorMessage } from "./api";
+import { errorMessage } from "./api";
+import { useBackend } from "./workspace-backend";
 import type { GitCommitDetails, GitCommitDiff, GitCommitSummary } from "./api";
 import { diffLines } from "./git-diff";
 import { useGitFileActions } from "./GitFileActions";
@@ -27,6 +28,7 @@ export default function CommitDetails({
   onError: (message: string) => void;
 }) {
   const { t, tp } = useT();
+  const backend = useBackend();
   const agentSource = useAgentGit(agentPanelId);
   const [details, setDetails] = useState<GitCommitDetails>();
   const [error, setError] = useState("");
@@ -54,7 +56,10 @@ export default function CommitDetails({
           ? Promise.resolve(agentSource.body)
           : readAgentGit(agentSource)
         ).then(agentCommit)
-      : api<GitCommitDetails>("git_commit_details", { root, id: commitId });
+      : backend.invoke<GitCommitDetails>("git_commit_details", {
+          root,
+          id: commitId,
+        });
     void load
       .then((details) => {
         if (!current) return;
@@ -67,7 +72,7 @@ export default function CommitDetails({
     return () => {
       current = false;
     };
-  }, [root, commitId, revision, agentRestricted, agentSource]);
+  }, [backend, root, commitId, revision, agentRestricted, agentSource]);
   const selectedFile = details?.files.find(
     (file) => file.path === selectedPath,
   );
@@ -77,7 +82,7 @@ export default function CommitDetails({
     setDiff(undefined);
     const load = agentRestricted
       ? readAgentGit(agentSource, selectedFile.path).then(agentDiff)
-      : api<GitCommitDiff>("git_commit_diff", {
+      : backend.invoke<GitCommitDiff>("git_commit_diff", {
           root,
           id: commitId,
           path: selectedFile.path,
@@ -95,6 +100,7 @@ export default function CommitDetails({
       current = false;
     };
   }, [
+    backend,
     root,
     commitId,
     selectedFile,
@@ -146,21 +152,24 @@ export default function CommitDetails({
           <div>
             <dt>{t("Author")}</dt>
             <dd>
-              {commit.authorName} &lt;{details.authorEmail}&gt;
+              {commit.authorName}
+              {!details.parentsUnknown && <> &lt;{details.authorEmail}&gt;</>}
               <time dateTime={commit.authoredAt}>
                 {new Date(commit.authoredAt).toLocaleString()}
               </time>
             </dd>
           </div>
-          <div>
-            <dt>{t("Committer")}</dt>
-            <dd>
-              {details.committerName} &lt;{details.committerEmail}&gt;
-              <time dateTime={details.committedAt}>
-                {new Date(details.committedAt).toLocaleString()}
-              </time>
-            </dd>
-          </div>
+          {!details.parentsUnknown && (
+            <div>
+              <dt>{t("Committer")}</dt>
+              <dd>
+                {details.committerName} &lt;{details.committerEmail}&gt;
+                <time dateTime={details.committedAt}>
+                  {new Date(details.committedAt).toLocaleString()}
+                </time>
+              </dd>
+            </div>
+          )}
           {!!details.parents.length && (
             <div>
               <dt>{details.parents.length > 1 ? t("Parents") : t("Parent")}</dt>
@@ -202,15 +211,17 @@ export default function CommitDetails({
           </span>
         )}
         <span className="commit-comparison">
-          {details.parents.length
-            ? details.parents.length > 1
-              ? t("Compared with first parent {id}", {
-                  id: details.parents[0].slice(0, 7),
-                })
-              : t("Compared with parent {id}", {
-                  id: details.parents[0].slice(0, 7),
-                })
-            : t("Initial commit")}
+          {details.parentsUnknown
+            ? null
+            : details.parents.length
+              ? details.parents.length > 1
+                ? t("Compared with first parent {id}", {
+                    id: details.parents[0].slice(0, 7),
+                  })
+                : t("Compared with parent {id}", {
+                    id: details.parents[0].slice(0, 7),
+                  })
+              : t("Initial commit")}
         </span>
       </div>
       {!files.length ? (

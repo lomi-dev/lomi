@@ -1,7 +1,6 @@
 import ResourceIcon from "./ResourceIcon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Scissors } from "lucide-react";
-import { Channel, Resource } from "@tauri-apps/api/core";
 import {
   ChevronDown,
   ChevronRight,
@@ -14,7 +13,8 @@ import {
   Terminal,
 } from "./icons";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { api, errorMessage, windows } from "./api";
+import { errorMessage, windows } from "./api";
+import { useBackend } from "./workspace-backend";
 import type { FileEntry, GitCommitSummary, GitStatus } from "./api";
 import { basename } from "./model";
 import { isWindowsPath, pathBasename } from "./file-path";
@@ -57,6 +57,7 @@ interface Props {
 
 export default function Explorer(props: Props) {
   useT();
+  const backend = useBackend();
   const gitStatuses = useMemo(
     () => explorerGitStatuses(props.repositories, props.root),
     [props.repositories, props.root],
@@ -92,11 +93,7 @@ export default function Explorer(props: Props) {
           ),
         );
     };
-    const watcher = api<number>("watch_explorer_directories", {
-      root: props.root,
-      relatives,
-      onChange: new Channel<string[]>(changed),
-    }).then((rid) => new Resource(rid));
+    const watcher = backend.watch(props.root, relatives, changed);
     void watcher
       // Catch changes between listing directories and registering the watch.
       .then(() => changed(relatives))
@@ -110,9 +107,9 @@ export default function Explorer(props: Props) {
       });
     return () => {
       current = false;
-      void watcher.then((watcher) => watcher.close()).catch(() => {});
+      void watcher.then((unwatch) => unwatch()).catch(() => {});
     };
-  }, [props.root, props.onError, watchPaths, revision]);
+  }, [backend, props.root, props.onError, watchPaths, revision]);
   const [searchScope, setSearchScope] = useState<string>();
   const [searchOpen, setSearchOpen] = useState(false);
   const search = (relative: string) => {
@@ -238,7 +235,7 @@ export default function Explorer(props: Props) {
   const [expanded, setExpanded] = useState(new Set<string>());
   const drop = useExplorerDrop({
     ...props,
-    hidden: searchOpen,
+    hidden: searchOpen || !backend.supports("fileDrag"),
     busy: actions.busy,
     onMove: (source, destination) => {
       const sourceRoot = normalizePath(source.root, source.root);
@@ -308,12 +305,14 @@ export default function Explorer(props: Props) {
           <header className="sidebar-heading">
             <span>{t("Explorer")}</span>
             <div>
-              <IconButton
-                title={t("Search in project")}
-                onClick={() => search("")}
-              >
-                <Search size={14} />
-              </IconButton>
+              {backend.supports("contentSearch") && (
+                <IconButton
+                  title={t("Search in project")}
+                  onClick={() => search("")}
+                >
+                  <Search size={14} />
+                </IconButton>
+              )}
               <IconButton
                 title={showHidden ? t("Hide dotfiles") : t("Show dotfiles")}
                 onClick={() => setShowHidden(!showHidden)}
@@ -445,6 +444,7 @@ interface DirectoryProps extends Props {
 }
 function Directory(props: DirectoryProps) {
   useT();
+  const backend = useBackend();
   const {
     root,
     relative,
@@ -481,7 +481,7 @@ function Directory(props: DirectoryProps) {
         setLoading(true);
         setError("");
         try {
-          const entries = await api<FileEntry[]>("list_directory", {
+          const entries = await backend.invoke<FileEntry[]>("list_directory", {
             root,
             relative,
           });
@@ -503,7 +503,7 @@ function Directory(props: DirectoryProps) {
       current = false;
       watchDirectory(relative, false);
     };
-  }, [root, relative, watchDirectory]);
+  }, [backend, root, relative, watchDirectory]);
   const directoryRevision = props.directoryRevisions[relative];
   useEffect(() => {
     reload.current();
@@ -592,7 +592,10 @@ function Directory(props: DirectoryProps) {
                 }}
                 onPointerDown={(event) => {
                   cancelPendingActivation();
-                  if (!(event.target as HTMLElement).closest(".tree-toggle"))
+                  if (
+                    backend.supports("fileDrag") &&
+                    !(event.target as HTMLElement).closest(".tree-toggle")
+                  )
                     beginFileDrag(event, entry.path, onError, {
                       root,
                       relative: entry.relativePath,
@@ -723,24 +726,26 @@ function Directory(props: DirectoryProps) {
                   </span>
                   {entry.isSymlink && <span className="symlink-mark">↗</span>}
                 </button>
-                <button
-                  type="button"
-                  className="tree-action"
-                  title={
-                    entry.isDirectory
-                      ? t("Copy folder path")
-                      : t("Copy file path")
-                  }
-                  aria-label={t("Copy path of {name}", { name: entry.name })}
-                  onClick={() =>
-                    void writeText(entry.path).catch((error) =>
-                      onError(errorMessage(error)),
-                    )
-                  }
-                >
-                  <Copy size={12} />
-                </button>
-                {entry.isDirectory && (
+                {backend.supports("absolutePaths") && (
+                  <button
+                    type="button"
+                    className="tree-action"
+                    title={
+                      entry.isDirectory
+                        ? t("Copy folder path")
+                        : t("Copy file path")
+                    }
+                    aria-label={t("Copy path of {name}", { name: entry.name })}
+                    onClick={() =>
+                      void writeText(entry.path).catch((error) =>
+                        onError(errorMessage(error)),
+                      )
+                    }
+                  >
+                    <Copy size={12} />
+                  </button>
+                )}
+                {entry.isDirectory && backend.supports("terminalHere") && (
                   <button
                     type="button"
                     className="tree-action"

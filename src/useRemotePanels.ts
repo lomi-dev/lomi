@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import {
+  REMOTE_COMMIT_TAB,
+  REMOTE_DIFF_TAB,
   REMOTE_NEW_CHAT_TAB,
   REMOTE_PREVIEW_TAB,
   remoteChatTabId,
@@ -10,23 +12,23 @@ import {
   type DirectoryWorkspace,
   type HostTunnel,
 } from "../../remote-web/src/core/tunnel";
-import { rpcParams } from "../../remote-web/src/core/workbench-actions";
-import {
-  createExplorerPendingStore,
-  Explorer,
-  type ExplorerState,
-  type WorkspaceContext,
-} from "../../remote-web/src/explorer";
-import { RemoteExplorerTransport } from "../../remote-web/src/remote-explorer-transport";
+import type { WorkspaceContext } from "../../remote-web/src/explorer";
 import {
   acquireChatModel,
   type ChatModel,
 } from "../../remote-web/src/chat-model";
-import type { RemoteGitCall } from "../../remote-web/src/RemoteGitPanel";
+import type { CommitTab, DiffTab } from "./model";
+import { basename } from "./model";
+import { t } from "./i18n";
+import useGit from "./useGit";
+import { localBackend } from "./workspace-backend";
+import { RemoteWorkspaceBackend } from "./remote-backend";
+import { remoteRoot } from "./remote-backend-model";
 
 export interface RemotePanelsSource {
   hostId: string;
   workspaceId: string;
+  name: string;
   tunnel: HostTunnel;
   context: WorkspaceContext;
   /** `workspace.capabilities`: files and Git rights. */
@@ -37,17 +39,20 @@ export interface RemotePanelsSource {
   attempt: number;
 }
 
-const noSubscribe = () => () => {};
-const noState = () => undefined;
+export type RemotePreview = {
+  relative: string;
+  name: string;
+  text: string | null;
+  truncated: boolean;
+};
 
 /**
- * Explorer, Source Control and chat of a remote workspace over its tunnel, as Remote Web
- * runs them (one workspace channel per panel, opened on first use, rebuilt after a
- * reconnect), plus the chat and preview tabs shown beside the terminals.
+ * The workspace backend the local Explorer and Source Control use for a remote
+ * workspace (rebuilt after a reconnect), its Git state, the chat over the tunnel, and
+ * the chat, file preview, diff and commit tabs shown beside the terminals.
  */
 export function useRemotePanels(
   source: RemotePanelsSource | undefined,
-  filesShown: boolean,
   terminalTabId: string | undefined,
 ) {
   const hostId = source?.hostId;
@@ -66,67 +71,68 @@ export function useRemotePanels(
     : "";
   const contextRef = useLatest(source?.context);
   const key = hostId && workspaceId ? `${hostId}:${workspaceId}` : "";
-  const caps = new Set(source?.capabilities ?? []);
+  const capsKey = [...(source?.capabilities ?? [])].sort().join(",");
   const chatCaps = new Set(source?.directory?.capabilities ?? []);
+  const root = source ? remoteRoot(source.name) : "";
 
-  const [filesOpened, setFilesOpened] = useState(false);
-  const [explorer, setExplorer] = useState<Explorer>();
+  const [backend, setBackend] = useState<RemoteWorkspaceBackend>();
+  const [preview, setPreview] = useState<RemotePreview>();
+  const [diff, setDiff] = useState<Omit<DiffTab, "type" | "id">>();
+  const [commit, setCommit] = useState<Omit<CommitTab, "type" | "id">>();
   const [chatOpened, setChatOpened] = useState(false);
   const [chat, setChat] = useState<ChatModel>();
   const [active, setActive] = useState<string>();
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [created, setCreated] = useState<string>();
   const [newChat, setNewChat] = useState(false);
-  const [repositories, setRepositories] = useState(0);
-  const [gitChannel, setGitChannel] = useState<TunnelWorkspaceChannel>();
-  const [filesRetry, setFilesRetry] = useState(0);
 
   // Another workspace starts with no panel state.
   useEffect(
     () => () => {
-      setFilesOpened(false);
       setChatOpened(false);
       setActive(undefined);
       setClosed(new Set());
       setCreated(undefined);
       setNewChat(false);
-      setRepositories(0);
+      setPreview(undefined);
+      setDiff(undefined);
+      setCommit(undefined);
     },
     [key],
   );
-  useEffect(() => {
-    if (filesShown && key) setFilesOpened(true);
-  }, [filesShown, key]);
   // A terminal tab chosen by the shell (new, split, shortcut) replaces the shown side tab.
   useEffect(() => setActive(undefined), [terminalTabId]);
 
   useEffect(() => {
-    if (!filesOpened || !hasContext || !tunnel || !workspaceId) return;
-    const channel = new TunnelWorkspaceChannel(tunnel, workspaceId);
-    const instance = new Explorer(
-      new RemoteExplorerTransport(channel, contextRef.current!),
+    if (!hasContext || !tunnel || !workspaceId) return;
+    const instance = new RemoteWorkspaceBackend(
+      tunnel,
+      workspaceId,
       () => contextRef.current!,
-      () => crypto.randomUUID(),
-      createExplorerPendingStore(`tunnel:${hostId}:${workspaceId}`),
+      root,
+      new Set(capsKey.split(",")),
     );
-    setExplorer(instance);
-    void instance.open(workspaceId);
+    setBackend(instance);
     return () => {
       instance.dispose();
-      void channel.close();
-      setExplorer(undefined);
+      setBackend(undefined);
     };
   }, [
-    filesOpened,
     hasContext,
     contextKey,
     attempt,
-    filesRetry,
-    hostId,
     tunnel,
     workspaceId,
+    root,
+    capsKey,
     contextRef,
   ]);
+  // Source Control is offered only for a workspace with a Git repository, as locally.
+  const canReadGit = capsKey.split(",").includes("git.read");
+  const git = useGit(
+    backend && canReadGit ? root : "",
+    backend ?? localBackend,
+  );
 
   useEffect(() => {
     if (!chatOpened || !hasContext || !tunnel || !workspaceId) return;
@@ -142,66 +148,6 @@ export function useRemotePanels(
     };
   }, [chatOpened, hasContext, attempt, hostId, tunnel, workspaceId]);
 
-  // Source Control is offered only for a workspace with a Git repository, as locally.
-  const canReadGit = caps.has("git.read");
-  useEffect(() => {
-    if (!canReadGit || !hasContext || !tunnel || !workspaceId) {
-      setRepositories(0);
-      return;
-    }
-    let current = true;
-    const channel = new TunnelWorkspaceChannel(tunnel, workspaceId);
-    setGitChannel(channel);
-    void channel
-      .call({
-        method: "git.repositories",
-        params: { context: contextRef.current },
-      } as never)
-      .then((raw) => {
-        if (current)
-          setRepositories(
-            (
-              rpcParams(raw, "git.repositories") as {
-                repositories: unknown[];
-              }
-            ).repositories.length,
-          );
-      })
-      .catch(() => {
-        if (current) setRepositories(0);
-      });
-    return () => {
-      current = false;
-      void channel.close();
-      setGitChannel(undefined);
-    };
-  }, [
-    canReadGit,
-    hasContext,
-    contextKey,
-    attempt,
-    tunnel,
-    workspaceId,
-    contextRef,
-  ]);
-  const invokeGit = useMemo(
-    () =>
-      gitChannel
-        ? (call: RemoteGitCall, timeoutMs?: number) =>
-            gitChannel.call(call as never, timeoutMs)
-        : undefined,
-    [gitChannel],
-  );
-
-  const preview = useSyncExternalStore<ExplorerState["preview"] | undefined>(
-    explorer?.subscribe ?? noSubscribe,
-    explorer ? () => explorer.getSnapshot().preview : noState,
-  );
-  // Each file opened from the Explorer comes to the front in the preview tab.
-  useEffect(() => {
-    if (preview) setActive(REMOTE_PREVIEW_TAB);
-  }, [preview]);
-
   const canReadChat = chatCaps.has("chat.read");
   const tabs = remoteSideTabs(
     canReadChat ? (source?.directory?.chats ?? []) : [],
@@ -209,7 +155,9 @@ export function useRemotePanels(
     {
       created: canReadChat ? created : undefined,
       newChat: newChat && canReadChat,
-      preview: preview?.entry.displayName,
+      preview: preview?.name,
+      diff,
+      commit,
     },
   );
   const shown = tabs.find((tab) => tab.id === active);
@@ -220,7 +168,9 @@ export function useRemotePanels(
 
   const close = (id: string) => {
     if (active === id) setActive(undefined);
-    if (id === REMOTE_PREVIEW_TAB) explorer?.closePreview();
+    if (id === REMOTE_PREVIEW_TAB) setPreview(undefined);
+    else if (id === REMOTE_DIFF_TAB) setDiff(undefined);
+    else if (id === REMOTE_COMMIT_TAB) setCommit(undefined);
     else if (id === REMOTE_NEW_CHAT_TAB) setNewChat(false);
     else {
       const tab = tabs.find((candidate) => candidate.id === id);
@@ -236,7 +186,8 @@ export function useRemotePanels(
     isSideTab: (id: string) => tabs.some((tab) => tab.id === id),
     select(id: string | undefined) {
       setActive(id);
-      if (id && id !== REMOTE_PREVIEW_TAB) setChatOpened(true);
+      if (id && tabs.find((tab) => tab.id === id)?.type === "thread")
+        setChatOpened(true);
     },
     close,
     canChat: canReadChat && chatCaps.has("chat.send"),
@@ -258,22 +209,39 @@ export function useRemotePanels(
     },
     chat,
     chatCaps,
-    explorer,
+    backend,
+    root,
+    git,
     preview,
-    canWriteFiles: caps.has("files.write"),
-    canReadFiles: caps.has("files.read"),
-    reconnectFiles: () => setFilesRetry((value) => value + 1),
-    hasGit: canReadGit && repositories > 0,
-    git:
-      invokeGit && source
-        ? {
-            context: source.context,
-            invoke: invokeGit,
-            canWrite: caps.has("git.write"),
-            canNetwork: caps.has("git.network"),
-            scope: `tunnel:${hostId}:${workspaceId}`,
-          }
-        : undefined,
+    /** Shows a workspace file in the read-only preview tab. */
+    async openFile(relative: string) {
+      if (!backend) return;
+      const result = await backend.preview(relative);
+      setPreview({ relative, ...result });
+      setActive(REMOTE_PREVIEW_TAB);
+    },
+    openDiff(repositoryRoot: string, relative: string, staged: boolean) {
+      const title = `${basename(relative)} · ${staged ? t("Staged changes") : t("Changes")}`;
+      // Data titles: the tab bar shows `customTitle` as is.
+      setDiff({
+        root: repositoryRoot,
+        relative,
+        staged,
+        title,
+        customTitle: title,
+      });
+      setActive(REMOTE_DIFF_TAB);
+    },
+    openCommit(repositoryRoot: string, id: string, title: string) {
+      setCommit({
+        root: repositoryRoot,
+        commit: id,
+        title,
+        customTitle: title,
+      });
+      setActive(REMOTE_COMMIT_TAB);
+    },
+    hasGit: git.repositories.length > 0,
   };
 }
 

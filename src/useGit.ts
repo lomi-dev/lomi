@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorMessage, native } from "./api";
+import { errorMessage, native } from "./api";
 import type { GitRepositoryScan } from "./api";
 import { containsPath, gitFilePath } from "./explorer-model";
+import { localBackend, type WorkspaceBackend } from "./workspace-backend";
 
-export default function useGit(root: string) {
+export default function useGit(
+  root: string,
+  backend: WorkspaceBackend = localBackend,
+) {
   const cache = useRef<Record<string, GitRepositoryScan>>({});
   const [, render] = useState(0);
   const request = useRef<() => void>(() => {});
@@ -24,12 +28,15 @@ export default function useGit(root: string) {
       const previous = cache.current[root];
       const full = discover || !previous || Date.now() - discoveredAt >= 60_000;
       try {
-        const result = await api<GitRepositoryScan>("git_repositories", {
-          root,
-          knownRoots: full
-            ? undefined
-            : previous.repositories.map((repo) => repo.root),
-        });
+        const result = await backend.invoke<GitRepositoryScan>(
+          "git_repositories",
+          {
+            root,
+            knownRoots: full
+              ? undefined
+              : previous.repositories.map((repo) => repo.root),
+          },
+        );
         if (!current) return;
         const retained = (previous?.repositories ?? []).filter(
           (repo) =>
@@ -82,14 +89,14 @@ export default function useGit(root: string) {
     const discover = () => void update(true);
     request.current = discover;
     discover();
-    const timer = setInterval(() => void update(), 4000);
+    const timer = setInterval(() => void update(), backend.gitPollMs);
     window.addEventListener("focus", discover);
     return () => {
       current = false;
       clearInterval(timer);
       window.removeEventListener("focus", discover);
     };
-  }, [root]);
+  }, [root, backend]);
   const result = cache.current[root];
   return {
     repositories: result?.repositories ?? [],

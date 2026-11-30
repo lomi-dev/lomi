@@ -20,6 +20,7 @@ import ContextMenu from "./ContextMenu";
 import { Modal } from "./ui";
 import GitHistory from "./GitHistory";
 import { useT } from "./i18n";
+import { compactMenu, useBackend } from "./workspace-backend";
 
 export interface ExplorerClipboard {
   root: string;
@@ -55,6 +56,9 @@ interface Props {
 
 export function useExplorerActions(props: Props) {
   const { t } = useT();
+  const backend = useBackend();
+  const writable = backend.supports("fileWrite");
+  const clipboardKeys = backend.supports("fileClipboard");
   const clipboardSnapshot = useSyncExternalStore(
     subscribeClipboard,
     getClipboard,
@@ -121,6 +125,9 @@ export function useExplorerActions(props: Props) {
       );
   };
   const ask = (entry: FileEntry, kind: NonNullable<typeof prompt>["kind"]) => {
+    if (!writable || (!entry.relativePath && !backend.supports("rootChanges")))
+      return;
+    if (kind === "trash" && !backend.supports("fileTrash")) kind = "delete";
     setError("");
     setValue(kind === "rename" ? entry.name : "");
     if (kind === "newFile" || kind === "newFolder")
@@ -249,7 +256,7 @@ export function useExplorerActions(props: Props) {
       action = () => ask(entry, mod ? "delete" : "trash");
     if (macOS && event.key === "Backspace" && event.metaKey)
       action = () => ask(entry, event.altKey ? "delete" : "trash");
-    if (fileMod && !event.altKey && !event.shiftKey) {
+    if (fileMod && !event.altKey && !event.shiftKey && clipboardKeys) {
       if (event.key.toLowerCase() === "x") action = () => copy(entry, true);
       if (event.key.toLowerCase() === "c") action = () => copy(entry, false);
       if (event.key.toLowerCase() === "v") action = () => paste(entry);
@@ -276,21 +283,27 @@ export function useExplorerActions(props: Props) {
       {...context}
       label={t("{name} actions", { name: entry.name })}
       onClose={dismiss}
-      actions={[
-        { label: t("New file"), run: () => ask(entry, "newFile") },
-        { label: t("New folder"), run: () => ask(entry, "newFolder") },
+      actions={compactMenu([
+        writable && { label: t("New file"), run: () => ask(entry, "newFile") },
+        writable && {
+          label: t("New folder"),
+          run: () => ask(entry, "newFolder"),
+        },
         null,
-        ...(entry.isDirectory
-          ? [
-              {
-                label: t("Search in Folder…"),
-                run: () => props.onSearch(entry.relativePath),
-              },
-            ]
-          : []),
-        { label: t("Reveal in File Manager"), run: () => reveal(entry, true) },
-        { label: t("Open in Default App"), run: () => reveal(entry, false) },
-        {
+        entry.isDirectory &&
+          backend.supports("contentSearch") && {
+            label: t("Search in Folder…"),
+            run: () => props.onSearch(entry.relativePath),
+          },
+        backend.supports("absolutePaths") && {
+          label: t("Reveal in File Manager"),
+          run: () => reveal(entry, true),
+        },
+        backend.supports("absolutePaths") && {
+          label: t("Open in Default App"),
+          run: () => reveal(entry, false),
+        },
+        backend.supports("terminalHere") && {
           label: t("Open in Terminal"),
           run: () =>
             props.onTerminal(
@@ -298,54 +311,63 @@ export function useExplorerActions(props: Props) {
             ),
         },
         null,
-        {
-          label: t("Cut"),
-          shortcut: macOS ? "⌘X" : "Ctrl+X",
-          disabled: !entry.relativePath,
-          run: () => copy(entry, true),
-        },
-        {
-          label: t("Copy"),
-          shortcut: macOS ? "⌘C" : "Ctrl+C",
-          disabled: !entry.relativePath,
-          run: () => copy(entry, false),
-        },
-        {
-          label: t("Duplicate"),
-          shortcut: macOS ? "⌘D" : "Ctrl+D",
-          disabled: !entry.relativePath,
-          run: () =>
-            run(() => operate(entry.relativePath, { kind: "duplicate" })),
-        },
-        {
-          label: t("Paste"),
-          shortcut: macOS ? "⌘V" : "Ctrl+V",
-          disabled: !clipboardSnapshot,
-          run: () => paste(entry),
-        },
+        ...(clipboardKeys
+          ? [
+              {
+                label: t("Cut"),
+                shortcut: macOS ? "⌘X" : "Ctrl+X",
+                disabled: !entry.relativePath,
+                run: () => copy(entry, true),
+              },
+              {
+                label: t("Copy"),
+                shortcut: macOS ? "⌘C" : "Ctrl+C",
+                disabled: !entry.relativePath,
+                run: () => copy(entry, false),
+              },
+              {
+                label: t("Duplicate"),
+                shortcut: macOS ? "⌘D" : "Ctrl+D",
+                disabled: !entry.relativePath,
+                run: () =>
+                  run(() => operate(entry.relativePath, { kind: "duplicate" })),
+              },
+              {
+                label: t("Paste"),
+                shortcut: macOS ? "⌘V" : "Ctrl+V",
+                disabled: !clipboardSnapshot,
+                run: () => paste(entry),
+              },
+            ]
+          : []),
         null,
-        { label: t("Copy path"), run: () => run(() => writeText(entry.path)) },
+        backend.supports("absolutePaths") && {
+          label: t("Copy path"),
+          run: () => run(() => writeText(entry.path)),
+        },
         {
           label: t("Copy relative path"),
           run: () => run(() => writeText(entry.relativePath || ".")),
         },
         null,
-        {
+        backend.supports("gitIgnore") && {
           label: t("Add to .gitignore"),
           disabled: !canIgnore,
           run: () => ignore(entry, false),
         },
-        {
+        backend.supports("gitIgnore") && {
           label: t("Add to .git/info/exclude"),
           disabled: !canIgnore,
           run: () => ignore(entry, true),
         },
-        {
+        backend.supports("gitFileHistory") && {
           label: t("View history"),
           disabled: !entryRepository,
           run: () => setHistory(entry),
         },
-        ...(context.background
+        ...(context.background ||
+        !writable ||
+        (!entry.relativePath && !backend.supports("rootChanges"))
           ? []
           : [
               null,
@@ -354,19 +376,25 @@ export function useExplorerActions(props: Props) {
                 shortcut: "F2",
                 run: () => ask(entry, "rename"),
               },
-              {
+              backend.supports("fileTrash") && {
                 label: t("Move to trash…"),
                 shortcut: macOS ? "⌘⌫" : "Delete",
                 run: () => ask(entry, "trash"),
               },
               {
                 label: t("Delete permanently…"),
-                shortcut: macOS ? "⌥⌘⌫" : "Ctrl+Delete",
+                shortcut: backend.supports("fileTrash")
+                  ? macOS
+                    ? "⌥⌘⌫"
+                    : "Ctrl+Delete"
+                  : macOS
+                    ? "⌘⌫"
+                    : "Delete",
                 danger: true,
                 run: () => ask(entry, "delete"),
               },
             ]),
-      ]}
+      ])}
     />
   );
   const creating = prompt?.kind === "newFile" || prompt?.kind === "newFolder";

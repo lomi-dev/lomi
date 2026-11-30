@@ -2568,5 +2568,13 @@
   "Workspace access could not be enabled. Try again.": "Der Zugriff auf Arbeitsbereiche konnte nicht aktiviert werden. Versuche es erneut.",
   "Enable this device to view workspaces shared by another Lomi host.": "Aktiviere dieses Gerät, um Arbeitsbereiche zu sehen, die ein anderer Lomi-Host freigibt.",
   "Update Lomi to view shared workspaces.": "Aktualisiere Lomi, um freigegebene Arbeitsbereiche zu sehen.",
-  "Workspace access is enabled on this device. Shared workspaces appear in the Workspaces sidebar.": "Der Zugriff auf Arbeitsbereiche ist auf diesem Gerät aktiviert. Freigegebene Arbeitsbereiche erscheinen in der Seitenleiste Arbeitsbereiche."
+  "Workspace access is enabled on this device. Shared workspaces appear in the Workspaces sidebar.": "Der Zugriff auf Arbeitsbereiche ist auf diesem Gerät aktiviert. Freigegebene Arbeitsbereiche erscheinen in der Seitenleiste Arbeitsbereiche.",
+  "This action is not available for remote workspaces.": "Diese Aktion ist für entfernte Arbeitsbereiche nicht verfügbar.",
+  "The Host connection closed.": "Die Verbindung zum Host wurde geschlossen.",
+  "The Host returned an unexpected response.": "Der Host hat eine unerwartete Antwort zurückgegeben.",
+  "This file no longer exists on the Host.": "Diese Datei existiert auf dem Host nicht mehr.",
+  "The Host did not complete the change.": "Der Host hat die Änderung nicht abgeschlossen.",
+  "This repository is no longer available on the Host.": "Dieses Repository ist auf dem Host nicht mehr verfügbar.",
+  "The Host offers no reference of {remote} for this action.": "Der Host bietet für diese Aktion keine Referenz von {remote} an.",
+  "The Host did not confirm the result. Refresh to see the current state before trying again.": "Der Host hat das Ergebnis nicht bestätigt. Aktualisiere, um den aktuellen Stand zu sehen, bevor du es erneut versuchst."
 }

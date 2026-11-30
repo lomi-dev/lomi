@@ -7,6 +7,7 @@ import ContextMenu from "./ContextMenu";
 import GitHistory from "./GitHistory";
 import { Modal } from "./ui";
 import { useT } from "./i18n";
+import { compactMenu, useBackend } from "./workspace-backend";
 
 interface GitFile {
   path: string;
@@ -30,6 +31,7 @@ export function useGitFileActions(props: {
   };
 }) {
   const { t } = useT();
+  const backend = useBackend();
   const [context, setContext] = useState<{
     file: GitFile;
     x: number;
@@ -99,15 +101,15 @@ export function useGitFileActions(props: {
       y={context.y}
       label={t("Source control actions for {path}", { path: file.path })}
       onClose={dismiss}
-      actions={[
+      actions={compactMenu([
         ...(change && props.working
           ? [
-              {
+              backend.supports("gitWrite") && {
                 label: file.staged ? t("Unstage file") : t("Stage file"),
                 disabled,
                 run: () => props.working!.onStage(change, !file.staged),
               },
-              ...(!file.staged
+              ...(!file.staged && backend.supports("gitDiscard")
                 ? [
                     {
                       label: t("Discard changes…"),
@@ -134,7 +136,7 @@ export function useGitFileActions(props: {
               null,
             ]
           : []),
-        {
+        backend.supports("absolutePaths") && {
           label: t("Copy path"),
           run: () =>
             run(() =>
@@ -145,7 +147,7 @@ export function useGitFileActions(props: {
           label: t("Copy relative path"),
           run: () => run(() => writeText(file.path)),
         },
-        ...(change
+        ...(change && backend.supports("gitIgnore")
           ? [
               null,
               {
@@ -171,8 +173,11 @@ export function useGitFileActions(props: {
           run: () => props.onOpenFile(file.path),
         },
         null,
-        { label: t("View file history"), run: () => setHistory(file.path) },
-      ]}
+        backend.supports("gitFileHistory") && {
+          label: t("View file history"),
+          run: () => setHistory(file.path),
+        },
+      ])}
     />
   );
   const dialogs = (

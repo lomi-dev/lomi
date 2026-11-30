@@ -15,13 +15,14 @@ import {
   SquareMinus,
   SquarePlus,
 } from "./icons";
-import { api, errorMessage } from "./api";
+import { errorMessage } from "./api";
 import type { GitChange, GitCommitSummary, GitStatus } from "./api";
 import GitHistory from "./GitHistory";
 import ContextMenu from "./ContextMenu";
 import { useGitFileActions } from "./GitFileActions";
 import { IconButton, Modal } from "./ui";
 import { msg, useT } from "./i18n";
+import { compactMenu, useBackend } from "./workspace-backend";
 
 export default function SourceControl({
   projectRoot,
@@ -323,6 +324,8 @@ function RepositoryControl({
   onError: (message: string) => void;
 }) {
   const { t } = useT();
+  const backend = useBackend();
+  const canWrite = backend.supports("gitWrite");
   const root = status?.root ?? "";
   const { busy, message, remoteStatus, historyRevision } =
     state.repository(root);
@@ -359,7 +362,7 @@ function RepositoryControl({
   };
   const fetch = (remote?: string) =>
     run(async () => {
-      await api("git_fetch", { root: status!.root, remote });
+      await backend.invoke("git_fetch", { root: status!.root, remote });
       setRemoteStatus(t("Fetch complete."));
     }, t("Fetching…"));
   const pull = (rebase = false) =>
@@ -374,12 +377,12 @@ function RepositoryControl({
     );
   const push = (remote?: string, force = false) =>
     run(async () => {
-      await api("git_push", { root: status!.root, remote, force });
+      await backend.invoke("git_push", { root: status!.root, remote, force });
       setRemoteStatus(t("Push complete."));
     }, t("Pushing…"));
   const chooseRemote = (action: "fetch" | "push") =>
     run(async () => {
-      const remotes = await api<string[]>("git_remotes", {
+      const remotes = await backend.invoke<string[]>("git_remotes", {
         root: status!.root,
       });
       if (!remotes.length)
@@ -393,7 +396,7 @@ function RepositoryControl({
     }, t("Loading remotes…"));
   const stage = (changes: GitChange[], stage: boolean) =>
     run(() =>
-      api("git_stage", {
+      backend.invoke("git_stage", {
         root: status!.root,
         paths: [
           ...new Set(
@@ -483,7 +486,7 @@ function RepositoryControl({
               aria-label={stageLabel}
               title={stageLabel}
               checked={isStaged}
-              disabled={busy}
+              disabled={busy || !canWrite}
               onChange={() => void stage(changes, !isStaged)}
             />
           </label>
@@ -556,7 +559,7 @@ function RepositoryControl({
                     type="checkbox"
                     aria-label={action}
                     checked={isStaged}
-                    disabled={busy}
+                    disabled={busy || !canWrite}
                     onChange={() => void stage([change], !isStaged)}
                   />
                 </label>
@@ -632,32 +635,34 @@ function RepositoryControl({
           </IconButton>
         </div>
       </header>
-      <div className="git-remote-actions">
-        <button
-          ref={remoteTrigger}
-          type="button"
-          className="button git-remote-trigger"
-          title={t("Git remote actions")}
-          aria-haspopup="menu"
-          aria-expanded={!!remoteMenu}
-          disabled={busy}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => (remoteMenu ? closeRemoteMenu() : openRemoteMenu())}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              openRemoteMenu();
-            }
-          }}
-        >
-          <span>
-            <RefreshCw size={12} /> {t("Fetch")}
-          </span>
-          <span className="git-remote-chevron">
-            <ChevronDown size={12} />
-          </span>
-        </button>
-      </div>
+      {backend.supports("gitNetwork") && (
+        <div className="git-remote-actions">
+          <button
+            ref={remoteTrigger}
+            type="button"
+            className="button git-remote-trigger"
+            title={t("Git remote actions")}
+            aria-haspopup="menu"
+            aria-expanded={!!remoteMenu}
+            disabled={busy}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => (remoteMenu ? closeRemoteMenu() : openRemoteMenu())}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                openRemoteMenu();
+              }
+            }}
+          >
+            <span>
+              <RefreshCw size={12} /> {t("Fetch")}
+            </span>
+            <span className="git-remote-chevron">
+              <ChevronDown size={12} />
+            </span>
+          </button>
+        </div>
+      )}
       {remoteMenu && (
         <ContextMenu
           key={remoteMenu.choice?.action ?? "actions"}
@@ -679,7 +684,7 @@ function RepositoryControl({
                       ? fetch(remote)
                       : push(remote)),
                 }))
-              : [
+              : compactMenu([
                   {
                     label: t("Fetch"),
                     run: () => void fetch(),
@@ -692,7 +697,7 @@ function RepositoryControl({
                     label: t("Pull"),
                     run: () => void pull(),
                   },
-                  {
+                  backend.supports("gitPullRebase") && {
                     label: t("Pull (Rebase)"),
                     run: () => void pull(true),
                   },
@@ -705,12 +710,12 @@ function RepositoryControl({
                     label: t("Push to"),
                     run: () => void chooseRemote("push"),
                   },
-                  {
+                  backend.supports("gitForcePush") && {
                     label: t("Force push"),
                     danger: true,
                     run: () => setForcePush(true),
                   },
-                ]
+                ])
           }
         />
       )}
@@ -789,7 +794,7 @@ function RepositoryControl({
                   ? t("Stage all changes")
                   : t("Unstage all changes")
               }
-              disabled={busy || !status.changes.length}
+              disabled={busy || !canWrite || !status.changes.length}
               onClick={() =>
                 void stage(
                   unstaged.length ? unstaged : staged,
@@ -823,37 +828,42 @@ function RepositoryControl({
               {t("{count} staged", { count: staged.length })}
             </span>
           </div>
-          <form
-            className="commit-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (busy || !message.trim() || !staged.length) return;
-              void run(async () => {
-                await api("git_commit", { root: status.root, message });
-                state.clearSubmittedMessage(root, message);
-              });
-            }}
-          >
-            <textarea
-              aria-label={t("Commit message")}
-              placeholder={t("Enter commit message")}
-              value={message}
-              onChange={(event) => onMessageChange(event.target.value)}
-              readOnly={busy}
-              rows={5}
-            />
-            <div className="commit-actions">
-              <button
-                type="submit"
-                className="button commit-button"
-                aria-label={t("Commit staged changes")}
-                disabled={busy || !message.trim() || !staged.length}
-              >
-                <Check size={13} />
-                {busy ? t("Working…") : t("Commit staged")}
-              </button>
-            </div>
-          </form>
+          {canWrite && (
+            <form
+              className="commit-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (busy || !message.trim() || !staged.length) return;
+                void run(async () => {
+                  await backend.invoke("git_commit", {
+                    root: status.root,
+                    message,
+                  });
+                  state.clearSubmittedMessage(root, message);
+                });
+              }}
+            >
+              <textarea
+                aria-label={t("Commit message")}
+                placeholder={t("Enter commit message")}
+                value={message}
+                onChange={(event) => onMessageChange(event.target.value)}
+                readOnly={busy}
+                rows={5}
+              />
+              <div className="commit-actions">
+                <button
+                  type="submit"
+                  className="button commit-button"
+                  aria-label={t("Commit staged changes")}
+                  disabled={busy || !message.trim() || !staged.length}
+                >
+                  <Check size={13} />
+                  {busy ? t("Working…") : t("Commit staged")}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       )}
       {actions.menu}

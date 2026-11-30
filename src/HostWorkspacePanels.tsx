@@ -21,7 +21,6 @@ import {
   Explorer,
 } from "../../remote-web/src/explorer";
 import type {
-  ExplorerState,
   ExplorerTransport,
   RpcResponse,
   WatchFrame,
@@ -536,86 +535,11 @@ export default function HostWorkspacePanels({
   );
 }
 
-/** Remote workspace (device tunnel) Explorer in the same sidebar as a local one. */
-export function TunnelFilesPanel({
-  explorer,
-  canRead,
-  canWrite,
-  reconnect,
-}: {
-  explorer: Explorer | undefined;
-  canRead: boolean;
-  canWrite: boolean;
-  reconnect: () => void;
-}) {
-  return (
-    <div
-      className="host-workspace-panel flex h-full min-h-0 min-w-0 flex-1 flex-col"
-      style={hostPanelTheme}
-    >
-      {!canRead ? (
-        <PanelNotice>
-          {t("File read access is unavailable for this workspace.")}
-        </PanelNotice>
-      ) : explorer ? (
-        <ExplorerView
-          explorer={explorer}
-          canWrite={canWrite}
-          canReconnect
-          onReconnect={reconnect}
-          inlinePreview={false}
-        />
-      ) : (
-        <PanelNotice>{t("Connecting to the Host…")}</PanelNotice>
-      )}
-    </div>
-  );
-}
-
-/** Remote workspace Source Control over the tunnel's workspace channel. */
-export function TunnelGitPanel({
-  git,
-}: {
-  git:
-    | {
-        context: WorkspaceContext;
-        invoke: (call: RemoteGitCall, timeoutMs?: number) => Promise<unknown>;
-        canWrite: boolean;
-        canNetwork: boolean;
-        scope: string;
-      }
-    | undefined;
-}) {
-  const [invalidation, setInvalidation] = useState(0);
-  return (
-    <div
-      className="host-workspace-panel flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-auto"
-      style={hostPanelTheme}
-    >
-      {git ? (
-        <RemoteGitPanel
-          context={git.context as never}
-          invoke={git.invoke}
-          canRead
-          canWrite={git.canWrite}
-          canNetwork={git.canNetwork}
-          active
-          invalidation={invalidation}
-          operationScope={git.scope}
-          onMutation={() => setInvalidation((value) => value + 1)}
-        />
-      ) : (
-        <PanelNotice>{t("Connecting to the Host…")}</PanelNotice>
-      )}
-    </div>
-  );
-}
-
 /** A file opened from the remote Explorer: the Host's read-only preview in a tab. */
 export function TunnelFilePreview({
   preview,
 }: {
-  preview: NonNullable<ExplorerState["preview"]>;
+  preview: { text: string | null; truncated: boolean };
 }) {
   return (
     <div

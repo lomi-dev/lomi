@@ -1,4 +1,6 @@
 import type {
+  CommitTab,
+  DiffTab,
   FileTab,
   Layout,
   Split,
@@ -86,18 +88,27 @@ export function remoteWorkspace(
 
 export const REMOTE_NEW_CHAT_TAB = "remote-chat:new";
 export const REMOTE_PREVIEW_TAB = "remote-file-preview";
+export const REMOTE_DIFF_TAB = "remote-git-diff";
+export const REMOTE_COMMIT_TAB = "remote-git-commit";
 export const remoteChatTabId = (threadId: string) => `remote-chat:${threadId}`;
 
 /**
  * The tabs a remote workspace shows beside its terminals: the Host's chat threads (minus
  * the ones closed on this device, plus one just created that the directory has not
- * reported yet), the new-chat form and the read-only file preview. Never persisted.
+ * reported yet), the new-chat form, the read-only file preview and the last opened Git
+ * diff and commit. Never persisted.
  */
 export function remoteSideTabs(
   chats: ReadonlyArray<{ threadId: string; title: string }>,
   closed: ReadonlySet<string>,
-  extra: { created?: string; newChat?: boolean; preview?: string },
-): Array<ThreadTab | FileTab> {
+  extra: {
+    created?: string;
+    newChat?: boolean;
+    preview?: string;
+    diff?: Omit<DiffTab, "type" | "id">;
+    commit?: Omit<CommitTab, "type" | "id">;
+  },
+): Array<ThreadTab | FileTab | DiffTab | CommitTab> {
   const threads = chats.filter((chat) => !closed.has(chat.threadId));
   if (
     extra.created &&
@@ -105,14 +116,16 @@ export function remoteSideTabs(
     !threads.some((chat) => chat.threadId === extra.created)
   )
     threads.push({ threadId: extra.created, title: "" });
-  const tabs: Array<ThreadTab | FileTab> = threads.map((chat) => ({
-    type: "thread",
-    id: remoteChatTabId(chat.threadId),
-    title: msg("New chat"),
-    // Host titles are data, never translation keys.
-    ...(chat.title ? { customTitle: chat.title } : {}),
-    threadId: chat.threadId,
-  }));
+  const tabs: Array<ThreadTab | FileTab | DiffTab | CommitTab> = threads.map(
+    (chat) => ({
+      type: "thread",
+      id: remoteChatTabId(chat.threadId),
+      title: msg("New chat"),
+      // Host titles are data, never translation keys.
+      ...(chat.title ? { customTitle: chat.title } : {}),
+      threadId: chat.threadId,
+    }),
+  );
   if (extra.newChat)
     tabs.push({
       type: "thread",
@@ -129,5 +142,9 @@ export function remoteSideTabs(
       root: "",
       relative: extra.preview,
     });
+  if (extra.diff)
+    tabs.push({ ...extra.diff, type: "diff", id: REMOTE_DIFF_TAB });
+  if (extra.commit)
+    tabs.push({ ...extra.commit, type: "commit", id: REMOTE_COMMIT_TAB });
   return tabs;
 }

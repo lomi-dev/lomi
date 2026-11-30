@@ -165,9 +165,8 @@ import Explorer from "./Explorer";
 import HostWorkspacePanels, {
   TunnelChatPane,
   TunnelFilePreview,
-  TunnelFilesPanel,
-  TunnelGitPanel,
 } from "./HostWorkspacePanels";
+import { BackendProvider } from "./workspace-backend";
 import ProjectSwitcher from "./ProjectSwitcher";
 import SourceControl from "./SourceControl";
 import Sidebar from "./Sidebar";
@@ -431,6 +430,7 @@ export default function Workbench() {
       ? {
           hostId: remoteSelectedRow.hostId,
           workspaceId: remoteSelectedRow.workspaceId,
+          name: remoteSelectedRow.name,
           tunnel: remote.tunnel,
           context: remote.context,
           capabilities: remote.capabilities ?? [],
@@ -440,10 +440,6 @@ export default function Workbench() {
           attempt: remote.attempt,
         }
       : undefined,
-    !!session &&
-      (session.sidebarSides.files === "left"
-        ? session.sidebar === "files"
-        : session.rightSidebar === "files"),
     remote.workspace?.activeTabId,
   );
   const remotePanelsShell = useRef(remotePanels);
@@ -3309,6 +3305,22 @@ export default function Workbench() {
       ? [...remoteWorkspace.tabs, ...remotePanels.tabs]
       : [];
     const remoteActiveId = remoteSide?.id ?? remoteTab?.id;
+    const remoteBackend = remotePanels.backend;
+    const remoteRoot = remotePanels.root;
+    const remoteGit = remotePanels.git;
+    const remoteGitChanges = remoteGit.repositories.reduce(
+      (sum, repository) => sum + repository.changes.length,
+      0,
+    );
+    // Source Control paths are repository-relative; the preview takes workspace paths.
+    const remoteRelative = (root: string, path: string) =>
+      root === remoteRoot
+        ? path
+        : `${root.slice(remoteRoot.length + 1)}/${path}`;
+    const openRemoteFile = (relative: string) =>
+      void remotePanels
+        .openFile(relative)
+        .catch((error) => setError(errorMessage(error)));
     const remoteSidebars: SidebarPanel[] = !remoteSelectedRow
       ? []
       : remotePanels.hasGit
@@ -3499,15 +3511,64 @@ export default function Workbench() {
                       change((state) => ({ ...state, [widthKey]: width }))
                     }
                   >
-                    {panel === "files" ? (
-                      <TunnelFilesPanel
-                        explorer={remotePanels.explorer}
-                        canRead={remotePanels.canReadFiles}
-                        canWrite={remotePanels.canWriteFiles}
-                        reconnect={remotePanels.reconnectFiles}
-                      />
+                    {!remoteBackend ? (
+                      <p className="sidebar-empty" role="status">
+                        {t("Connecting to the Host…")}
+                      </p>
+                    ) : panel === "files" ? (
+                      <BackendProvider value={remoteBackend}>
+                        <Explorer
+                          key={remoteRoot}
+                          root={remoteRoot}
+                          explorerOpenOnSingleClick={
+                            preferences.explorerOpenOnSingleClick
+                          }
+                          onTerminal={() => {}}
+                          onOpenFile={openRemoteFile}
+                          repositories={remoteGit.repositories}
+                          onRefreshGit={remoteGit.refresh}
+                          onOpenCommit={(commit, root) =>
+                            remotePanels.openCommit(
+                              root,
+                              commit.id,
+                              `${commit.shortId} · ${commit.subject}`,
+                            )
+                          }
+                          onOperation={(relative, operation) =>
+                            remoteBackend.operate(relative, operation)
+                          }
+                          onError={setError}
+                        />
+                      </BackendProvider>
                     ) : (
-                      <TunnelGitPanel git={remotePanels.git} />
+                      <BackendProvider value={remoteBackend}>
+                        <SourceControl
+                          key={remoteRoot}
+                          projectRoot={remoteRoot}
+                          repositories={remoteGit.repositories}
+                          state={sourceControlState}
+                          errors={remoteGit.errors}
+                          limited={remoteGit.limited}
+                          loading={remoteGit.loading}
+                          onRefresh={remoteGit.refresh}
+                          onPull={(root) =>
+                            remoteBackend.invoke("git_pull", { root })
+                          }
+                          onDiff={remotePanels.openDiff}
+                          onOpenCommit={(root, commit) =>
+                            remotePanels.openCommit(
+                              root,
+                              commit.id,
+                              `${commit.shortId} · ${commit.subject}`,
+                            )
+                          }
+                          onOpenFile={(root, path) =>
+                            openRemoteFile(remoteRelative(root, path))
+                          }
+                          onDiscard={async () => {}}
+                          onError={setError}
+                        />
+                      </BackendProvider>
                     )}
                   </Sidebar>
                 );
@@ -3533,7 +3594,42 @@ export default function Workbench() {
                       onCancel={() => remotePanels.close(remoteSide.id)}
                       onDeleted={() => remotePanels.close(remoteSide.id)}
                     />
-                  ) : remoteSide && remotePanels.preview ? (
+                  ) : remoteSide?.type === "diff" && remoteBackend ? (
+                    <BackendProvider value={remoteBackend}>
+                      <builtinViews.diff
+                        key={`${remoteSide.root}:${remoteSide.relative}:${remoteSide.staged}`}
+                        tab={remoteSide}
+                        requestRevision={0}
+                        onOpenFile={() =>
+                          openRemoteFile(
+                            remoteRelative(
+                              remoteSide.root,
+                              remoteSide.relative,
+                            ),
+                          )
+                        }
+                      />
+                    </BackendProvider>
+                  ) : remoteSide?.type === "commit" && remoteBackend ? (
+                    <BackendProvider value={remoteBackend}>
+                      <builtinViews.commit
+                        key={`${remoteSide.root}:${remoteSide.commit}`}
+                        root={remoteSide.root}
+                        commitId={remoteSide.commit}
+                        onOpenFile={(path) =>
+                          openRemoteFile(remoteRelative(remoteSide.root, path))
+                        }
+                        onOpenCommit={(commit) =>
+                          remotePanels.openCommit(
+                            remoteSide.root,
+                            commit.id,
+                            `${commit.shortId} · ${commit.subject}`,
+                          )
+                        }
+                        onError={setError}
+                      />
+                    </BackendProvider>
+                  ) : remoteSide?.type === "file" && remotePanels.preview ? (
                     <TunnelFilePreview preview={remotePanels.preview} />
                   ) : remoteTab?.type === "terminal" ? (
                     <div className="terminal-layout" ref={terminalLayout}>
@@ -3653,7 +3749,21 @@ export default function Workbench() {
                     {panel === "git" ? (
                       <>
                         <GitBranch size={12} />
-                        {t("Source Control")}
+                        {remoteGit.repositories.length === 1 &&
+                        remoteGit.repositories[0].branch
+                          ? remoteGit.repositories[0].branch
+                          : remoteGit.repositories.length > 1
+                            ? tp(
+                                remoteGit.repositories.length,
+                                "{count} repository",
+                                "{count} repositories",
+                              )
+                            : t("Source Control")}
+                        {remoteGitChanges > 0 && (
+                          <span className="count-badge">
+                            {remoteGitChanges}
+                          </span>
+                        )}
                       </>
                     ) : undefined}
                   </SidebarToggle>

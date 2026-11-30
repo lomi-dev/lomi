@@ -423,6 +423,12 @@ or acronym.
   or editor buffers and restore by loading fresh comparisons.
   `src-tauri/src/git/history.rs` provides paginated history and commit details.
   History and commit tabs are read-only; merge diffs use the first parent.
+  Explorer, Source Control, `FileDiff` and `CommitDetails` call the workspace
+  through `src/workspace-backend.tsx` (`localBackend` keeps the native commands).
+  A remote workspace renders the same views over `src/remote-backend.ts`, which
+  maps paths to the Host's `files.*` entry ids and Git calls to `git.*`
+  repository ids and state tokens; controls the Host protocol lacks are hidden,
+  files open in a read-only preview tab, and mutations are never replayed.
   On non-Unix builds, rebase pulls require no untracked or ignored paths until
   filesystem-equivalent path identity is qualified; move, remove, or commit
   those files, or use merge pull. Merge pull refuses ignored-file overwrites.

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { GitCommitHorizontal, History } from "./icons";
-import { api, errorMessage } from "./api";
+import { errorMessage } from "./api";
+import { useBackend } from "./workspace-backend";
 import type { GitCommitSummary, GitHistoryPage } from "./api";
 import { useT } from "./i18n";
 
@@ -14,6 +15,7 @@ export default function GitHistory({
   onOpenCommit: (commit: GitCommitSummary) => void;
 }) {
   const { t } = useT();
+  const backend = useBackend();
   const [history, setHistory] = useState<GitHistoryPage>();
   const [request, setRequest] = useState<{
     skip: number;
@@ -23,7 +25,8 @@ export default function GitHistory({
   const [error, setError] = useState("");
   useEffect(() => {
     let current = true;
-    void api<GitHistoryPage>("git_history", { root, path, ...request })
+    void backend
+      .invoke<GitHistoryPage>("git_history", { root, path, ...request })
       .then((page) => {
         if (current)
           setHistory((previous) => ({
@@ -42,7 +45,7 @@ export default function GitHistory({
     return () => {
       current = false;
     };
-  }, [root, path, request]);
+  }, [backend, root, path, request]);
   const load = (next: typeof request) => {
     setBusy(true);
     setError("");

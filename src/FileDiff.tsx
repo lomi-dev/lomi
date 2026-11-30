@@ -2,7 +2,8 @@ import { agentDiff, readAgentGit, useAgentGit } from "./agent-git";
 import ResourceIcon from "./ResourceIcon";
 import { useEffect, useState } from "react";
 import { FileDiff as FileDiffIcon, RefreshCw } from "./icons";
-import { api, errorMessage } from "./api";
+import { errorMessage } from "./api";
+import { useBackend } from "./workspace-backend";
 import type { GitFileDiff } from "./api";
 import type { DiffTab } from "./model";
 import { Patch } from "./CommitDetails";
@@ -19,6 +20,7 @@ export default function FileDiff({
   onOpenFile: () => void;
 }) {
   const { t } = useT();
+  const backend = useBackend();
   const agentSource = useAgentGit(tab.id);
   const [result, setResult] = useState<GitFileDiff>();
   const [error, setError] = useState("");
@@ -33,7 +35,7 @@ export default function FileDiff({
           ? Promise.resolve(agentSource.body)
           : readAgentGit(agentSource)
         ).then(agentDiff)
-      : api<GitFileDiff>("git_diff", {
+      : backend.invoke<GitFileDiff>("git_diff", {
           root: tab.root,
           path: tab.relative,
           staged: tab.staged,
@@ -49,6 +51,7 @@ export default function FileDiff({
       current = false;
     };
   }, [
+    backend,
     tab.root,
     tab.relative,
     tab.staged,

@@ -2636,5 +2636,13 @@
   "Workspace access could not be enabled. Try again.": "Не удалось включить доступ к рабочим областям. Попробуйте ещё раз.",
   "Enable this device to view workspaces shared by another Lomi host.": "Разрешите этому устройству просматривать рабочие области, которыми поделился другой хост Lomi.",
   "Update Lomi to view shared workspaces.": "Обновите Lomi, чтобы просматривать общие рабочие области.",
-  "Workspace access is enabled on this device. Shared workspaces appear in the Workspaces sidebar.": "Доступ к рабочим областям включён на этом устройстве. Общие рабочие области отображаются на боковой панели «Рабочие области»."
+  "Workspace access is enabled on this device. Shared workspaces appear in the Workspaces sidebar.": "Доступ к рабочим областям включён на этом устройстве. Общие рабочие области отображаются на боковой панели «Рабочие области».",
+  "This action is not available for remote workspaces.": "Это действие недоступно для удалённых рабочих областей.",
+  "The Host connection closed.": "Соединение с Host закрыто.",
+  "The Host returned an unexpected response.": "Host вернул неожиданный ответ.",
+  "This file no longer exists on the Host.": "Этот файл больше не существует на Host.",
+  "The Host did not complete the change.": "Host не завершил изменение.",
+  "This repository is no longer available on the Host.": "Этот репозиторий больше недоступен на Host.",
+  "The Host offers no reference of {remote} for this action.": "Host не предлагает ссылку {remote} для этого действия.",
+  "The Host did not confirm the result. Refresh to see the current state before trying again.": "Host не подтвердил результат. Обновите, чтобы увидеть текущее состояние, прежде чем повторить попытку."
 }
