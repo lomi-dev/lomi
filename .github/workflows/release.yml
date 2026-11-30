@@ -83,6 +83,7 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             libasound2-dev \
+            libvulkan-dev \
             patchelf
 
       - name: verify the release version and license
@@ -95,7 +96,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Windows/Linux also ship a Vulkan build of the dictation engine. The
-      # official LunarG SDK is pinned by version and SHA-256.
+      # Linux SDK alone left find_package(Vulkan) without Vulkan_LIBRARY on
+      # ubuntu-22.04; libvulkan-dev above provides the loader library.
+      # The official LunarG SDK is pinned by version and SHA-256.
       - name: install the Vulkan SDK (Linux)
         if: matrix.gpu && runner.os == 'Linux'
         shell: bash
