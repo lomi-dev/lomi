@@ -91,12 +91,15 @@ export default function Workspaces({
   remoteRows = [],
   selectedRemote,
   onSelectRemote,
+  onEnableRemote,
 }: {
   projects: Project[];
   /** Workspaces shared on the signed-in account; opened in place over the device tunnel. */
   remoteRows?: RemoteRow[];
   selectedRemote?: RemoteRow;
   onSelectRemote?: (row: RemoteRow) => void;
+  /** Shown while signed in but this device is not yet authorized for remote workspaces. */
+  onEnableRemote?: () => void;
   remote?: {
     available: boolean;
     state?: RemoteState;
@@ -587,6 +590,20 @@ export default function Workspaces({
             </div>
           );
         })}
+        {onEnableRemote && (
+          <button
+            type="button"
+            className="workspace-list-item"
+            onClick={onEnableRemote}
+          >
+            <span className="workspace-name-row">
+              <Globe size={14} aria-hidden="true" />
+              <span className="workspace-name">
+                {t("Enable remote workspaces")}
+              </span>
+            </span>
+          </button>
+        )}
         {count === 0 && remoteRows.length === 0 && (
           <p className="workspace-empty">{t("No projects yet")}</p>
         )}

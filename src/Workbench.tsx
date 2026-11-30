@@ -309,10 +309,14 @@ export default function Workbench() {
   const { state: remoteAuth } = useAuthState();
   const remoteCore = getCoreClient();
   const remoteSignedIn = remoteClient && canShareRemotely(remoteAuth);
-  const remoteHosts = useSyncExternalStore(
+  const remoteCoreState = useSyncExternalStore(
     remoteCore.subscribe,
     remoteCore.getState,
-  ).hosts;
+  );
+  const remoteHosts = remoteCoreState.hosts;
+  // The session exchange answers 401 until this device is authorized in Settings → Remote.
+  const remoteNeedsAccess =
+    remoteSignedIn && remoteCoreState.status === "signed-out";
   const remoteSessionKey = remoteAuthSessionKey(remoteAuth);
   // Idempotent; Rust wipes the directory itself when the account changes.
   useEffect(() => {
@@ -3046,6 +3050,14 @@ export default function Workbench() {
         remote={remoteWorkspaces}
         remoteRows={remoteWorkspaceRows}
         selectedRemote={remoteSelectedRow}
+        onEnableRemote={
+          remoteNeedsAccess
+            ? () =>
+                void api("open_settings", { page: "remote" }).catch((error) =>
+                  setError(errorMessage(error)),
+                )
+            : undefined
+        }
         onSelectRemote={(row) =>
           setRemoteSelection({
             hostId: row.hostId,

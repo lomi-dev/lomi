@@ -1388,6 +1388,7 @@
   "Repository discovery reached its limit. Showing discovered repositories.": "La detección de repositorios alcanzó su límite. Se muestran los repositorios detectados.",
   "Shared remotely": "Compartido de forma remota",
   "Remote workspace on {host}": "Espacio de trabajo remoto en {host}",
+  "Enable remote workspaces": "Activar espacios de trabajo remotos",
   "Unread terminal notifications": "Notificaciones de terminal sin leer",
   "Actions for {name}": "Acciones de {name}",
   "Agents in {name}": "Agentes en {name}",
