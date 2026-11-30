@@ -1,10 +1,11 @@
 import { createContext, useContext } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../api.ts";
+import type { ThreadStatus } from "./types.ts";
 
 /**
  * Chat features a backend may lack; their controls are hidden. A remote (Host) chat
- * lacks them only until the Host chat API carries them.
+ * lacks only the ones that depend on this machine (see `RemoteChatBackend.supports`).
  */
 export type ChatFeature =
   | "rewind"
@@ -60,6 +61,18 @@ export const localChat: ChatBackend = {
   },
   supports: () => true,
 };
+
+const statusListeners = new Set<(status: ThreadStatus) => void>();
+/** Run-state changes of threads of non-local backends (the local engine emits `ai-thread-status`). */
+export function onBackendThreadStatus(
+  listener: (status: ThreadStatus) => void,
+) {
+  statusListeners.add(listener);
+  return () => void statusListeners.delete(listener);
+}
+export function publishThreadStatus(status: ThreadStatus) {
+  for (const listener of [...statusListeners]) listener(status);
+}
 
 const ChatBackendContext = createContext<ChatBackend>(localChat);
 export const ChatBackendProvider = ChatBackendContext.Provider;

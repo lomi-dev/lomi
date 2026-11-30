@@ -1116,6 +1116,27 @@ pub(crate) async fn ai_attachment_copy(
     blocking(move || chat.with(&app, |i| i.store.attachment_copy(&thread_id, &ids))).await
 }
 
+/// Bytes (base64) of a stored attachment, so a remote chat can upload a dropped file.
+#[tauri::command]
+pub(crate) async fn ai_attachment_bytes(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, AiChat>,
+    id: String,
+) -> Result<String, String> {
+    crate::files::main_window(&window)?;
+    let chat = state.inner().clone();
+    blocking(move || {
+        use base64::Engine;
+        chat.with(&app, |i| {
+            let a = i.store.attachment(&id)?;
+            let data = attachments::read(&i.store.attachments_dir(), &a)?;
+            Ok(base64::engine::general_purpose::STANDARD.encode(&data[..]))
+        })
+    })
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn ai_attachment_preview(
     window: Window,

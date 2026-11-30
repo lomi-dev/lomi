@@ -263,7 +263,7 @@ export default function ThreadPane({
         op.current = undefined;
         changeDraft("");
         try {
-          await steerThread(thread.threadId, text);
+          await steerThread(thread.threadId, text, chat);
           return;
         } catch (cause) {
           const code = errorMessage(cause);
@@ -390,20 +390,24 @@ export default function ThreadPane({
     setRewinding(true);
     let copies: Attachment[] = [];
     try {
-      // The rewind deletes the originals, so copy them first.
-      if (item.attachments.length)
+      // The rewind deletes the originals, so copy them first; a Host rewind returns copies.
+      if (item.attachments.length && !chat.key)
         copies = await copyAttachments(
           thread.threadId,
           item.attachments.map((file) => file.id),
           chat,
         );
-      const report = await rewindThread({
-        threadId: thread.threadId,
-        messageId,
-        expectedRevision:
-          view.state.snapshot?.thread.revision ?? thread.revision,
-        restoreFiles,
-      });
+      const report = await rewindThread(
+        {
+          threadId: thread.threadId,
+          messageId,
+          expectedRevision:
+            view.state.snapshot?.thread.revision ?? thread.revision,
+          restoreFiles,
+        },
+        chat,
+      );
+      copies = [...copies, ...(report.attachments ?? [])];
       await view.refresh();
       const typed = getDraft(tab.id);
       if (item.text)
@@ -538,16 +542,16 @@ export default function ThreadPane({
   const respond = useCallback(
     (requestId: string, decision: ApprovalDecision) =>
       threadId
-        ? respondToApproval(threadId, requestId, decision)
+        ? respondToApproval(threadId, requestId, decision, chat)
         : Promise.resolve(),
-    [threadId],
+    [threadId, chat],
   );
   const answer = useCallback(
     (requestId: string, answers: Record<string, string[]> | null) =>
       threadId
-        ? answerQuestion(threadId, requestId, answers)
+        ? answerQuestion(threadId, requestId, answers, chat)
         : Promise.resolve(),
-    [threadId],
+    [threadId, chat],
   );
   const waiting = items.some(
     (item) => item.streaming && hasPendingApproval(item.activity),

@@ -1,9 +1,16 @@
 import type { CliAgent } from "../cli-agents.ts";
+import { upsertActivity } from "./activity.ts";
 import type {
+  Activity,
+  ActivityDiff,
+  Approval,
+  Attachment,
   ChatSettings,
   CliModel,
   CliStatus,
+  ErrorKind,
   MessageState,
+  RunState,
   ThreadMessage,
   ThreadStreamEvent,
   ThreadSummary,
@@ -21,6 +28,7 @@ export interface HostThread {
   workspaceMode: "project" | "private";
   revision: string;
   streaming: boolean;
+  runState: RunState;
   createdMs: string;
   updatedMs: string;
 }
@@ -30,6 +38,42 @@ export interface HostAttachment {
   mime: string;
   name: string;
   size: string;
+}
+export interface HostActivity {
+  id: string;
+  kind: Activity["kind"];
+  title: string;
+  status: Activity["status"];
+  /** UTF-16 offset into the message content, decimal. */
+  at: string;
+  detail?: string | null;
+  diff?: ActivityDiff | null;
+  approval?: Approval | null;
+  question?: {
+    requestId: string;
+    items: NonNullable<Activity["question"]>["items"];
+    state: NonNullable<Activity["question"]>["state"];
+    answers?: { id: string; values: string[] }[] | null;
+  } | null;
+}
+export interface HostUsage {
+  inputTokens: string;
+  outputTokens: string;
+  cachedInputTokens: string;
+  /** Millionths of a US dollar. */
+  costMicroUsd?: string | null;
+}
+export interface HostTurnChanges {
+  files: {
+    path: string;
+    status: "added" | "modified" | "deleted" | "renamed";
+    additions: number;
+    deletions: number;
+    binary: boolean;
+    agent: boolean;
+    undone: boolean;
+  }[];
+  undone: boolean;
 }
 export interface HostMessage {
   messageId: string;
@@ -42,9 +86,14 @@ export interface HostMessage {
   streamSeq: string;
   stopReason?: string | null;
   error?: string | null;
+  errorKind?: ErrorKind | null;
+  retryAtMs?: string | null;
   createdMs: string;
   attachments: HostAttachment[];
   truncated: boolean;
+  activity: HostActivity[];
+  usage?: HostUsage | null;
+  changes?: HostTurnChanges | null;
 }
 export interface HostProvider {
   providerId: string;
@@ -67,6 +116,7 @@ export type HostFrame =
       text: string;
     }
   | { type: "delta"; messageId: string; seq: string; text: string }
+  | { type: "activity"; messageId: string; activity: HostActivity }
   | { type: "message"; message: HostMessage }
   | { type: "thread"; thread: HostThread }
   | { type: "threadDeleted"; threadId: string }
@@ -95,6 +145,46 @@ export const hostThread = (
   workspace: thread.workspaceMode,
 });
 
+export const hostAttachment = (file: HostAttachment): Attachment => ({
+  id: file.attachmentId,
+  name: file.name,
+  mime: file.mime,
+  kind: file.kind,
+  size: Number(file.size),
+});
+
+/** `chat.answer` answers: the local answer map as Host items; null declines. */
+export const hostAnswers = (answers: Record<string, string[]> | null) =>
+  answers
+    ? Object.entries(answers).map(([id, values]) => ({ id, values }))
+    : null;
+
+export function hostActivity(activity: HostActivity): Activity {
+  const { question, approval } = activity;
+  return {
+    id: activity.id,
+    kind: activity.kind,
+    title: activity.title,
+    status: activity.status,
+    at: Number(activity.at),
+    detail: activity.detail ?? null,
+    diff: activity.diff ?? null,
+    ...(approval && { approval }),
+    ...(question && {
+      question: {
+        requestId: question.requestId,
+        items: question.items,
+        state: question.state,
+        ...(question.answers && {
+          answers: Object.fromEntries(
+            question.answers.map((answer) => [answer.id, answer.values]),
+          ),
+        }),
+      },
+    }),
+  };
+}
+
 /**
  * The Host's delta seqs count its own stream chunks, not the stored `streamSeq`, so a
  * running reply shows only live text (empty content, seq 0) and a settled one only its
@@ -116,17 +206,23 @@ export function hostMessage(message: HostMessage): ThreadMessage {
     streamSeq: active ? 0 : Number.MAX_SAFE_INTEGER,
     stopReason: message.stopReason ?? null,
     error: message.error ?? null,
+    errorKind: message.errorKind ?? null,
+    retryAtMs: message.retryAtMs ? Number(message.retryAtMs) : null,
     createdMs: Number(message.createdMs),
-    attachments: message.attachments.map((file) => ({
-      id: file.attachmentId,
-      name: file.name,
-      mime: file.mime,
-      kind: file.kind,
-      size: Number(file.size),
-    })),
-    activity: [],
-    usage: null,
-    changes: null,
+    attachments: message.attachments.map(hostAttachment),
+    activity: (message.activity ?? []).map(hostActivity),
+    usage: message.usage
+      ? {
+          inputTokens: Number(message.usage.inputTokens),
+          outputTokens: Number(message.usage.outputTokens),
+          cachedInputTokens: Number(message.usage.cachedInputTokens),
+          costUsd:
+            message.usage.costMicroUsd == null
+              ? null
+              : Number(message.usage.costMicroUsd) / 1e6,
+        }
+      : null,
+    changes: message.changes ?? null,
   };
 }
 
@@ -241,6 +337,8 @@ export interface FollowerOutput {
  */
 export class ChatFollower {
   live?: FollowedLive;
+  /** Activities of the running replies, by message id. */
+  readonly activity = new Map<string, Activity[]>();
   private parts?: {
     messageId: string;
     streamSeq: string;
@@ -273,12 +371,24 @@ export class ChatFollower {
         return this.out.changed();
       case "message": {
         const message = hostMessage(frame.message);
-        if (
-          !activeState(frame.message.state) &&
-          this.live?.messageId === message.messageId
-        )
-          this.live = undefined;
+        if (!activeState(frame.message.state)) {
+          this.activity.delete(message.messageId);
+          if (this.live?.messageId === message.messageId) this.live = undefined;
+        }
         return this.out.message(message);
+      }
+      case "activity": {
+        // Always the full current state: safe to apply in any order.
+        const activity = hostActivity(frame.activity);
+        this.activity.set(
+          frame.messageId,
+          upsertActivity(this.activity.get(frame.messageId) ?? [], activity),
+        );
+        return this.out.event({
+          type: "activity",
+          messageId: frame.messageId,
+          activity,
+        });
       }
       case "snapshot":
         return this.snapshot(frame);
@@ -316,6 +426,7 @@ export class ChatFollower {
     this.awaitingSnapshot = false;
     const seq = Number(frame.streamSeq);
     if (!activeState(frame.state)) {
+      this.activity.delete(frame.messageId);
       if (this.live?.messageId === frame.messageId) this.live = undefined;
       return this.out.changed();
     }

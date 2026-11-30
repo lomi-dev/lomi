@@ -381,6 +381,7 @@ pub fn run() {
                 ai_chat::ai_attachment_discard,
                 ai_chat::ai_attachment_copy,
                 ai_chat::ai_attachment_preview,
+                ai_chat::ai_attachment_bytes,
                 agent_control::agent_control_state,
                 agent_control::agent_control_startup_state,
                 agent_control::agent_control_startup_decide,

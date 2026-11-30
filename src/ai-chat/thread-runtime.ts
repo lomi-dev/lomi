@@ -2,7 +2,11 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage } from "../api";
-import { localChat, type ChatBackend } from "./chat-backend";
+import {
+  localChat,
+  onBackendThreadStatus,
+  type ChatBackend,
+} from "./chat-backend";
 import { t } from "../i18n";
 import {
   liveText,
@@ -605,21 +609,33 @@ export const respondToApproval = (
   threadId: string,
   requestId: string,
   decision: ApprovalDecision,
-) => api<void>("ai_thread_respond", { threadId, requestId, decision });
+  backend = localChat,
+) =>
+  backend.invoke<void>("ai_thread_respond", { threadId, requestId, decision });
 
-export const turnDiff = (threadId: string, messageId: string, path: string) =>
-  api<string>("ai_turn_diff", { threadId, messageId, path });
+export const turnDiff = (
+  threadId: string,
+  messageId: string,
+  path: string,
+  backend = localChat,
+) => backend.invoke<string>("ai_turn_diff", { threadId, messageId, path });
 
-export const undoTurn = (threadId: string, messageId: string) =>
-  api<TurnUndoResult>("ai_turn_undo", { threadId, messageId });
+export const undoTurn = (
+  threadId: string,
+  messageId: string,
+  backend = localChat,
+) => backend.invoke<TurnUndoResult>("ai_turn_undo", { threadId, messageId });
 
 /** Removes the thread's messages from `messageId` on; optionally restores later replies' files. */
-export const rewindThread = (args: {
-  threadId: string;
-  messageId: string;
-  expectedRevision: number;
-  restoreFiles: boolean;
-}) => api<RewindReport>("ai_thread_rewind", args);
+export const rewindThread = (
+  args: {
+    threadId: string;
+    messageId: string;
+    expectedRevision: number;
+    restoreFiles: boolean;
+  },
+  backend = localChat,
+) => backend.invoke<RewindReport>("ai_thread_rewind", args);
 
 /** Drafts live in memory and are mirrored to localStorage, debounced. */
 const drafts = new Map<string, string>();
@@ -694,16 +710,33 @@ export const threadLive = (threadId: string) =>
 export const threadsStatus = (project: string, workspaceId: string) =>
   api<ThreadStatus[]>("ai_threads_status", { project, workspaceId });
 
-/** Fires on every run-state change of any thread (idle, running, waiting). */
-export const listenThreadStatus = (cb: (status: ThreadStatus) => void) =>
-  listen<ThreadStatus>("ai-thread-status", (e) => cb(e.payload));
+/** Fires on every run-state change of any thread (idle, running, waiting), remote ones too. */
+export const listenThreadStatus = (cb: (status: ThreadStatus) => void) => {
+  const off = onBackendThreadStatus(cb);
+  return listen<ThreadStatus>("ai-thread-status", (e) => cb(e.payload)).then(
+    (unlisten) => () => {
+      off();
+      unlisten();
+    },
+    (cause) => {
+      off();
+      throw cause;
+    },
+  );
+};
 
 /** Undoes only the given files (each must be recorded for the turn). */
 export const undoTurnFiles = (
   threadId: string,
   messageId: string,
   paths: string[],
-) => api<FilesUndoResult>("ai_turn_undo", { threadId, messageId, paths });
+  backend = localChat,
+) =>
+  backend.invoke<FilesUndoResult>("ai_turn_undo", {
+    threadId,
+    messageId,
+    paths,
+  });
 
 import type { ThreadCommand } from "./types";
 
@@ -721,15 +754,19 @@ export const steerUnsupported = "steer_unsupported";
 export const steerUnknown = "steer_unknown";
 
 /** Adds a message to the running turn; rejects with `steerUnsupported` to queue it. */
-export const steerThread = (threadId: string, text: string) =>
-  api<void>("ai_thread_steer", { threadId, text });
+export const steerThread = (
+  threadId: string,
+  text: string,
+  backend = localChat,
+) => backend.invoke<void>("ai_thread_steer", { threadId, text });
 
 /** Answers a pending question by item id; null declines it. */
 export const answerQuestion = (
   threadId: string,
   requestId: string,
   answers: Record<string, string[]> | null,
-) => api<void>("ai_thread_answer", { threadId, requestId, answers });
+  backend = localChat,
+) => backend.invoke<void>("ai_thread_answer", { threadId, requestId, answers });
 
 /** Where slash commands come from: a thread, or the agent and project of a new chat. */
 export type CommandSource = {
@@ -739,5 +776,5 @@ export type CommandSource = {
 };
 
 /** Slash commands of the thread's CLI, or the ones it last reported in the project. */
-export const threadCommands = (source: CommandSource) =>
-  api<ThreadCommand[]>("ai_thread_commands", source);
+export const threadCommands = (source: CommandSource, backend = localChat) =>
+  backend.invoke<ThreadCommand[]>("ai_thread_commands", source);

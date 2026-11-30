@@ -39,6 +39,7 @@ import {
   Undo2,
 } from "../icons";
 import { MessageAttachments } from "./Attachments";
+import { useChatBackend } from "./chat-backend";
 import { highlightCode } from "./code-highlight";
 import type { HighlightSpan } from "./code-highlight";
 import { splitBlocks } from "./markdown-blocks";
@@ -628,13 +629,14 @@ function FileDiffView({
   file: FileChange;
 }) {
   const { t } = useT();
-  const key = `${threadId}\0${messageId}\0${file.path}`;
+  const backend = useChatBackend();
+  const key = `${backend.key}\0${threadId}\0${messageId}\0${file.path}`;
   const [text, setText] = useState(diffCache.get(key) ?? null);
   const [error, setError] = useState("");
   useEffect(() => {
     if (text !== null) return;
     let live = true;
-    turnDiff(threadId, messageId, file.path)
+    turnDiff(threadId, messageId, file.path, backend)
       .then((value) => {
         if (diffCache.size >= maxCachedDiffs) diffCache.clear();
         diffCache.set(key, value);
@@ -644,7 +646,7 @@ function FileDiffView({
     return () => {
       live = false;
     };
-  }, [key, text, threadId, messageId, file.path]);
+  }, [key, text, threadId, messageId, file.path, backend]);
   if (error)
     return (
       <p className="thread-notice" role="alert">
@@ -692,6 +694,7 @@ function TurnChangesCard({
   changes: TurnChanges;
 }) {
   const { t, tp } = useT();
+  const backend = useChatBackend();
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -719,8 +722,8 @@ function TurnChangesCard({
     try {
       const all = remaining.every((file) => picked.has(file.path));
       const next = all
-        ? await undoTurn(threadId, messageId)
-        : await undoTurnFiles(threadId, messageId, [...picked]);
+        ? await undoTurn(threadId, messageId, backend)
+        : await undoTurnFiles(threadId, messageId, [...picked], backend);
       setResult(next);
       setRestored((known) => new Set([...known, ...next.restored]));
     } catch (cause) {

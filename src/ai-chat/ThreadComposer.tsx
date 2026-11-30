@@ -14,7 +14,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
-import { api, macOS } from "../api";
+import { macOS } from "../api";
 import { useT } from "../i18n";
 import { ArrowUp, ListPlus, Paperclip, Square } from "../icons";
 import {
@@ -24,6 +24,7 @@ import {
 } from "../stt/stt-runtime";
 import { IconButton } from "../ui";
 import { PendingAttachments } from "./Attachments";
+import { useChatBackend, type ChatBackend } from "./chat-backend";
 import {
   commandDescription,
   groupCommands,
@@ -46,15 +47,21 @@ const fileCache = new Map<
 >();
 
 /** Per-thread file list, loaded on first use and reused for 30 s. */
-function threadFiles(threadId: string): Promise<readonly string[]> {
-  const hit = fileCache.get(threadId);
+function threadFiles(
+  threadId: string,
+  backend: ChatBackend,
+): Promise<readonly string[]> {
+  const key = `${backend.key}\0${threadId}`;
+  const hit = fileCache.get(key);
   if (hit && Date.now() - hit.at < FILE_CACHE_MS) return hit.files;
-  const files = api<string[]>("ai_thread_files", { threadId }).catch(() => {
-    // Do not cache failures.
-    if (fileCache.get(threadId)?.files === files) fileCache.delete(threadId);
-    return [] as string[];
-  });
-  fileCache.set(threadId, { at: Date.now(), files });
+  const files = backend
+    .invoke<string[]>("ai_thread_files", { threadId })
+    .catch(() => {
+      // Do not cache failures.
+      if (fileCache.get(key)?.files === files) fileCache.delete(key);
+      return [] as string[];
+    });
+  fileCache.set(key, { at: Date.now(), files });
   return files;
 }
 
@@ -143,6 +150,7 @@ export default function ThreadComposer({
   useEffect(() => {
     if (start === undefined) setDismissed(-1);
   }, [start]);
+  const backend = useChatBackend();
   const [commands, setCommands] = useState<{
     key: string;
     list: readonly ThreadCommand[];
@@ -230,23 +238,23 @@ export default function ThreadComposer({
     let live = true;
     const done = (list: readonly ThreadCommand[]) =>
       live && setCommands({ key: commandKey, list });
-    threadCommands(commandSource).then(done, () => done([]));
+    threadCommands(commandSource, backend).then(done, () => done([]));
     return () => {
       live = false;
     };
     // `commandKey` covers `commandSource`'s fields.
-  }, [commandsWanted, commandKey]);
+  }, [commandsWanted, commandKey, backend]);
   useEffect(() => setDismissed(-1), [mentionThreadId]);
   useEffect(() => {
     if (!mentionLoaded || !mentionThreadId) return;
     let live = true;
-    void threadFiles(mentionThreadId).then(
+    void threadFiles(mentionThreadId, backend).then(
       (list) => live && setLoaded({ threadId: mentionThreadId, list }),
     );
     return () => {
       live = false;
     };
-  }, [mentionLoaded, mentionThreadId]);
+  }, [mentionLoaded, mentionThreadId, backend]);
   useEffect(() => {
     if (active >= 0)
       document

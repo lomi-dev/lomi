@@ -12,17 +12,22 @@ import {
 import { t } from "../i18n";
 import {
   localChat,
+  publishThreadStatus,
   type ChatBackend,
   type ChatChangedPayload,
   type ChatFeature,
 } from "./chat-backend";
+import { steerUnknown, steerUnsupported } from "./thread-runtime";
 import {
   ChatFollower,
+  hostAnswers,
+  hostAttachment,
   hostCliModels,
   hostCliStatus,
   hostMessage,
   hostSettings,
   hostThread,
+  type HostAttachment,
   type HostFrame,
   type HostMessage,
   type HostProvider,
@@ -31,25 +36,22 @@ import {
 import type {
   Attachment,
   ChatSettings,
+  RewindReport,
+  ThreadCommand,
   ThreadLive,
   ThreadMessage,
   ThreadStreamEvent,
+  TurnUndoResult,
 } from "./types";
 
 type Json = Record<string, any>;
 type Sink = (event: ThreadStreamEvent) => void;
 
-/** Controls the Host chat API lacks; see `supports`. */
-const UNSUPPORTED = new Set<ChatFeature>([
-  "rewind",
-  "steer",
-  "commands",
-  "mentions",
-  "fileDrop",
-  "moveThread",
-  "usage",
-  "providerSettings",
-]);
+/**
+ * Controls that depend on this machine, not the Host: the status bar's plan usage
+ * reads this machine's CLI accounts, and provider settings edit this machine's providers.
+ */
+const UNSUPPORTED = new Set<ChatFeature>(["usage", "providerSettings"]);
 const PAGE = 50;
 const SEND_TIMEOUT_MS = 30_000;
 const STREAM_LINGER_MS = 30_000;
@@ -204,6 +206,8 @@ export class RemoteChatBackend implements ChatBackend {
   private readonly files = new Map<string, LocalFile>();
   /** Image URLs of files sent from this device, by Host attachment id. */
   private readonly sent = new Map<string, string>();
+  /** Unsent Host uploads (a rewind's copies), sent by their Host attachment id. */
+  private readonly hosted = new Set<string>();
 
   constructor(
     hostId: string,
@@ -263,8 +267,19 @@ export class RemoteChatBackend implements ChatBackend {
   }
 
   threadChanged(thread: HostThread) {
-    this.threads.set(thread.threadId, thread);
+    this.remember(thread);
     this.emitChanged(thread.threadId);
+  }
+
+  /** Keeps the latest Host thread; a new run state reaches the tab badges. */
+  private remember(thread: HostThread) {
+    const before = this.threads.get(thread.threadId)?.runState ?? "idle";
+    this.threads.set(thread.threadId, thread);
+    if (thread.runState && thread.runState !== before)
+      publishThreadStatus({
+        threadId: thread.threadId,
+        state: thread.runState,
+      });
   }
 
   /** A stored message from the stream: a settled reply ends the turn of its sinks. */
@@ -285,7 +300,7 @@ export class RemoteChatBackend implements ChatBackend {
   }
 
   private summary(thread: HostThread) {
-    this.threads.set(thread.threadId, thread);
+    this.remember(thread);
     return hostThread(thread, this.root);
   }
 
@@ -357,10 +372,6 @@ export class RemoteChatBackend implements ChatBackend {
     },
     ai_thread_update: async ({ request }: Json) => {
       const known = this.threads.get(request.threadId);
-      if (request.instanceId && request.instanceId !== known?.providerId)
-        throw new Error(
-          t("This action is not available for remote workspaces."),
-        );
       const base = {
         operationId: crypto.randomUUID(),
         threadId: request.threadId,
@@ -375,6 +386,11 @@ export class RemoteChatBackend implements ChatBackend {
             ...base,
             title: request.title ?? null,
             model: request.model ?? null,
+            // A CLI thread moves to another CLI; it gets the conversation as text.
+            ...(request.instanceId &&
+              request.instanceId !== known?.providerId && {
+                providerId: request.instanceId,
+              }),
             ...("effort" in request && { effort: request.effort }),
           });
       const summary = this.summary(result.thread);
@@ -396,7 +412,111 @@ export class RemoteChatBackend implements ChatBackend {
     ai_thread_stop: async ({ threadId }: Json) => {
       await this.rpc("chat.stop", { threadId });
     },
+    ai_thread_steer: async ({ threadId, text }: Json) => {
+      // Without a connection nothing was sent: that failure is definite.
+      this.rpcChannel();
+      try {
+        await this.mutate("chat.steer", { threadId, text });
+      } catch (cause) {
+        if (cause instanceof HostChatError)
+          throw cause.code === "UNSUPPORTED_CAPABILITY"
+            ? new Error(steerUnsupported)
+            : cause;
+        // It may have reached the agent: never resend it.
+        throw new Error(steerUnknown);
+      }
+    },
+    ai_thread_answer: async ({ threadId, requestId, answers }: Json) => {
+      await this.mutate("chat.answer", {
+        threadId,
+        requestId,
+        answers: hostAnswers(answers),
+      });
+    },
+    ai_thread_respond: async ({ threadId, requestId, decision }: Json) => {
+      await this.mutate("chat.respond", { threadId, requestId, decision });
+    },
+    ai_turn_diff: async ({ threadId, messageId, path }: Json) =>
+      (await this.rpc("chat.turn.diff", { threadId, messageId, path }))
+        .diff as string,
+    ai_turn_undo: async ({
+      threadId,
+      messageId,
+      paths,
+    }: Json): Promise<TurnUndoResult> => {
+      const result = await this.mutate("chat.turn.undo", {
+        threadId,
+        messageId,
+        paths: paths ?? null,
+      });
+      this.threadChanged(result.thread);
+      return { restored: result.restored, skipped: result.skipped };
+    },
+    ai_thread_rewind: async ({
+      threadId,
+      messageId,
+      expectedRevision,
+      restoreFiles,
+    }: Json): Promise<RewindReport> => {
+      const result = await this.mutate("chat.thread.rewind", {
+        threadId,
+        messageId,
+        expectedRevision: String(expectedRevision),
+        restoreFiles,
+      });
+      const attachments = (result.attachments as HostAttachment[]).map(
+        (file) => {
+          this.hosted.add(file.attachmentId);
+          return hostAttachment(file);
+        },
+      );
+      const thread = this.summary(result.thread);
+      this.emitChanged(threadId);
+      return {
+        thread,
+        restored: result.restored,
+        skipped: result.skipped,
+        context: result.context,
+        attachments,
+      };
+    },
+    ai_thread_commands: async ({ threadId, instanceId }: Json) =>
+      (
+        await this.rpc("chat.thread.commands", {
+          threadId: threadId ?? null,
+          providerId: instanceId,
+        })
+      ).commands as ThreadCommand[],
+    ai_thread_files: async ({ threadId }: Json) =>
+      (await this.rpc("chat.thread.files", { threadId })).files as string[],
     ai_attachment_pick: () => this.pick(),
+    // Dropped files: the local store reads and checks them, the bytes go to the Host on send.
+    ai_attachment_import_paths: async ({ paths }: Json) => {
+      const imported = await localChat.invoke<Attachment[]>(
+        "ai_attachment_import_paths",
+        { paths },
+      );
+      const kept: Attachment[] = [];
+      try {
+        for (const file of imported) {
+          const data = await localChat.invoke<string>("ai_attachment_bytes", {
+            id: file.id,
+          });
+          const bytes = Uint8Array.from(atob(data), (char) =>
+            char.charCodeAt(0),
+          );
+          kept.push(
+            this.keep(new File([bytes], file.name, { type: file.mime })),
+          );
+        }
+        return kept;
+      } finally {
+        for (const file of imported)
+          void localChat
+            .invoke("ai_attachment_discard", { id: file.id })
+            .catch(() => {});
+      }
+    },
     ai_attachment_import_bytes: ({ name, data }: Json) => {
       const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
       const extension = String(name).split(".").pop()?.toLowerCase();
@@ -409,6 +529,7 @@ export class RemoteChatBackend implements ChatBackend {
       return url;
     },
     ai_attachment_discard: ({ id }: Json) => {
+      this.hosted.delete(id);
       const file = this.files.get(id);
       if (file?.url) URL.revokeObjectURL(file.url);
       this.files.delete(id);
@@ -449,21 +570,29 @@ export class RemoteChatBackend implements ChatBackend {
     try {
       await stream.ready;
       let revision = String(request.expectedRevision);
-      // The Host sends with the thread's model: a model picked in the composer is set first.
+      // The Host sends with the thread's provider and model: a pick in the composer is set first.
       const known = this.threads.get(threadId);
-      if (known && request.model && request.model !== known.model) {
+      const moved =
+        !!request.instanceId && request.instanceId !== known?.providerId;
+      if (
+        known &&
+        (moved || (request.model && request.model !== known.model))
+      ) {
         const updated = await this.mutate("chat.thread.update", {
           operationId: crypto.randomUUID(),
           threadId,
           expectedRevision: revision,
-          model: request.model,
+          model: request.model || known.model,
+          ...(moved && { providerId: request.instanceId }),
         });
-        this.threads.set(threadId, updated.thread);
+        this.remember(updated.thread);
         revision = updated.thread.revision;
       }
       const attachments: string[] = [];
       for (const id of request.attachments as string[])
-        attachments.push(await this.upload(threadId, id));
+        attachments.push(
+          this.hosted.has(id) ? id : await this.upload(threadId, id),
+        );
       stream.sinks.add(sink);
       let result: Json;
       try {
@@ -482,7 +611,10 @@ export class RemoteChatBackend implements ChatBackend {
         stream.sinks.delete(sink);
         throw cause;
       }
-      for (const id of request.attachments as string[]) this.files.delete(id);
+      for (const id of request.attachments as string[]) {
+        this.files.delete(id);
+        this.hosted.delete(id);
+      }
       return {
         thread: this.summary(result.thread),
         user: hostMessage(result.user),
@@ -507,7 +639,7 @@ export class RemoteChatBackend implements ChatBackend {
         messageId: live.messageId,
         seq: live.seq,
         content: live.text,
-        activity: [],
+        activity: stream.follower.activity.get(live.messageId) ?? [],
       };
     } finally {
       release();

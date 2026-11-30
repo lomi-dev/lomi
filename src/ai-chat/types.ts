@@ -202,6 +202,8 @@ export interface RewindReport {
   restored: string[];
   skipped: string[];
   context: "native" | "fresh" | "replay" | "api";
+  /** Unsent copies of the removed message's files, when the backend made them (Host). */
+  attachments?: Attachment[];
 }
 export interface TurnUndoResult {
   restored: string[];

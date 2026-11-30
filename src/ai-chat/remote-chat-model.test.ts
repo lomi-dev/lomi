@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ChatFollower,
+  hostAnswers,
   hostCliModels,
   hostCliStatus,
   hostMessage,
   hostSettings,
   hostThread,
+  type HostActivity,
   type HostFrame,
   type HostMessage,
   type HostProvider,
@@ -25,6 +27,7 @@ const thread: HostThread = {
   workspaceMode: "project",
   revision: "7",
   streaming: false,
+  runState: "idle",
   createdMs: "100",
   updatedMs: "200",
 };
@@ -48,6 +51,7 @@ const message = (patch: Partial<HostMessage> = {}): HostMessage => ({
     },
   ],
   truncated: false,
+  activity: [],
   ...patch,
 });
 const providers: HostProvider[] = [
@@ -214,4 +218,155 @@ test("a reply that starts after a resubscribe streams without a snapshot", () =>
   follow.handle(delta(1, "New"));
   assert.equal(events.length, 1);
   assert.equal(follow.live?.text, "New");
+});
+
+const question: HostActivity = {
+  id: "q1",
+  kind: "question",
+  title: "Color",
+  status: "completed",
+  at: "4",
+  detail: null,
+  diff: null,
+  approval: null,
+  question: {
+    requestId: "Q1",
+    items: [
+      {
+        id: "Color?",
+        header: "Color",
+        question: "Color?",
+        options: [{ label: "Red", description: "" }],
+        multiSelect: false,
+        allowOther: true,
+        secret: false,
+      },
+    ],
+    state: "answered",
+    answers: [{ id: "Color?", values: ["Red"] }],
+  },
+};
+const edit: HostActivity = {
+  id: "toolu_1",
+  kind: "edit",
+  title: "Edit a.rs",
+  status: "running",
+  at: "12",
+  detail: null,
+  diff: { path: "a.rs", before: null, after: "x" },
+  approval: { requestId: "R1", state: "pending", canRemember: true },
+  question: null,
+};
+
+test("Host message extras take the local shapes", () => {
+  const failed = hostMessage(
+    message({
+      state: "failed",
+      error: "Slow down",
+      errorKind: "rate_limit",
+      retryAtMs: "1700000000000",
+      activity: [question, edit],
+      usage: {
+        inputTokens: "10",
+        outputTokens: "5",
+        cachedInputTokens: "2",
+        costMicroUsd: "1200",
+      },
+      changes: {
+        undone: false,
+        files: [
+          {
+            path: "a.rs",
+            status: "modified",
+            additions: 1,
+            deletions: 0,
+            binary: false,
+            agent: true,
+            undone: false,
+          },
+        ],
+      },
+    }),
+  );
+  assert.equal(failed.errorKind, "rate_limit");
+  assert.equal(failed.retryAtMs, 1_700_000_000_000);
+  assert.deepEqual(failed.usage, {
+    inputTokens: 10,
+    outputTokens: 5,
+    cachedInputTokens: 2,
+    costUsd: 0.0012,
+  });
+  assert.equal(failed.changes?.files[0].path, "a.rs");
+  // Answers become the local map; a null approval or question is left out.
+  assert.deepEqual(failed.activity?.[0], {
+    id: "q1",
+    kind: "question",
+    title: "Color",
+    status: "completed",
+    at: 4,
+    detail: null,
+    diff: null,
+    question: {
+      requestId: "Q1",
+      items: question.question!.items,
+      state: "answered",
+      answers: { "Color?": ["Red"] },
+    },
+  });
+  assert.deepEqual(failed.activity?.[1].approval, {
+    requestId: "R1",
+    state: "pending",
+    canRemember: true,
+  });
+  assert.equal(failed.activity?.[1].at, 12);
+  assert.equal("question" in failed.activity![1], false);
+
+  const plain = hostMessage(
+    message({
+      usage: {
+        inputTokens: "1",
+        outputTokens: "1",
+        cachedInputTokens: "0",
+        costMicroUsd: null,
+      },
+    }),
+  );
+  assert.equal(plain.usage?.costUsd, null);
+  assert.equal(plain.errorKind, null);
+  assert.equal(plain.retryAtMs, null);
+  assert.equal(plain.changes, null);
+});
+
+test("answers go to the Host as items; null declines", () => {
+  assert.deepEqual(hostAnswers({ a: ["x", "y"], b: [] }), [
+    { id: "a", values: ["x", "y"] },
+    { id: "b", values: [] },
+  ]);
+  assert.equal(hostAnswers(null), null);
+});
+
+test("activity frames upsert by id until the reply settles", () => {
+  const { follow, events } = follower();
+  follow.handle(delta(1, "Hi"));
+  follow.handle({ type: "activity", messageId: "m1", activity: edit });
+  follow.handle({
+    type: "activity",
+    messageId: "m1",
+    activity: {
+      ...edit,
+      status: "completed",
+      approval: { requestId: "R1", state: "allowed", canRemember: true },
+    },
+  });
+  assert.deepEqual(
+    events
+      .filter((event) => event.type === "activity")
+      .map((event) => event.type === "activity" && event.activity.status),
+    ["running", "completed"],
+  );
+  const kept = follow.activity.get("m1");
+  assert.equal(kept?.length, 1);
+  assert.equal(kept?.[0].approval?.state, "allowed");
+  follow.handle({ type: "message", message: message({ content: "Done" }) });
+  assert.equal(follow.activity.has("m1"), false);
 });
