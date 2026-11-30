@@ -2,8 +2,10 @@ import type {
   CommitTab,
   DiffTab,
   FileTab,
+  LayoutPane,
   Layout,
   Split,
+  Tab,
   TerminalTab,
   ThreadTab,
   Workspace,
@@ -147,4 +149,61 @@ export function remoteSideTabs(
   if (extra.commit)
     tabs.push({ ...extra.commit, type: "commit", id: REMOTE_COMMIT_TAB });
   return tabs;
+}
+
+/** One entry of the Workspaces list for the open remote workspace. */
+export interface RemoteOpenItem {
+  item: Tab | LayoutPane;
+  ownerTab: Tab;
+  terminalIndex?: number;
+  active: boolean;
+  /** Only the tab can be renamed on the Host: true for a tab with a single pane. */
+  renamable: boolean;
+  /** The Host reports a chat turn running (directory `Generating`). */
+  generating: boolean;
+}
+
+/**
+ * The flat list of open panels of the remote workspace shown: every terminal pane, then the
+ * chat, preview, diff and commit side tabs. `activeSideId` is the side tab shown instead of
+ * the terminals, if any.
+ */
+export function remoteOpenItems(
+  workspace: Workspace | undefined,
+  sideTabs: readonly Tab[],
+  activeSideId: string | undefined,
+  chats: ReadonlyArray<{ threadId: string; state: string }>,
+): RemoteOpenItem[] {
+  let terminalIndex = 0;
+  const items: RemoteOpenItem[] = [];
+  for (const tab of workspace?.tabs ?? []) {
+    if (tab.type !== "terminal") continue;
+    const panes = layoutPanes(tab.layout);
+    for (const pane of panes)
+      items.push({
+        item: pane,
+        ownerTab: tab,
+        terminalIndex: terminalIndex++,
+        active:
+          !activeSideId &&
+          tab.id === workspace?.activeTabId &&
+          tab.activePaneId === pane.id,
+        renamable: panes.length === 1,
+        generating: false,
+      });
+  }
+  for (const tab of sideTabs)
+    items.push({
+      item: tab,
+      ownerTab: tab,
+      active: tab.id === activeSideId,
+      renamable: false,
+      generating:
+        tab.type === "thread" &&
+        chats.some(
+          (chat) =>
+            chat.threadId === tab.threadId && chat.state === "Generating",
+        ),
+    });
+  return items;
 }

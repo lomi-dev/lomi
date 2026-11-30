@@ -4,6 +4,7 @@ import {
   REMOTE_NEW_CHAT_TAB,
   REMOTE_PREVIEW_TAB,
   remoteChatTabId,
+  remoteOpenItems,
   remoteSideTabs,
   remoteWorkspace,
 } from "./remote-workspace-model.ts";
@@ -142,4 +143,37 @@ test("side tabs list Host chats, a just-created thread, the new-chat form and th
     1,
   );
   assert.equal(remoteSideTabs([], new Set(["d"]), { created: "d" }).length, 0);
+});
+
+test("remoteOpenItems lists terminal panes then side tabs with the active one marked", () => {
+  const { workspace } = remoteWorkspace("w", "W", hostTabs);
+  const side = remoteSideTabs(
+    [
+      { threadId: "a", title: "A" },
+      { threadId: "b", title: "B" },
+    ],
+    new Set(),
+    {},
+  );
+  const chats = [
+    { threadId: "a", state: "Generating" },
+    { threadId: "b", state: "Idle" },
+  ];
+  const items = remoteOpenItems(workspace, side, undefined, chats);
+  const terminals = items.filter((entry) => entry.item.type === "terminal");
+  assert.equal(items.length, terminals.length + 2);
+  assert.deepEqual(
+    terminals.map((entry) => entry.terminalIndex),
+    terminals.map((_, index) => index),
+  );
+  assert.equal(items.filter((entry) => entry.active).length, 1);
+  assert.deepEqual(
+    items.slice(terminals.length).map((entry) => entry.generating),
+    [true, false],
+  );
+  const shown = remoteOpenItems(workspace, side, remoteChatTabId("b"), chats);
+  assert.deepEqual(
+    shown.filter((entry) => entry.active).map((entry) => entry.item.id),
+    [remoteChatTabId("b")],
+  );
 });

@@ -15,6 +15,7 @@ import { useAuthState } from "./auth/useAuthState";
 import { remoteAuthSessionKey } from "./desktop-remote-account";
 import { getCoreClient } from "./remote-core-instance";
 import { remoteRows } from "./remote-workspace-rows";
+import { remoteOpenItems, type RemoteOpenItem } from "./remote-workspace-model";
 import RemoteWorkspaceStatus from "./RemoteWorkspaceStatus";
 import { useRemoteWorkspace } from "./useRemoteWorkspace";
 import { useRemotePanels } from "./useRemotePanels";
@@ -517,6 +518,79 @@ export default function Workbench() {
     paneId: selected ? activePanel(selected.tab)?.id : undefined,
     hidden: settings.active,
   });
+  const [remoteReveal, setRemoteReveal] = useState<PanelRevealRequest>();
+  const remoteShownTab = remote.workspace?.tabs.find(
+    (candidate) => candidate.id === remote.workspace?.activeTabId,
+  );
+  const remoteShownId = remotePanels.active?.id;
+  usePanelReveal(terminalStage, remoteReveal, {
+    workspaceId: remoteSelectedRow?.workspaceId,
+    tabId: remoteShownId ?? remote.workspace?.activeTabId,
+    paneId:
+      remoteShownId ??
+      (remoteShownTab?.type === "terminal"
+        ? remoteShownTab.activePaneId
+        : undefined),
+    hidden: settings.active,
+  });
+  const remoteListItems = useMemo(
+    () =>
+      remoteSelectedRow
+        ? remoteOpenItems(
+            remote.workspace,
+            remotePanels.tabs,
+            remotePanels.active?.id,
+            remote.view.workspaces?.find(
+              (candidate) => candidate.id === remoteSelectedRow.workspaceId,
+            )?.chats ?? [],
+          )
+        : [],
+    [
+      remoteSelectedRow,
+      remote.workspace,
+      remote.view.workspaces,
+      remotePanels.tabs,
+      remotePanels.active?.id,
+    ],
+  );
+  const onRemoteItem = (
+    entry: RemoteOpenItem,
+    action: "select" | "reveal" | "close" | { rename: string },
+  ) => {
+    const { item, ownerTab } = entry;
+    if (action === "close") {
+      if (remotePanelsShell.current.isSideTab(item.id))
+        remotePanelsShell.current.close(item.id);
+      else closeRemotePanes([item.id]);
+      return;
+    }
+    if (typeof action === "object") {
+      setDialog({
+        type: "name",
+        title: t("Rename tab"),
+        initial: action.rename,
+        submit: (name) => remote.actions.rename(ownerTab.id, name),
+      });
+      return;
+    }
+    settings.leave();
+    if (remotePanelsShell.current.isSideTab(item.id))
+      remotePanelsShell.current.select(item.id);
+    else {
+      remotePanelsShell.current.select(undefined);
+      remote.actions.focusPane(item.id);
+    }
+    setRemoteReveal(
+      action === "reveal" && remoteSelectedRow
+        ? {
+            workspaceId: remoteSelectedRow.workspaceId,
+            tabId: ownerTab.id,
+            paneId: item.id,
+            revision: ++panelRevealRevision.current,
+          }
+        : undefined,
+    );
+  };
   const agentProfileId =
     info?.platform !== "windows" && selected?.tab.type === "terminal"
       ? selected.tab.profileId
@@ -3236,6 +3310,8 @@ export default function Workbench() {
                 )
             : undefined
         }
+        remoteItems={remoteListItems}
+        onRemoteItem={onRemoteItem}
         onSelectRemote={(row) =>
           setRemoteSelection({
             hostId: row.hostId,
@@ -3607,6 +3683,7 @@ export default function Workbench() {
                 <main
                   className="terminal-stage"
                   ref={terminalStage}
+                  data-desktop-panel-id={remoteSide?.id}
                   id={remoteActiveId ? `panel-${remoteActiveId}` : undefined}
                   role={remoteActiveId ? "tabpanel" : undefined}
                   aria-labelledby={

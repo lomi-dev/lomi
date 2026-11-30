@@ -47,7 +47,10 @@ export function ThreadStatusDot({
     const next = id ? current[id] : undefined;
     if (next && (!badge || strength[next] > strength[badge])) badge = next;
   }
-  if (!badge) return null;
+  return badge ? <ThreadBadgeDot badge={badge} /> : null;
+}
+
+export function ThreadBadgeDot({ badge }: { badge: ThreadBadge }) {
   return (
     <span
       className="thread-status-dot"

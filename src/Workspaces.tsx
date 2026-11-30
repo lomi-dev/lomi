@@ -23,7 +23,8 @@ import {
 } from "./icons";
 import type { LayoutPane, Project, Tab, Workspace } from "./model";
 import { layoutPanes, tabTitle } from "./model";
-import { ThreadStatusDot } from "./thread-status";
+import { ThreadBadgeDot, ThreadStatusDot } from "./thread-status";
+import type { RemoteOpenItem } from "./remote-workspace-model";
 import type { GitRepositoryScan } from "./api";
 import type { WorkspaceAppearance } from "./workspace-appearance";
 import ContextMenu from "./ContextMenu";
@@ -91,6 +92,8 @@ export default function Workspaces({
   remoteRows = [],
   selectedRemote,
   onSelectRemote,
+  remoteItems = [],
+  onRemoteItem,
   onEnableRemote,
 }: {
   projects: Project[];
@@ -98,6 +101,12 @@ export default function Workspaces({
   remoteRows?: RemoteRow[];
   selectedRemote?: RemoteRow;
   onSelectRemote?: (row: RemoteRow) => void;
+  /** Open panels of the selected remote workspace; others list nothing without a tunnel. */
+  remoteItems?: RemoteOpenItem[];
+  onRemoteItem?: (
+    entry: RemoteOpenItem,
+    action: "select" | "reveal" | "close" | { rename: string },
+  ) => void;
   /** Shown while signed in but this device is not yet authorized for remote workspaces. */
   onEnableRemote?: () => void;
   remote?: {
@@ -587,6 +596,32 @@ export default function Workspaces({
                   </span>
                 </button>
               </div>
+              {active && remoteItems.length > 0 && (
+                <ul
+                  className="workspace-item-list"
+                  aria-label={t("Open items in {name}", { name: row.name })}
+                >
+                  {remoteItems.map((entry) => (
+                    <WorkspaceOpenItem
+                      key={`${entry.ownerTab.id}:${entry.item.id}`}
+                      item={entry.item}
+                      ownerTab={entry.ownerTab}
+                      terminalIndex={entry.terminalIndex}
+                      unread={false}
+                      generating={entry.generating}
+                      active={entry.active}
+                      onSelect={() => onRemoteItem?.(entry, "select")}
+                      onReveal={() => onRemoteItem?.(entry, "reveal")}
+                      onRename={
+                        entry.renamable
+                          ? (rename) => onRemoteItem?.(entry, { rename })
+                          : undefined
+                      }
+                      onClose={() => onRemoteItem?.(entry, "close")}
+                    />
+                  ))}
+                </ul>
+              )}
             </div>
           );
         })}
@@ -779,6 +814,7 @@ function WorkspaceOpenItem({
   agent,
   activity,
   unread,
+  generating,
   active,
   onSelect,
   onReveal,
@@ -791,10 +827,12 @@ function WorkspaceOpenItem({
   agent?: CliAgent;
   activity?: CliActivity | null;
   unread: boolean;
+  /** A remote chat turn is running on the Host. */
+  generating?: boolean;
   active: boolean;
   onSelect: () => void;
   onReveal: () => void;
-  onRename: (title: string) => void;
+  onRename?: (title: string) => void;
   onClose: () => void;
 }) {
   const { t } = useT();
@@ -865,9 +903,12 @@ function WorkspaceOpenItem({
         <WorkspaceItemIcon item={item} agent={agent} activity={activity} />
         <span className="workspace-item-label">{title}</span>
         {unread && <WorkspaceNotificationDot />}
-        {item.type === "thread" && (
-          <ThreadStatusDot threadIds={[item.threadId]} />
-        )}
+        {item.type === "thread" &&
+          (generating ? (
+            <ThreadBadgeDot badge="running" />
+          ) : (
+            <ThreadStatusDot threadIds={[item.threadId]} />
+          ))}
       </button>
       {menu && (
         <ContextMenu
@@ -875,7 +916,9 @@ function WorkspaceOpenItem({
           y={menu.y}
           label={t("Item actions")}
           actions={[
-            { label: t("Rename…"), run: () => onRename(title) },
+            ...(onRename
+              ? [{ label: t("Rename…"), run: () => onRename(title) }]
+              : []),
             { label: t("Delete"), danger: true, run: onClose },
           ]}
           onClose={() => {
