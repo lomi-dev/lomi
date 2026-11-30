@@ -239,7 +239,7 @@ export default function NotificationSettings({
     let active = true;
     void getInfo()
       .then((info) => {
-        if (active) setRemoteEnabled(info.workspaceBackend === "shared-host");
+        if (active) setRemoteEnabled(info.remoteClient === true);
       })
       .catch(() => {});
     return () => {

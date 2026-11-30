@@ -1,3 +1,4 @@
+import type { RemoteRow } from "./remote-workspace-rows";
 import type { RemoteState } from "./remote-workspaces";
 import type { SharedHostDesktopUncertaintyWarning } from "./shared-host";
 import ResourceIcon from "./ResourceIcon";
@@ -87,8 +88,15 @@ export default function Workspaces({
   onRenameItem,
   onCloseItem,
   remote,
+  remoteRows = [],
+  selectedRemote,
+  onSelectRemote,
 }: {
   projects: Project[];
+  /** Workspaces shared on the signed-in account; opened in place over the device tunnel. */
+  remoteRows?: RemoteRow[];
+  selectedRemote?: RemoteRow;
+  onSelectRemote?: (row: RemoteRow) => void;
   remote?: {
     available: boolean;
     state?: RemoteState;
@@ -541,7 +549,45 @@ export default function Workspaces({
             );
           }),
         )}
-        {count === 0 && (
+        {remoteRows.map((row) => {
+          const label = t("Remote workspace on {host}", { host: row.hostName });
+          const active =
+            selectedRemote?.hostId === row.hostId &&
+            selectedRemote.workspaceId === row.workspaceId;
+          return (
+            <div
+              className={`workspace-list-entry${active ? " is-active" : ""}`}
+              key={`${row.hostId}:${row.workspaceId}`}
+            >
+              <div className="workspace-list-heading">
+                <button
+                  type="button"
+                  className="workspace-list-item"
+                  aria-current={active ? "true" : undefined}
+                  aria-label={`${row.name} ${label}`}
+                  title={`${row.name}\n${label}`}
+                  disabled={!row.online}
+                  style={row.online ? undefined : { opacity: 0.5 }}
+                  onClick={() => onSelectRemote?.(row)}
+                >
+                  <span className="workspace-name-row">
+                    <WorkspaceAvatar />
+                    <span className="workspace-name">{row.name}</span>
+                    <span className="workspace-remote-status" title={label}>
+                      <Globe size={12} aria-hidden="true" />
+                    </span>
+                  </span>
+                  <span className="workspace-folder-row">
+                    <span className="workspace-folder" title={row.hostName}>
+                      <bdi dir="ltr">{row.hostName}</bdi>
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          );
+        })}
+        {count === 0 && remoteRows.length === 0 && (
           <p className="workspace-empty">{t("No projects yet")}</p>
         )}
       </nav>

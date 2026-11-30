@@ -22,6 +22,8 @@ export interface AppInfo {
   home: string;
   platform: string;
   workspaceBackend: "local" | "shared-host";
+  /** The build has the production Remote pins: the device-tunnel client is available. */
+  remoteClient?: boolean;
   terminalRenderer?: "webgl" | "dom";
   profiles: ShellProfile[];
 }

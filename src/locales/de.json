@@ -1370,6 +1370,7 @@
   "Refreshing repositories…": "Repositories werden aktualisiert…",
   "Repository discovery reached its limit. Showing discovered repositories.": "Die Repository-Suche hat ihr Limit erreicht. Die gefundenen Repositories werden angezeigt.",
   "Shared remotely": "Remote geteilt",
+  "Remote workspace on {host}": "Remote-Workspace auf {host}",
   "Unread terminal notifications": "Ungelesene Terminal-Benachrichtigungen",
   "Actions for {name}": "Aktionen für {name}",
   "Agents in {name}": "Agents in {name}",

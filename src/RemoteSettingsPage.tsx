@@ -36,9 +36,13 @@ const authProviderLabels: Record<SharedHostAuthProvider, string> = {
 
 export default function RemoteSettingsPage({
   available,
+  hostAvailable,
   disabledReason,
 }: {
+  /** The device-tunnel client (viewing workspaces shared by other Hosts). */
   available: boolean;
+  /** The local shared Host backend (sharing this computer's workspaces). */
+  hostAvailable: boolean;
   disabledReason: string;
 }) {
   const [state, setState] = useState<RemoteState | null>(null);
@@ -61,7 +65,7 @@ export default function RemoteSettingsPage({
   const loginOperationId = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!native || !available) {
+    if (!native || !hostAvailable) {
       setState(null);
       setError("");
       setHostStatus(null);
@@ -129,10 +133,10 @@ export default function RemoteSettingsPage({
       current = false;
       clearInterval(timer);
     };
-  }, [available]);
+  }, [hostAvailable]);
 
   useEffect(() => {
-    if (!native || !available) return;
+    if (!native || !hostAvailable) return;
     let current = true;
     let refreshing = false;
     const refresh = async () => {
@@ -171,10 +175,10 @@ export default function RemoteSettingsPage({
       current = false;
       clearInterval(timer);
     };
-  }, [authRevision, available]);
+  }, [authRevision, hostAvailable]);
 
   const configureAuth = async () => {
-    if (!available || !selectedAuthProvider || authBusy) return;
+    if (!hostAvailable || !selectedAuthProvider || authBusy) return;
     setAuthBusy(true);
     setAuthError("");
     try {
@@ -194,7 +198,7 @@ export default function RemoteSettingsPage({
   };
 
   const startLogin = async () => {
-    if (!available || authBusy) return;
+    if (!hostAvailable || authBusy) return;
     setAuthBusy(true);
     setAuthError("");
     try {
@@ -211,7 +215,7 @@ export default function RemoteSettingsPage({
   };
 
   const revealLoginPresentation = async () => {
-    if (!available || presentationBusy) return;
+    if (!hostAvailable || presentationBusy) return;
     setPresentationBusy(true);
     setAuthError("");
     try {
@@ -224,7 +228,7 @@ export default function RemoteSettingsPage({
   };
 
   const signOut = async () => {
-    if (!available || authBusy) return;
+    if (!hostAvailable || authBusy) return;
     setAuthBusy(true);
     setAuthError("");
     try {
@@ -242,19 +246,20 @@ export default function RemoteSettingsPage({
     state?.workspaces.filter((workspace) => workspace.shared) ?? [];
   return (
     <SettingsPage title="Remote">
-      {available && error && (
+      {hostAvailable && error && (
         <SettingsNotice tone="error" role="alert">
           {error}
         </SettingsNotice>
       )}
-      {available && hostStatus?.state === "administratorInstallRequired" && (
-        <SettingsNotice tone="error" role="alert">
-          Local Host startup requires the signed Lomi Remote administrator
-          installation for this macOS account. Run the signed installer with{" "}
-          <code>sudo ./install.sh admin-install ACCOUNT</code>, replacing{" "}
-          <code>ACCOUNT</code> with this account’s name.
-        </SettingsNotice>
-      )}
+      {hostAvailable &&
+        hostStatus?.state === "administratorInstallRequired" && (
+          <SettingsNotice tone="error" role="alert">
+            Local Host startup requires the signed Lomi Remote administrator
+            installation for this macOS account. Run the signed installer with{" "}
+            <code>sudo ./install.sh admin-install ACCOUNT</code>, replacing{" "}
+            <code>ACCOUNT</code> with this account’s name.
+          </SettingsNotice>
+        )}
       {!native ? (
         <SettingsNotice>
           Remote hosting is available in the desktop app.
@@ -270,226 +275,239 @@ export default function RemoteSettingsPage({
           >
             <DesktopRemote available={available} entry="selector" />
           </SettingsSection>
-          <SettingsSection
-            title="Host account"
-            description="Sign in through the local host to publish remote workspace access."
-          >
-            {authError && (
-              <SettingsNotice tone="error" role="alert">
-                {authError}
-              </SettingsNotice>
-            )}
-            {!authSetup ? (
-              <p className="settings-help">Loading host authentication…</p>
-            ) : !authSetup.bootstrapConfigured ? (
-              <SettingsNotice>
-                This build does not include the public identity, API, and relay
-                settings required for host authentication. Remote sign-in is
-                unavailable in this build.
-              </SettingsNotice>
-            ) : loginStatus?.phase === "unconfigured" ? (
-              <>
-                <p className="settings-help">
-                  Set up the host using this device’s selected{" "}
-                  {selectedAuthProvider
-                    ? authProviderLabels[selectedAuthProvider]
-                    : "secret storage"}{" "}
-                  secret provider. Public service addresses are supplied by the
-                  trusted desktop build.
-                </p>
-                {authSetup.providers.length > 1 && (
-                  <label className="settings-help">
-                    Secret provider{" "}
-                    <select
-                      value={selectedAuthProvider ?? ""}
-                      onChange={(event) => {
-                        setSelectedAuthProvider(
-                          event.target.value as SharedHostAuthProvider,
-                        );
-                        setAcknowledgeProtectedFile(false);
-                      }}
-                    >
-                      {authSetup.providers.map((provider) => (
-                        <option key={provider} value={provider}>
-                          {authProviderLabels[provider]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+          {hostAvailable && (
+            <>
+              <SettingsSection
+                title="Host account"
+                description="Sign in through the local host to publish remote workspace access."
+              >
+                {authError && (
+                  <SettingsNotice tone="error" role="alert">
+                    {authError}
+                  </SettingsNotice>
                 )}
-                {selectedAuthProvider === "protectedFile" && (
-                  <label className="settings-help">
-                    <input
-                      type="checkbox"
-                      checked={acknowledgeProtectedFile}
-                      onChange={(event) =>
-                        setAcknowledgeProtectedFile(event.target.checked)
+                {!authSetup ? (
+                  <p className="settings-help">Loading host authentication…</p>
+                ) : !authSetup.bootstrapConfigured ? (
+                  <SettingsNotice>
+                    This build does not include the public identity, API, and
+                    relay settings required for host authentication. Remote
+                    sign-in is unavailable in this build.
+                  </SettingsNotice>
+                ) : loginStatus?.phase === "unconfigured" ? (
+                  <>
+                    <p className="settings-help">
+                      Set up the host using this device’s selected{" "}
+                      {selectedAuthProvider
+                        ? authProviderLabels[selectedAuthProvider]
+                        : "secret storage"}{" "}
+                      secret provider. Public service addresses are supplied by
+                      the trusted desktop build.
+                    </p>
+                    {authSetup.providers.length > 1 && (
+                      <label className="settings-help">
+                        Secret provider{" "}
+                        <select
+                          value={selectedAuthProvider ?? ""}
+                          onChange={(event) => {
+                            setSelectedAuthProvider(
+                              event.target.value as SharedHostAuthProvider,
+                            );
+                            setAcknowledgeProtectedFile(false);
+                          }}
+                        >
+                          {authSetup.providers.map((provider) => (
+                            <option key={provider} value={provider}>
+                              {authProviderLabels[provider]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {selectedAuthProvider === "protectedFile" && (
+                      <label className="settings-help">
+                        <input
+                          type="checkbox"
+                          checked={acknowledgeProtectedFile}
+                          onChange={(event) =>
+                            setAcknowledgeProtectedFile(event.target.checked)
+                          }
+                        />{" "}
+                        I understand that this provider relies on operating
+                        system file permissions to protect host credentials.
+                      </label>
+                    )}
+                    <button
+                      className="button"
+                      disabled={
+                        authBusy ||
+                        (selectedAuthProvider === "protectedFile" &&
+                          !acknowledgeProtectedFile)
                       }
-                    />{" "}
-                    I understand that this provider relies on operating system
-                    file permissions to protect host credentials.
-                  </label>
+                      onClick={() => void configureAuth()}
+                    >
+                      {authBusy ? "Setting up…" : "Set up host authentication"}
+                    </button>
+                  </>
+                ) : !loginStatus ? (
+                  <p className="settings-help">Loading sign-in status…</p>
+                ) : loginStatus.phase === "ready" ? (
+                  <>
+                    <SettingRow label="Sign-in status">
+                      <span className="setting-value">Signed in</span>
+                    </SettingRow>
+                    <button
+                      className="button"
+                      disabled={authBusy}
+                      onClick={() => void signOut()}
+                    >
+                      Sign out of the host
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <SettingRow label="Sign-in status">
+                      <span className="setting-value">
+                        {loginStatus.phase === "awaitingApproval"
+                          ? "Waiting for approval"
+                          : loginStatus.phase === "locked"
+                            ? "Secret storage is locked"
+                            : loginStatus.phase === "unavailable"
+                              ? "Authentication unavailable"
+                              : loginStatus.phase === "initializing" ||
+                                  loginStatus.phase === "exchanging" ||
+                                  loginStatus.phase === "registering"
+                                ? "Signing in…"
+                                : "Not signed in"}
+                      </span>
+                    </SettingRow>
+                    {loginStatus.phase === "unavailable" && (
+                      <p className="settings-help">
+                        Check this device’s network and secret storage, then
+                        retry.
+                      </p>
+                    )}
+                    <button
+                      className="button"
+                      disabled={
+                        authBusy ||
+                        !["idle", "unavailable"].includes(loginStatus.phase)
+                      }
+                      onClick={() => void startLogin()}
+                    >
+                      {authBusy ? "Starting…" : "Sign in to the host"}
+                    </button>
+                    {loginStatus.phase === "awaitingApproval" && (
+                      <button
+                        className="button"
+                        disabled={presentationBusy}
+                        onClick={() => void revealLoginPresentation()}
+                      >
+                        {presentationBusy
+                          ? "Loading code…"
+                          : "Show verification code"}
+                      </button>
+                    )}
+                    {loginPresentation && (
+                      <div className="settings-help" role="status">
+                        <p>Enter this code at the verification page:</p>
+                        <p>
+                          <strong>{loginPresentation.userCode}</strong>
+                        </p>
+                        <p>
+                          Verification page: {loginPresentation.verificationUrl}
+                        </p>
+                        <button
+                          className="text-button"
+                          onClick={() =>
+                            void openUrl(
+                              loginPresentation.verificationUrl,
+                            ).catch((cause) =>
+                              setAuthError(errorMessage(cause)),
+                            )
+                          }
+                        >
+                          Open verification page
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
-                <button
-                  className="button"
-                  disabled={
-                    authBusy ||
-                    (selectedAuthProvider === "protectedFile" &&
-                      !acknowledgeProtectedFile)
-                  }
-                  onClick={() => void configureAuth()}
-                >
-                  {authBusy ? "Setting up…" : "Set up host authentication"}
-                </button>
-              </>
-            ) : !loginStatus ? (
-              <p className="settings-help">Loading sign-in status…</p>
-            ) : loginStatus.phase === "ready" ? (
-              <>
-                <SettingRow label="Sign-in status">
-                  <span className="setting-value">Signed in</span>
-                </SettingRow>
-                <button
-                  className="button"
-                  disabled={authBusy}
-                  onClick={() => void signOut()}
-                >
-                  Sign out of the host
-                </button>
-              </>
-            ) : (
-              <>
-                <SettingRow label="Sign-in status">
+              </SettingsSection>
+              <SettingsSection
+                title="Workspace access"
+                description={
+                  <>
+                    Share a workspace from the Workspaces panel. The local host
+                    publishes its shared terminal tree while the host is
+                    running. Stopping sharing ends remote access and leaves
+                    local terminals running.
+                  </>
+                }
+              >
+                <p className="settings-help">
+                  Editors, browsers and other desktop-only panels stay on this
+                  device. Workspace sharing applies to the host-owned terminals.
+                </p>
+              </SettingsSection>
+              <SettingsSection
+                title="Shared workspaces"
+                count={sharedWorkspaces.length}
+              >
+                {!sharedWorkspaces.length && (
+                  <p className="settings-help">No workspaces are shared.</p>
+                )}
+                {sharedWorkspaces.map((workspace) => (
+                  <SettingRow
+                    key={workspace.id}
+                    label={workspace.name}
+                    description={
+                      workspace.message ?? "Shared by the local host"
+                    }
+                  >
+                    <span className="setting-value">Shared</span>
+                  </SettingRow>
+                ))}
+              </SettingsSection>
+              {hostStatus?.state === "ready" && <DeviceApprovals />}
+              <SettingsSection
+                title="Background sessions"
+                description="Closing a Lomi window keeps host-owned terminals running."
+              >
+                <SettingRow label="Host sharing">
                   <span className="setting-value">
-                    {loginStatus.phase === "awaitingApproval"
-                      ? "Waiting for approval"
-                      : loginStatus.phase === "locked"
-                        ? "Secret storage is locked"
-                        : loginStatus.phase === "unavailable"
-                          ? "Authentication unavailable"
-                          : loginStatus.phase === "initializing" ||
-                              loginStatus.phase === "exchanging" ||
-                              loginStatus.phase === "registering"
-                            ? "Signing in…"
-                            : "Not signed in"}
+                    {!state
+                      ? "Loading…"
+                      : state.enabled
+                        ? "Enabled"
+                        : "Inactive"}
                   </span>
                 </SettingRow>
-                {loginStatus.phase === "unavailable" && (
-                  <p className="settings-help">
-                    Check this device’s network and secret storage, then retry.
-                  </p>
-                )}
-                <button
-                  className="button"
-                  disabled={
-                    authBusy ||
-                    !["idle", "unavailable"].includes(loginStatus.phase)
-                  }
-                  onClick={() => void startLogin()}
-                >
-                  {authBusy ? "Starting…" : "Sign in to the host"}
-                </button>
-                {loginStatus.phase === "awaitingApproval" && (
+                <SettingRow label="Keep Lomi running">
                   <button
                     className="button"
-                    disabled={presentationBusy}
-                    onClick={() => void revealLoginPresentation()}
+                    onClick={() =>
+                      void api("reopen_main_window").catch((cause) =>
+                        setError(errorMessage(cause)),
+                      )
+                    }
                   >
-                    {presentationBusy
-                      ? "Loading code…"
-                      : "Show verification code"}
+                    Show workspace
                   </button>
-                )}
-                {loginPresentation && (
-                  <div className="settings-help" role="status">
-                    <p>Enter this code at the verification page:</p>
-                    <p>
-                      <strong>{loginPresentation.userCode}</strong>
-                    </p>
-                    <p>
-                      Verification page: {loginPresentation.verificationUrl}
-                    </p>
-                    <button
-                      className="text-button"
-                      onClick={() =>
-                        void openUrl(loginPresentation.verificationUrl).catch(
-                          (cause) => setAuthError(errorMessage(cause)),
-                        )
-                      }
-                    >
-                      Open verification page
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </SettingsSection>
-          <SettingsSection
-            title="Workspace access"
-            description={
-              <>
-                Share a workspace from the Workspaces panel. The local host
-                publishes its shared terminal tree while the host is running.
-                Stopping sharing ends remote access and leaves local terminals
-                running.
-              </>
-            }
-          >
-            <p className="settings-help">
-              Editors, browsers and other desktop-only panels stay on this
-              device. Workspace sharing applies to the host-owned terminals.
-            </p>
-          </SettingsSection>
-          <SettingsSection
-            title="Shared workspaces"
-            count={sharedWorkspaces.length}
-          >
-            {!sharedWorkspaces.length && (
-              <p className="settings-help">No workspaces are shared.</p>
-            )}
-            {sharedWorkspaces.map((workspace) => (
-              <SettingRow
-                key={workspace.id}
-                label={workspace.name}
-                description={workspace.message ?? "Shared by the local host"}
-              >
-                <span className="setting-value">Shared</span>
-              </SettingRow>
-            ))}
-          </SettingsSection>
-          {hostStatus?.state === "ready" && <DeviceApprovals />}
-          <SettingsSection
-            title="Background sessions"
-            description="Closing a Lomi window keeps host-owned terminals running."
-          >
-            <SettingRow label="Host sharing">
-              <span className="setting-value">
-                {!state ? "Loading…" : state.enabled ? "Enabled" : "Inactive"}
-              </span>
-            </SettingRow>
-            <SettingRow label="Keep Lomi running">
-              <button
-                className="button"
-                onClick={() =>
-                  void api("reopen_main_window").catch((cause) =>
-                    setError(errorMessage(cause)),
-                  )
-                }
-              >
-                Show workspace
-              </button>
-              <button
-                className="button"
-                onClick={() =>
-                  void api("request_quit").catch((cause) =>
-                    setError(errorMessage(cause)),
-                  )
-                }
-              >
-                Quit Lomi
-              </button>
-            </SettingRow>
-          </SettingsSection>
+                  <button
+                    className="button"
+                    onClick={() =>
+                      void api("request_quit").catch((cause) =>
+                        setError(errorMessage(cause)),
+                      )
+                    }
+                  >
+                    Quit Lomi
+                  </button>
+                </SettingRow>
+              </SettingsSection>
+            </>
+          )}
         </>
       )}
     </SettingsPage>

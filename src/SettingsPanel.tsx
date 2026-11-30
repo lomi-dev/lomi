@@ -52,6 +52,7 @@ export interface SettingsPanelProps {
   requestedPage: SettingsPageId | null;
   requestRevision: number;
   remoteAvailable: boolean;
+  remoteHostAvailable?: boolean;
   remoteDisabledReason?: string;
   onClose?: () => void;
 }
@@ -61,6 +62,7 @@ export default function SettingsPanel({
   requestedPage,
   requestRevision,
   remoteAvailable,
+  remoteHostAvailable = false,
   remoteDisabledReason,
   onClose,
 }: SettingsPanelProps) {
@@ -147,6 +149,7 @@ export default function SettingsPanel({
             <Suspense fallback={<SettingsLoading title={t("Remote")} />}>
               <RemoteSettingsPage
                 available={remoteAvailable}
+                hostAvailable={remoteHostAvailable}
                 disabledReason={disabledReason}
               />
             </Suspense>

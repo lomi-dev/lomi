@@ -50,15 +50,11 @@ function RemoteViewEntry() {
   useEffect(() => {
     if (!native) return;
     let current = true;
-    void api<{ workspaceBackend: "local" | "shared-host" }>(
-      "desktop_runtime_info",
-    )
+    void api<{ remoteClient?: boolean }>("desktop_runtime_info")
       .then((info) => {
         if (current)
           setCapability(
-            info.workspaceBackend === "shared-host"
-              ? "available"
-              : "unavailable",
+            info.remoteClient === true ? "available" : "unavailable",
           );
       })
       .catch(() => {

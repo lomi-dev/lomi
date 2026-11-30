@@ -5,6 +5,11 @@ import type { DictationTarget } from "./stt/stt-runtime";
 import { pruneChatUsage } from "./chat-usage";
 import { workMode } from "./onboarding-state";
 import { useRemoteWorkspaces } from "./remote-workspaces";
+import { canShareRemotely } from "./auth/model";
+import { useAuthState } from "./auth/useAuthState";
+import { remoteAuthSessionKey } from "./desktop-remote-account";
+import { getCoreClient } from "./remote-core-instance";
+import { remoteRows } from "./remote-workspace-rows";
 import RemoteWorkspaceStatus from "./RemoteWorkspaceStatus";
 import {
   acknowledgeSharedWorkspaceStream,
@@ -272,6 +277,7 @@ function initialize() {
 }
 
 const SettingsPanel = lazy(() => import("./SettingsPanel"));
+const RemoteStage = lazy(() => import("./RemoteStage"));
 
 export default function Workbench() {
   useT();
@@ -299,6 +305,33 @@ export default function Workbench() {
   const [info, setInfo] = useState<AppInfo>();
   const workspaceBackend = info?.workspaceBackend ?? "local";
   const sharedHostBackend = native && workspaceBackend === "shared-host";
+  const remoteClient = native && info?.remoteClient === true;
+  const { state: remoteAuth } = useAuthState();
+  const remoteCore = getCoreClient();
+  const remoteSignedIn = remoteClient && canShareRemotely(remoteAuth);
+  const remoteHosts = useSyncExternalStore(
+    remoteCore.subscribe,
+    remoteCore.getState,
+  ).hosts;
+  const remoteSessionKey = remoteAuthSessionKey(remoteAuth);
+  // Idempotent; Rust wipes the directory itself when the account changes.
+  useEffect(() => {
+    if (remoteSignedIn && remoteSessionKey) void remoteCore.connect();
+  }, [remoteCore, remoteSignedIn, remoteSessionKey]);
+  const remoteWorkspaceRows = useMemo(
+    () => (remoteSignedIn ? remoteRows(remoteHosts) : []),
+    [remoteSignedIn, remoteHosts],
+  );
+  // Not persisted: remote workspaces live on the account, not in the session.
+  const [remoteSelection, setRemoteSelection] = useState<{
+    hostId: string;
+    workspaceId: string;
+  }>();
+  const remoteSelectedRow = remoteWorkspaceRows.find(
+    (row) =>
+      row.hostId === remoteSelection?.hostId &&
+      row.workspaceId === remoteSelection.workspaceId,
+  );
   const closeWorkspaceTerminals = (
     ids: string[],
     workspaceIds?: string | Readonly<Record<string, string>>,
@@ -325,6 +358,8 @@ export default function Workbench() {
   const tabStrip = useRef<HTMLDivElement>(null);
   const terminalStage = useRef<HTMLElement>(null);
   const selected = session ? active(session) : undefined;
+  const selectedWorkspaceId = selected?.workspace.id;
+  useEffect(() => setRemoteSelection(undefined), [selectedWorkspaceId]);
   // Read at click time from the latest session so the target is the panel
   // that was active when dictation started.
   const dictationTarget = (): DictationTarget | null => {
@@ -2918,9 +2953,10 @@ export default function Workbench() {
           requestedPage={settings.page}
           requestRevision={settings.requestRevision}
           onClose={closeSettings}
-          remoteAvailable={sharedHostBackend}
+          remoteAvailable={sharedHostBackend || remoteClient}
+          remoteHostAvailable={sharedHostBackend}
           remoteDisabledReason={
-            sharedHostBackend
+            sharedHostBackend || remoteClient
               ? undefined
               : native
                 ? t("Remote sharing requires the shared-host build.")
@@ -3008,7 +3044,17 @@ export default function Workbench() {
         projects={session.projects}
         usage={agentUsage.usage}
         remote={remoteWorkspaces}
-        activeWorkspaceId={selected?.workspace.id}
+        remoteRows={remoteWorkspaceRows}
+        selectedRemote={remoteSelectedRow}
+        onSelectRemote={(row) =>
+          setRemoteSelection({
+            hostId: row.hostId,
+            workspaceId: row.workspaceId,
+          })
+        }
+        activeWorkspaceId={
+          remoteSelectedRow ? undefined : selected?.workspace.id
+        }
         activeRoot={selected?.project.path ?? ""}
         git={git}
         onAppearanceChange={(workspace, name, appearance) =>
@@ -3020,17 +3066,19 @@ export default function Workbench() {
             })),
           )
         }
-        onSelect={(path, id, tabId, paneId) =>
-          void selectProject(path, { workspaceId: id, tabId, paneId })
-        }
-        onReveal={(path, workspaceId, tabId, paneId) =>
+        onSelect={(path, id, tabId, paneId) => {
+          setRemoteSelection(undefined);
+          void selectProject(path, { workspaceId: id, tabId, paneId });
+        }}
+        onReveal={(path, workspaceId, tabId, paneId) => {
+          setRemoteSelection(undefined);
           void selectProject(path, {
             workspaceId,
             tabId,
             paneId,
             revealPane: true,
-          })
-        }
+          });
+        }}
         onNew={() => void browse("workspace")}
         onSource={setProjectSource}
         onRename={(workspace) =>
@@ -3083,7 +3131,7 @@ export default function Workbench() {
       />
     </div>
   );
-  if (!selected)
+  if (!selected || remoteSelectedRow)
     return (
       <HostContext.Provider value={hostContext}>
         <SlotProvider>
@@ -3110,13 +3158,25 @@ export default function Workbench() {
               aria-hidden={settings.active || undefined}
             >
               {workspacePanel}
-              <Welcome
-                busy={browsing}
-                onSource={(kind) =>
-                  kind === "local" ? void browse() : setProjectSource(kind)
-                }
-                onNewFile={() => void browse("file")}
-              />
+              {remoteSelectedRow ? (
+                <main className="terminal-stage">
+                  <Suspense fallback={null}>
+                    <RemoteStage
+                      key={`${remoteSelectedRow.hostId}:${remoteSelectedRow.workspaceId}`}
+                      hostId={remoteSelectedRow.hostId}
+                      workspaceId={remoteSelectedRow.workspaceId}
+                    />
+                  </Suspense>
+                </main>
+              ) : (
+                <Welcome
+                  busy={browsing}
+                  onSource={(kind) =>
+                    kind === "local" ? void browse() : setProjectSource(kind)
+                  }
+                  onNewFile={() => void browse("file")}
+                />
+              )}
             </div>
             <footer
               className="statusbar"

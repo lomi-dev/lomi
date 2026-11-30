@@ -14,7 +14,8 @@ import { DesktopTunnelView } from "./desktop-tunnel-view";
 type DesktopRemoteProps = { available: boolean } & (
   | { entry: "selector"; initialTarget?: never }
   | {
-      entry: "workspace";
+      /** A workspace window (`workspace`) fills the viewport; `stage` fills its container. */
+      entry: "workspace" | "stage";
       initialTarget: (RemoteViewReference & { threadId?: string }) | undefined;
     }
 );
@@ -76,7 +77,7 @@ export function DesktopRemote({
       </SettingsNotice>
     );
   }
-  if (entry === "workspace" && !initialTarget) {
+  if (entry !== "selector" && !initialTarget) {
     return (
       <SettingsNotice>
         This remote workspace reference is invalid. Open a workspace again from
@@ -146,7 +147,14 @@ export function DesktopRemote({
   return (
     <div
       className="desktop-remote"
-      style={{ height: entry === "workspace" ? "100dvh" : "75dvh" }}
+      style={{
+        height:
+          entry === "workspace"
+            ? "100dvh"
+            : entry === "stage"
+              ? "100%"
+              : "75dvh",
+      }}
     >
       <DesktopTunnelView client={core} target={initialTarget} />
     </div>
