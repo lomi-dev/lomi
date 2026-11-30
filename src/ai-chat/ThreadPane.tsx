@@ -6,13 +6,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, errorMessage } from "../api";
+import { errorMessage } from "../api";
 import { useT } from "../i18n";
 import { History, Plus } from "../icons";
 import { registerChatUsage } from "../chat-usage";
 import { newId, type ThreadTab } from "../model";
 import { IconButton, Modal } from "../ui";
 import { useAttachments } from "./attachment-store";
+import { useChatBackend } from "./chat-backend";
 import EffortSelect, { loadEfforts, useEfforts } from "./EffortSelect";
 import { hasPendingApproval, isPendingQuestion } from "./activity";
 import { isNewCommand } from "./commands";
@@ -69,8 +70,9 @@ export default function ThreadPane({
 }) {
   const { t, tp } = useT();
   const queueId = useId();
+  const chat = useChatBackend();
   const { entries, settings } = useChatProviders();
-  const { view, state } = useThreadView(tab.threadId);
+  const { view, state } = useThreadView(tab.threadId, chat);
   const thread = state.snapshot?.thread;
   const [draft, setDraftState] = useState(() => getDraft(tab.id));
   const [choice, setChoice] = useState<Choice>();
@@ -103,7 +105,7 @@ export default function ThreadPane({
   // Workbench routes native file drops over this pane here (see Workbench.tsx).
   useEffect(() => {
     const element = pane.current;
-    if (!element) return;
+    if (!element || !chat.supports("fileDrop")) return;
     const listener = (event: Event) => {
       const { type, paths } = (
         event as CustomEvent<{ type: string; paths: string[] }>
@@ -113,7 +115,7 @@ export default function ThreadPane({
     };
     element.addEventListener("thread-file-drag", listener);
     return () => element.removeEventListener("thread-file-drag", listener);
-  }, [importPaths]);
+  }, [importPaths, chat]);
   // Workbench shortcuts (focus message field, open model picker) arrive here.
   useEffect(() => {
     const element = pane.current;
@@ -161,7 +163,8 @@ export default function ThreadPane({
   }, [thread, entries, settings]);
   const value = choice ?? fallback;
   const entry = entries.find((item) => item.instanceId === value.instanceId);
-  const usageCli = entry?.kind === "cli" ? entry.cli : null;
+  const usageCli =
+    entry?.kind === "cli" && chat.supports("usage") ? entry.cli : null;
   useEffect(() => {
     // No cleanup: usage stays visible while the chat runs in a background tab.
     // Skipped until providers load so a remount never clears the entry.
@@ -197,7 +200,9 @@ export default function ThreadPane({
     entry && !entry.available
       ? (entry.unavailableReason ?? t("This provider is unavailable."))
       : !entry
-        ? t("No provider is available. Add one in Settings → Chat AI.")
+        ? chat.supports("providerSettings")
+          ? t("No provider is available. Add one in Settings → Chat AI.")
+          : t("No chat provider is available on the Host.")
         : null;
 
   const edit = useCallback(
@@ -218,7 +223,9 @@ export default function ThreadPane({
   };
 
   // Steering is offered for the CLIs that accept messages mid-turn.
-  const steerable = entry?.cli === "claude" || entry?.cli === "codex";
+  const steerable =
+    chat.supports("steer") &&
+    (entry?.cli === "claude" || entry?.cli === "codex");
 
   // A CLI chat can move to another CLI (it gets the conversation as text);
   // API and CLI chats store different histories, so neither moves to the other kind.
@@ -227,9 +234,11 @@ export default function ThreadPane({
     : undefined;
   const pickerEntries = !thread
     ? entries
-    : threadKind === "cli"
-      ? entries.filter((item) => item.kind === "cli")
-      : entries.filter((item) => item.kind !== "cli");
+    : !chat.supports("moveThread")
+      ? entries.filter((item) => item.instanceId === thread.instanceId)
+      : threadKind === "cli"
+        ? entries.filter((item) => item.kind === "cli")
+        : entries.filter((item) => item.kind !== "cli");
 
   async function send(forceQueue = false) {
     const text = draft.trim();
@@ -291,24 +300,27 @@ export default function ThreadPane({
       let threadId = tab.threadId;
       let summary = thread;
       if (!threadId) {
-        summary = await createThread({
-          operationId: operation(
-            `create:${entry.instanceId}:${value.model}:${text}:${ids}`,
-          ),
-          project: projectPath,
-          workspaceId,
-          instanceId: entry.instanceId,
-          model: value.model,
-          title: threadTitle(text || attach.items[0].name),
-          cwd: entry.kind === "cli" ? projectPath : undefined,
-          effort,
-        });
+        summary = await createThread(
+          {
+            operationId: operation(
+              `create:${entry.instanceId}:${value.model}:${text}:${ids}`,
+            ),
+            project: projectPath,
+            workspaceId,
+            instanceId: entry.instanceId,
+            model: value.model,
+            title: threadTitle(text || attach.items[0].name),
+            cwd: entry.kind === "cli" ? projectPath : undefined,
+            effort,
+          },
+          chat,
+        );
         threadId = summary.threadId;
-        getThreadView(threadId).seed(summary);
+        getThreadView(threadId, chat).seed(summary);
         onChange({ threadId, title: summary.title });
       }
       if (!summary) throw new Error(t("The chat is still loading."));
-      const sendView = getThreadView(threadId);
+      const sendView = getThreadView(threadId, chat);
       const revision =
         sendView.state.snapshot?.thread.revision ?? summary.revision;
       await sendView.send({
@@ -349,6 +361,7 @@ export default function ThreadPane({
       ? copyAttachments(
           thread.threadId,
           files.map((file) => file.id),
+          chat,
         )
       : Promise.resolve([]);
     copies
@@ -382,6 +395,7 @@ export default function ThreadPane({
         copies = await copyAttachments(
           thread.threadId,
           item.attachments.map((file) => file.id),
+          chat,
         );
       const report = await rewindThread({
         threadId: thread.threadId,
@@ -399,7 +413,9 @@ export default function ThreadPane({
       setRewound(report);
     } catch (cause) {
       for (const file of copies)
-        void api("ai_attachment_discard", { id: file.id }).catch(() => {});
+        void chat
+          .invoke("ai_attachment_discard", { id: file.id })
+          .catch(() => {});
       setError(errorMessage(cause));
     } finally {
       setRewinding(false);
@@ -480,14 +496,16 @@ export default function ThreadPane({
   const removeQueued = (id: string) => {
     for (const file of state.queued.find((item) => item.id === id)
       ?.attachments ?? [])
-      void api("ai_attachment_discard", { id: file.id }).catch(() => {});
+      void chat
+        .invoke("ai_attachment_discard", { id: file.id })
+        .catch(() => {});
     view?.dequeue(id);
   };
 
   async function changePermissions(next: Permissions) {
     if (!thread) return;
     try {
-      await updateThread(thread, { permissions: next });
+      await updateThread(thread, { permissions: next }, chat);
       await view?.refresh();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -497,7 +515,7 @@ export default function ThreadPane({
   async function changeEffort(next: string | null) {
     if (!thread) return setEffortChoice(next);
     try {
-      await updateThread(thread, { effort: next });
+      await updateThread(thread, { effort: next }, chat);
       await view?.refresh();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -511,7 +529,7 @@ export default function ThreadPane({
       (item) => item.instanceId === next.instanceId,
     );
     if (!thread.effort || !nextEntry?.cli) return;
-    const supported = await loadEfforts(nextEntry.cli, next.model);
+    const supported = await loadEfforts(nextEntry.cli, next.model, chat);
     if (effortFor(thread.effort, supported) === null) await changeEffort(null);
   }
 
@@ -546,7 +564,7 @@ export default function ThreadPane({
     if (!title || title === (thread?.title ?? tab.title)) return;
     try {
       if (thread) {
-        const next = await renameThread(thread, title);
+        const next = await renameThread(thread, title, chat);
         void view?.refresh();
         onChange({ title: next.title });
       } else onChange({ title });
@@ -651,7 +669,7 @@ export default function ThreadPane({
               loadingEarlier={state.loadingEarlier}
               onLoadEarlier={loadEarlier}
               lock={running ? "running" : sending || rewinding ? "busy" : null}
-              onRewind={onRewind}
+              onRewind={chat.supports("rewind") ? onRewind : undefined}
               onResend={onResend}
               onRespond={respond}
             />
@@ -781,9 +799,14 @@ export default function ThreadPane({
                 onPick={() => void attach.pick()}
                 onPasteImages={(files) => void attach.importImages(files)}
                 onRemoveAttachment={attach.remove}
-                mentionThreadId={threadKind === "cli" ? tab.threadId : null}
+                mentionThreadId={
+                  threadKind === "cli" && chat.supports("mentions")
+                    ? tab.threadId
+                    : null
+                }
                 commandSource={
-                  (thread ? threadKind : entry?.kind) === "cli"
+                  (thread ? threadKind : entry?.kind) === "cli" &&
+                  chat.supports("commands")
                     ? {
                         threadId: tab.threadId,
                         instanceId: thread?.instanceId ?? value.instanceId,

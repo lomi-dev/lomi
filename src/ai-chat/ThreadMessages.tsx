@@ -966,7 +966,8 @@ function ErrorNotice({
   /** The user message this reply answers. */
   userId: string | null;
   locked: boolean;
-  onRewind: RewindHandler;
+  /** Absent when the backend cannot rewind. */
+  onRewind?: RewindHandler;
   onResend: ResendHandler;
 }) {
   const { t, locale } = useT();
@@ -974,7 +975,7 @@ function ErrorNotice({
   const auto = armed?.messageId === item.id;
   const [now, setNow] = useState(() => Date.now());
   const retryAt = item.retryAtMs ?? null;
-  const edit = retryable && userId ? item.resend : null;
+  const edit = retryable && userId && onRewind ? item.resend : null;
   const files = item.resendAttachments ?? noFiles;
   const resend = retryable ? item.resend : null;
   const left = retryAt === null ? 0 : retryAt - now;
@@ -1080,7 +1081,7 @@ function ErrorNotice({
           type="button"
           className="thread-link"
           disabled={locked}
-          onClick={() => onRewind(userId!, false)}
+          onClick={() => onRewind!(userId!, false)}
         >
           {t("Edit and resend")}
         </button>
@@ -1106,7 +1107,8 @@ function EditFromHere({
   lock: "running" | "busy" | null;
   /** Later replies have file changes that are not undone. */
   files: boolean;
-  onRewind: RewindHandler;
+  /** Absent when the backend cannot rewind. */
+  onRewind?: RewindHandler;
 }) {
   const { t } = useT();
   const [confirm, setConfirm] = useState(false);
@@ -1116,7 +1118,7 @@ function EditFromHere({
       : t("Edit from here");
   const go = (restoreFiles: boolean) => {
     setConfirm(false);
-    onRewind(messageId, restoreFiles);
+    onRewind!(messageId, restoreFiles);
   };
   return (
     <>
@@ -1262,7 +1264,8 @@ const Message = memo(function Message({
   /** For a user message: later replies have changes that are not undone. */
   rewindFiles: boolean;
   lock: "running" | "busy" | null;
-  onRewind: RewindHandler;
+  /** Absent when the backend cannot rewind. */
+  onRewind?: RewindHandler;
   onResend: ResendHandler;
 }) {
   const { t } = useT();
@@ -1275,7 +1278,8 @@ const Message = memo(function Message({
           createdMs={item.createdMs}
           text={item.text}
           edit={
-            threadId && (
+            threadId &&
+            onRewind && (
               <EditFromHere
                 messageId={item.id}
                 lock={lock}
@@ -1357,7 +1361,8 @@ export default function ThreadMessages({
   onLoadEarlier: () => void;
   /** Why editing is unavailable: a reply is running, or a send/rewind is in progress. */
   lock: "running" | "busy" | null;
-  onRewind: RewindHandler;
+  /** Absent when the backend cannot rewind. */
+  onRewind?: RewindHandler;
   onResend: ResendHandler;
   onRespond: ApprovalContext["respond"];
 }) {

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useT } from "../i18n";
 import Select from "../Select";
 import { Modal } from "../ui";
+import { useChatBackend } from "./chat-backend";
 import { PERMISSIONS } from "./settings/DefaultsSettingsPage";
 import type { Permissions } from "./types";
 
@@ -17,6 +18,12 @@ export default function ThreadPermissions({
 }) {
   const { t } = useT();
   const [confirmFull, setConfirmFull] = useState(false);
+  const backend = useChatBackend();
+  // A Host offers only the modes this device was granted; the current one stays listed.
+  const options = PERMISSIONS.filter(
+    (option) =>
+      option.value === value || backend.supports(`permission:${option.value}`),
+  );
   const Current = PERMISSIONS.find((option) => option.value === value)?.icon;
   return (
     <div
@@ -32,7 +39,7 @@ export default function ThreadPermissions({
         aria-label={t("Permissions")}
         value={value}
         disabled={disabled}
-        options={PERMISSIONS.map((option) => ({
+        options={options.map((option) => ({
           value: option.value,
           label: t(option.label),
         }))}

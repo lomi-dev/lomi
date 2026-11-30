@@ -13,6 +13,7 @@ import { remoteRows } from "./remote-workspace-rows";
 import RemoteWorkspaceStatus from "./RemoteWorkspaceStatus";
 import { useRemoteWorkspace } from "./useRemoteWorkspace";
 import { useRemotePanels } from "./useRemotePanels";
+import { ChatBackendProvider } from "./ai-chat/chat-backend";
 import {
   acknowledgeSharedWorkspaceStream,
   importSharedWorkspace,
@@ -162,10 +163,7 @@ import {
 } from "./app-notifications";
 import { useAgentUsage } from "./AgentUsage";
 import Explorer from "./Explorer";
-import HostWorkspacePanels, {
-  TunnelChatPane,
-  TunnelFilePreview,
-} from "./HostWorkspacePanels";
+import HostWorkspacePanels, { TunnelFilePreview } from "./HostWorkspacePanels";
 import { BackendProvider } from "./workspace-backend";
 import ProjectSwitcher from "./ProjectSwitcher";
 import SourceControl from "./SourceControl";
@@ -3596,16 +3594,28 @@ export default function Workbench() {
                   }
                 >
                   {remoteNotices}
-                  {remoteSide?.type === "thread" ? (
-                    <TunnelChatPane
-                      key={remoteSide.id}
-                      model={remotePanels.chat}
-                      threadId={remoteSide.threadId}
-                      grants={remotePanels.chatCaps}
-                      onCreated={remotePanels.chatCreated}
-                      onCancel={() => remotePanels.close(remoteSide.id)}
-                      onDeleted={() => remotePanels.close(remoteSide.id)}
-                    />
+                  {remoteSide?.type === "thread" && remotePanels.chatBackend ? (
+                    <ChatBackendProvider value={remotePanels.chatBackend}>
+                      <div className="terminal-layout">
+                        <Suspense
+                          fallback={
+                            <div role="status">{t("Loading chat…")}</div>
+                          }
+                        >
+                          <builtinViews.thread
+                            key={remoteSide.id}
+                            tab={remoteSide}
+                            projectPath={remoteRoot}
+                            workspaceId={remoteSelectedRow.workspaceId}
+                            onFocus={() => {}}
+                            onClose={() => remotePanels.close(remoteSide.id)}
+                            onChange={(change) =>
+                              remotePanels.changeThread(remoteSide.id, change)
+                            }
+                          />
+                        </Suspense>
+                      </div>
+                    </ChatBackendProvider>
                   ) : remoteSide?.type === "diff" && remoteBackend ? (
                     <BackendProvider value={remoteBackend}>
                       <builtinViews.diff

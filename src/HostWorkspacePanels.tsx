@@ -26,9 +26,6 @@ import type {
   WatchFrame,
   WorkspaceContext,
 } from "../../remote-web/src/explorer";
-import { NewChat, RemoteChatPanel } from "../../remote-web/src/RemoteChatPanel";
-import type { ChatModel } from "../../remote-web/src/chat-model";
-import { PanelErrorBoundary } from "../../remote-web/src/PanelErrorBoundary";
 import "../../remote-web/src/remote-embed.css";
 import "./remote-tunnel-embed.css";
 import { t } from "./i18n";
@@ -556,51 +553,6 @@ export function TunnelFilePreview({
       ) : (
         <pre className="remote-file-preview-text">{preview.text}</pre>
       )}
-    </div>
-  );
-}
-
-/** A remote chat tab: Remote Web's chat over the tunnel, or its new-chat form. */
-export function TunnelChatPane({
-  model,
-  threadId,
-  grants,
-  onCreated,
-  onCancel,
-  onDeleted,
-}: {
-  model: ChatModel | undefined;
-  threadId: string | null;
-  grants: ReadonlySet<string>;
-  onCreated: (threadId: string) => void;
-  onCancel: () => void;
-  onDeleted: () => void;
-}) {
-  const canSend = grants.has("chat.send");
-  return (
-    <div
-      className="host-workspace-panel remote-chat-pane flex min-h-0 min-w-0 flex-1 flex-col"
-      style={hostPanelTheme}
-    >
-      <PanelErrorBoundary>
-        {!model ? (
-          <PanelNotice>{t("Connecting to chat…")}</PanelNotice>
-        ) : threadId ? (
-          <RemoteChatPanel
-            model={model}
-            canSend={canSend}
-            grants={grants}
-            onDeleted={onDeleted}
-          />
-        ) : (
-          <NewChat
-            model={model}
-            canSend={canSend}
-            onCreated={onCreated}
-            onCancel={onCancel}
-          />
-        )}
-      </PanelErrorBoundary>
     </div>
   );
 }

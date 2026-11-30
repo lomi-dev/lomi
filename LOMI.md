@@ -256,6 +256,18 @@ or acronym.
   Codex with `thread/revert`. Agents or turns without one (ACP, older rows,
   a failed revert) start a new session that receives the kept conversation
   as bounded text. API threads rebuild their context from the database.
+- The thread pane calls chats through `src/ai-chat/chat-backend.ts`
+  (`localChat` keeps the native `ai_*` commands and `ai-chat-changed`). Chat
+  tabs of a remote workspace render the same pane over
+  `src/ai-chat/remote-chat-backend.ts`: threads live and run on the Host
+  (`chat.*` over the device tunnel, one `chat.subscribe` stream per shown
+  thread, mapped to the local stream events by `remote-chat-model.ts`),
+  mutations are sent once with an operation id and never replayed, files are
+  kept in memory and uploaded with the message, new threads start read-only
+  and higher modes follow the device's grants. Controls the Host chat API
+  lacks are hidden through `supports` until the Host carries them (rewind,
+  steer, `/` commands, `@` mentions, file drops, provider moves, usage).
+  Remote chat tabs are never persisted.
 - The model picker of a CLI chat lists every CLI provider. Sending with
   another CLI moves the thread to it: the engine clears the native session
   and the new agent receives the conversation so far as bounded text, as

@@ -3,6 +3,7 @@ import { errorMessage } from "../api";
 import { useT } from "../i18n";
 import { Pencil, Trash2 } from "../icons";
 import { IconButton, Modal } from "../ui";
+import { useChatBackend } from "./chat-backend";
 import { removeThread, renameThread, useThreads } from "./thread-runtime";
 import type { ThreadSummary } from "./types";
 
@@ -24,7 +25,8 @@ export default function ThreadHistory({
   onDeleted: (threadId: string) => void;
 }) {
   const { t } = useT();
-  const { threads, error, reload } = useThreads(project, workspaceId);
+  const backend = useChatBackend();
+  const { threads, error, reload } = useThreads(project, workspaceId, backend);
   const [action, setAction] = useState<Action>();
   const [title, setTitle] = useState("");
   const [failure, setFailure] = useState("");
@@ -41,10 +43,10 @@ export default function ThreadHistory({
     setFailure("");
     try {
       if (action.kind === "rename") {
-        const next = await renameThread(action.thread, title.trim());
+        const next = await renameThread(action.thread, title.trim(), backend);
         onRenamed(next);
       } else {
-        await removeThread(action.thread);
+        await removeThread(action.thread, backend);
         onDeleted(action.thread.threadId);
       }
       close();

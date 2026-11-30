@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage } from "../api";
+import { localChat, type ChatBackend } from "./chat-backend";
 import { t } from "../i18n";
 import {
   liveText,
@@ -65,28 +66,6 @@ export interface ThreadViewState {
   /** The queue waits for an explicit "Send next" (stopped reply or failed send). */
   paused: boolean;
 }
-interface ChangedPayload {
-  scope: string;
-  threadId: string | null;
-}
-
-const changed = new Set<(payload: ChangedPayload) => void>();
-let unlisten: Promise<() => void> | undefined;
-/** Shares one ai-chat-changed subscription between all views and lists. */
-function onChanged(listener: (payload: ChangedPayload) => void) {
-  changed.add(listener);
-  unlisten ??= listen<ChangedPayload>("ai-chat-changed", (event) => {
-    for (const item of changed) item(event.payload);
-  });
-  return () => {
-    changed.delete(listener);
-    if (!changed.size && unlisten) {
-      void unlisten.then((fn) => fn()).catch(() => {});
-      unlisten = undefined;
-    }
-  };
-}
-
 const active = (message: ThreadMessage) =>
   message.state === "dispatching" || message.state === "streaming";
 
@@ -112,11 +91,16 @@ class ThreadView {
   private sending = false;
   private frame = 0;
   private queue: ThreadStreamEvent[] = [];
-  constructor(readonly threadId: string) {}
+  private unwatch?: () => void;
+  constructor(
+    readonly threadId: string,
+    readonly backend: ChatBackend = localChat,
+  ) {}
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
-      this.release = onChanged((payload) => {
+      this.unwatch = this.backend.watch?.(this.threadId);
+      this.release = this.backend.onChanged((payload) => {
         if (
           payload.scope === "threads" &&
           (!payload.threadId || payload.threadId === this.threadId)
@@ -130,6 +114,7 @@ class ThreadView {
       this.listeners.delete(listener);
       if (!this.listeners.size) {
         this.release?.();
+        this.unwatch?.();
         clearInterval(this.poll);
         this.poll = undefined;
         this.tried.clear();
@@ -179,7 +164,11 @@ class ThreadView {
       this.queue.push(event);
       this.frame ||= requestAnimationFrame(this.flush);
     };
-    threadAttach(this.threadId, onEvent).then(
+    const attached = this.backend.invoke<ThreadLive | null>(
+      "ai_thread_attach",
+      { threadId: this.threadId, onEvent },
+    );
+    attached.then(
       (live) => {
         if (!live) {
           // The turn may not be attachable yet; try once soon, then the slow poll.
@@ -231,7 +220,10 @@ class ThreadView {
       return;
     this.update({ loadingEarlier: true });
     try {
-      const page = await threadMessagesBefore(this.threadId, first.seq, 50);
+      const page = await this.backend.invoke<MessagePage>(
+        "ai_thread_messages_before",
+        { threadId: this.threadId, beforeSeq: first.seq, limit: 50 },
+      );
       const latest = this.state.snapshot ?? current;
       const oldest = latest.messages[0]?.seq ?? Infinity;
       this.update({
@@ -256,7 +248,12 @@ class ThreadView {
   }
   async refresh() {
     try {
-      this.accept(await threadSnapshotLimited(this.threadId, 100));
+      this.accept(
+        await this.backend.invoke<ThreadSnapshot>("ai_thread_snapshot", {
+          threadId: this.threadId,
+          limit: 100,
+        }),
+      );
     } catch (cause) {
       const message = errorMessage(cause);
       if (/not found|no such|deleted/i.test(message))
@@ -337,10 +334,13 @@ class ThreadView {
       this.frame ||= requestAnimationFrame(this.flush);
     };
     try {
-      const accepted = await api<ThreadSendAccepted>("ai_thread_send", {
-        request: { ...request, threadId: this.threadId },
-        onEvent,
-      });
+      const accepted = await this.backend.invoke<ThreadSendAccepted>(
+        "ai_thread_send",
+        {
+          request: { ...request, threadId: this.threadId },
+          onEvent,
+        },
+      );
       this.channels.add(accepted.assistant.messageId);
       const kept = (this.state.snapshot?.messages ?? []).filter(
         (message) =>
@@ -373,7 +373,7 @@ class ThreadView {
   }
   async stop() {
     try {
-      await api("ai_thread_stop", { threadId: this.threadId });
+      await this.backend.invoke("ai_thread_stop", { threadId: this.threadId });
     } catch (cause) {
       this.update({ error: errorMessage(cause) });
     }
@@ -381,11 +381,12 @@ class ThreadView {
 }
 
 const views = new Map<string, ThreadView>();
-export function getThreadView(threadId: string) {
-  let view = views.get(threadId);
+export function getThreadView(threadId: string, backend = localChat) {
+  const key = backend.key ? `${backend.key}\0${threadId}` : threadId;
+  let view = views.get(key);
   if (!view) {
-    view = new ThreadView(threadId);
-    views.set(threadId, view);
+    view = new ThreadView(threadId, backend);
+    views.set(key, view);
   }
   return view;
 }
@@ -405,8 +406,8 @@ const emptyView = {
   getSnapshot: () => emptyState,
 };
 /** Thread view state; an unsaved new chat (null id) is empty. */
-export function useThreadView(threadId: string | null) {
-  const view = threadId ? getThreadView(threadId) : undefined;
+export function useThreadView(threadId: string | null, backend = localChat) {
+  const view = threadId ? getThreadView(threadId, backend) : undefined;
   const state = useSyncExternalStore(
     (view ?? emptyView).subscribe,
     (view ?? emptyView).getSnapshot,
@@ -513,43 +514,54 @@ function assistantItem(
   };
 }
 
-export const listThreads = (project: string, workspaceId: string) =>
-  api<ThreadSummary[]>("ai_threads_list", { project, workspaceId });
+export const listThreads = (
+  project: string,
+  workspaceId: string,
+  backend = localChat,
+) =>
+  backend.invoke<ThreadSummary[]>("ai_threads_list", { project, workspaceId });
 
-export function useThreads(project: string, workspaceId: string) {
+export function useThreads(
+  project: string,
+  workspaceId: string,
+  backend = localChat,
+) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [error, setError] = useState("");
   const reload = useCallback(() => {
-    listThreads(project, workspaceId).then(
+    listThreads(project, workspaceId, backend).then(
       (next) => {
         setThreads(next);
         setError("");
       },
       (cause) => setError(errorMessage(cause)),
     );
-  }, [project, workspaceId]);
+  }, [project, workspaceId, backend]);
   useEffect(() => {
     reload();
-    return onChanged((payload) => {
+    return backend.onChanged((payload) => {
       if (payload.scope === "threads") reload();
     });
-  }, [reload]);
+  }, [reload, backend]);
   return { threads, error, reload };
 }
 
-export const createThread = (request: {
-  operationId: string;
-  project: string;
-  /** Workspace whose history lists the thread. */
-  workspaceId: string;
-  instanceId: string;
-  model: string;
-  title: string;
-  /** Reasoning effort of a CLI thread. */
-  effort?: string | null;
-  /** Working directory for CLI threads. */
-  cwd?: string;
-}) => api<ThreadSummary>("ai_thread_create", { request });
+export const createThread = (
+  request: {
+    operationId: string;
+    project: string;
+    /** Workspace whose history lists the thread. */
+    workspaceId: string;
+    instanceId: string;
+    model: string;
+    title: string;
+    /** Reasoning effort of a CLI thread. */
+    effort?: string | null;
+    /** Working directory for CLI threads. */
+    cwd?: string;
+  },
+  backend = localChat,
+) => backend.invoke<ThreadSummary>("ai_thread_create", { request });
 
 export const updateThread = (
   thread: Pick<ThreadSummary, "threadId" | "revision">,
@@ -561,8 +573,9 @@ export const updateThread = (
     effort?: string | null;
     permissions?: Permissions;
   },
+  backend = localChat,
 ) =>
-  api<ThreadSummary>("ai_thread_update", {
+  backend.invoke<ThreadSummary>("ai_thread_update", {
     request: {
       threadId: thread.threadId,
       expectedRevision: thread.revision,
@@ -577,12 +590,14 @@ export const updateThread = (
 export const renameThread = (
   thread: Pick<ThreadSummary, "threadId" | "revision">,
   title: string,
-) => updateThread(thread, { title });
+  backend = localChat,
+) => updateThread(thread, { title }, backend);
 
 export const removeThread = (
   thread: Pick<ThreadSummary, "threadId" | "revision">,
+  backend = localChat,
 ) =>
-  api<void>("ai_thread_delete", {
+  backend.invoke<void>("ai_thread_delete", {
     request: { threadId: thread.threadId, expectedRevision: thread.revision },
   });
 
@@ -668,22 +683,9 @@ export const threadTitle = (text: string) =>
 import type {
   MessagePage,
   ThreadLive,
-  ThreadSnapshot as LimitedSnapshot,
   ThreadStatus,
   TurnUndoResult as FilesUndoResult,
 } from "./types";
-
-/** The newest `limit` messages of a thread (`hasMore` tells if older ones exist). */
-export const threadSnapshotLimited = (threadId: string, limit: number) =>
-  api<LimitedSnapshot>("ai_thread_snapshot", { threadId, limit });
-
-/** Up to `limit` messages older than `beforeSeq`, oldest first. */
-export const threadMessagesBefore = (
-  threadId: string,
-  beforeSeq: number,
-  limit: number,
-) =>
-  api<MessagePage>("ai_thread_messages_before", { threadId, beforeSeq, limit });
 
 /** Subscribe to the stream first, then call this and drop deltas with `seq <= live.seq`. */
 export const threadLive = (threadId: string) =>
@@ -703,18 +705,14 @@ export const undoTurnFiles = (
   paths: string[],
 ) => api<FilesUndoResult>("ai_turn_undo", { threadId, messageId, paths });
 
-import type { ThreadCommand, ThreadStreamEvent as StreamEvent } from "./types";
-
-/**
- * Subscribes `onEvent` to the running turn of a thread and returns its state so
- * far (drop deltas with `seq <= live.seq`), or null when no turn runs.
- */
-export const threadAttach = (threadId: string, onEvent: Channel<StreamEvent>) =>
-  api<ThreadLive | null>("ai_thread_attach", { threadId, onEvent });
+import type { ThreadCommand } from "./types";
 
 /** Copies sent attachments of a thread into unsent ones, so a failed turn can be resent. */
-export const copyAttachments = (threadId: string, ids: string[]) =>
-  api<Attachment[]>("ai_attachment_copy", { threadId, ids });
+export const copyAttachments = (
+  threadId: string,
+  ids: string[],
+  backend = localChat,
+) => backend.invoke<Attachment[]>("ai_attachment_copy", { threadId, ids });
 
 /** Stable error of `steerThread` when the message must be queued instead. */
 export const steerUnsupported = "steer_unsupported";

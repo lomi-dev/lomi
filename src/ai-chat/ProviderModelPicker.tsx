@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { api } from "../api";
+import { localChat, useChatBackend, type ChatBackend } from "./chat-backend";
 import { useT } from "../i18n";
 import type { CliAgent } from "../cli-agents";
 import { Check, ChevronDown } from "../icons";
@@ -13,28 +13,37 @@ export interface Choice {
   model: string;
 }
 
-const cliModels = new Map<CliAgent, Promise<CliModel[]>>();
+// Keyed by backend and CLI: a Host reports its own CLIs' models.
+const cliModels = new Map<string, Promise<CliModel[]>>();
 // Settled lists, read synchronously on mount to avoid an empty first render.
-const loadedCliModels = new Map<CliAgent, CliModel[]>();
-export const cachedCliModels = (cli: CliAgent) => loadedCliModels.get(cli);
-export function loadCliModels(cli: CliAgent, refresh = false) {
-  if (refresh) cliModels.delete(cli);
-  let models = cliModels.get(cli);
+const loadedCliModels = new Map<string, CliModel[]>();
+const modelsKey = (cli: CliAgent, backend: ChatBackend) =>
+  `${backend.key}\0${cli}`;
+export const cachedCliModels = (cli: CliAgent, backend = localChat) =>
+  loadedCliModels.get(modelsKey(cli, backend));
+export function loadCliModels(
+  cli: CliAgent,
+  refresh = false,
+  backend = localChat,
+) {
+  const key = modelsKey(cli, backend);
+  if (refresh) cliModels.delete(key);
+  let models = cliModels.get(key);
   if (!models) {
-    models = api<CliModel[]>("ai_cli_models", { cli }).then(
+    models = backend.invoke<CliModel[]>("ai_cli_models", { cli }).then(
       (list) => {
         // An empty list is usually transient (a CLI rewriting its model cache, a slow
         // probe), so it is not kept: the next load asks the CLI again.
-        if (list.length) loadedCliModels.set(cli, list);
-        else cliModels.delete(cli);
+        if (list.length) loadedCliModels.set(key, list);
+        else cliModels.delete(key);
         return list;
       },
       () => {
-        cliModels.delete(cli);
+        cliModels.delete(key);
         return [];
       },
     );
-    cliModels.set(cli, models);
+    cliModels.set(key, models);
   }
   return models;
 }
@@ -42,17 +51,21 @@ export function loadCliModels(cli: CliAgent, refresh = false) {
 /** Model ids offered for an entry; CLI lists come from the installed CLI. */
 export function useEntryModels(entry: ProviderEntry | undefined) {
   const cli = entry?.cli ?? null;
+  const backend = useChatBackend();
   const [fetched, setFetched] = useState<CliModel[]>(
-    () => (cli && loadedCliModels.get(cli)) || [],
+    () => (cli && cachedCliModels(cli, backend)) || [],
   );
   useEffect(() => {
     let live = true;
-    setFetched((cli && loadedCliModels.get(cli)) || []);
-    if (cli) void loadCliModels(cli).then((next) => live && setFetched(next));
+    setFetched((cli && cachedCliModels(cli, backend)) || []);
+    if (cli)
+      void loadCliModels(cli, false, backend).then(
+        (next) => live && setFetched(next),
+      );
     return () => {
       live = false;
     };
-  }, [cli]);
+  }, [cli, backend]);
   return cli
     ? pickableModels(
         applyModelPrefs(
@@ -70,24 +83,30 @@ interface ModelOption {
 
 /** Pickable models (with display names) for every entry, keyed by instance id. */
 function useModelGroups(entries: readonly ProviderEntry[], open: boolean) {
-  const [cli, setCli] = useState<Partial<Record<CliAgent, CliModel[]>>>(() =>
-    Object.fromEntries(loadedCliModels),
-  );
+  const backend = useChatBackend();
   const clis = [
     ...new Set(entries.flatMap((entry) => (entry.cli ? [entry.cli] : []))),
   ];
+  const [cli, setCli] = useState<Partial<Record<CliAgent, CliModel[]>>>(() =>
+    Object.fromEntries(
+      clis.flatMap((id) => {
+        const list = cachedCliModels(id, backend);
+        return list ? [[id, list]] : [];
+      }),
+    ),
+  );
   const key = clis.join(",");
   useEffect(() => {
     let live = true;
     for (const id of key ? (key.split(",") as CliAgent[]) : [])
-      void loadCliModels(id).then(
+      void loadCliModels(id, false, backend).then(
         (list) => live && setCli((current) => ({ ...current, [id]: list })),
       );
     return () => {
       live = false;
     };
     // Reopening the picker retries CLIs whose list was empty.
-  }, [key, open]);
+  }, [key, open, backend]);
   const groups = new Map<string, ModelOption[]>();
   for (const entry of entries) {
     if (!entry.cli) {

@@ -2625,7 +2625,6 @@
   "Read-only preview from the Host (first part of the file).": "Предпросмотр только для чтения с Host (начало файла).",
   "Read-only preview from the Host.": "Предпросмотр только для чтения с Host.",
   "Binary file — no preview.": "Двоичный файл — предпросмотр недоступен.",
-  "Connecting to chat…": "Подключение к чату…",
   "Remote workspace viewing is available in the desktop app.": "Просмотр удалённых рабочих областей доступен в настольном приложении.",
   "The identity, Remote API, and relay services are not configured in this build.": "Службы идентификации, Remote API и ретрансляции не настроены в этой сборке.",
   "Checking the signed-in Lomi account…": "Проверка учётной записи Lomi…",
@@ -2645,5 +2644,7 @@
   "The Host did not complete the change.": "Host не завершил изменение.",
   "This repository is no longer available on the Host.": "Этот репозиторий больше недоступен на Host.",
   "The Host offers no reference of {remote} for this action.": "Host не предлагает ссылку {remote} для этого действия.",
-  "The Host did not confirm the result. Refresh to see the current state before trying again.": "Host не подтвердил результат. Обновите, чтобы увидеть текущее состояние, прежде чем повторить попытку."
+  "The Host did not confirm the result. Refresh to see the current state before trying again.": "Host не подтвердил результат. Обновите, чтобы увидеть текущее состояние, прежде чем повторить попытку.",
+  "No chat provider is available on the Host.": "На Хосте нет доступного провайдера чата.",
+  "Attach the files again to send them to the Host.": "Прикрепите файлы снова, чтобы отправить их на Хост."
 }

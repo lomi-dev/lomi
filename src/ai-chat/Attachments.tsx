@@ -4,22 +4,24 @@ import { File, FileText, X } from "../icons";
 import { IconButton, Modal } from "../ui";
 import { formatSize } from "./attachment-size";
 import { attachmentPreview } from "./attachment-store";
+import { useChatBackend } from "./chat-backend";
 import type { Attachment } from "./types";
 
 function usePreview(attachment: Attachment) {
   const [url, setUrl] = useState<string>();
+  const backend = useChatBackend();
   useEffect(() => {
     setUrl(undefined);
     if (attachment.kind !== "image") return;
     let current = true;
-    attachmentPreview(attachment.id).then(
+    attachmentPreview(attachment.id, backend).then(
       (value) => current && setUrl(value),
       () => {},
     );
     return () => {
       current = false;
     };
-  }, [attachment.id, attachment.kind]);
+  }, [attachment.id, attachment.kind, backend]);
   return url;
 }
 

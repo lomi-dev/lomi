@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage } from "../api.ts";
+import { useChatBackend } from "./chat-backend.ts";
 import type { CliAgent } from "../cli-agents.ts";
 import { t, tp } from "../i18n.ts";
 import type {
@@ -156,60 +156,69 @@ export interface DetectResult {
 export const detectCliProviders = () =>
   api<DetectResult>("ai_providers_detect");
 
-// Last known values, so a remounted chat pane renders its final layout at once
-// instead of an empty composer while the requests below are in flight.
-let lastSettings: ChatSettings | undefined;
-let lastStatuses: CliStatuses = {};
+// Last known values per backend, so a remounted chat pane renders its final layout at
+// once instead of an empty composer while the requests below are in flight.
+const lastSettings = new Map<string, ChatSettings>();
+const lastStatuses = new Map<string, CliStatuses>();
 
 export function useChatProviders() {
-  const [settings, setSettings] = useState(() => lastSettings);
-  const [statuses, setStatuses] = useState(() => lastStatuses);
+  const backend = useChatBackend();
+  const { key } = backend;
+  const [settings, setSettings] = useState(() => lastSettings.get(key));
+  const [statuses, setStatuses] = useState(() => lastStatuses.get(key) ?? {});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const keepSettings = useCallback((next: ChatSettings) => {
-    if (!lastSettings || next.revision >= lastSettings.revision)
-      lastSettings = next;
-    setSettings((current) =>
-      !current || next.revision >= current.revision ? next : current,
-    );
-  }, []);
+  const keepSettings = useCallback(
+    (next: ChatSettings) => {
+      const last = lastSettings.get(key);
+      if (!last || next.revision >= last.revision) lastSettings.set(key, next);
+      setSettings((current) =>
+        !current || next.revision >= current.revision ? next : current,
+      );
+    },
+    [key],
+  );
   useEffect(() => {
     let live = true;
     const fail = (cause: unknown) => live && setError(errorMessage(cause));
-    const stop = listen<{ scope: string }>("ai-chat-changed", (event) => {
-      if (event.payload?.scope === "settings")
-        api<ChatSettings>("ai_chat_settings")
-          .then((next) => live && keepSettings(next))
-          .catch(fail);
+    const load = () =>
+      backend
+        .invoke<ChatSettings>("ai_chat_settings")
+        .then((next) => live && keepSettings(next))
+        .catch(fail);
+    const stop = backend.onChanged((payload) => {
+      if (payload?.scope === "settings") void load();
     });
-    api<ChatSettings>("ai_chat_settings")
-      .then((next) => live && keepSettings(next))
-      .catch(fail);
+    void load();
     return () => {
       live = false;
-      void stop.then((fn) => fn()).catch(() => {});
+      stop();
     };
-  }, [keepSettings]);
+  }, [backend, keepSettings]);
   const clis = (settings?.cliProviders ?? []).map((item) => item.cli).join();
-  const refreshStatus = useCallback(async (cli: CliAgent) => {
-    try {
-      const next = await api<CliStatus>("ai_cli_status", { cli });
-      lastStatuses = { ...lastStatuses, [cli]: next };
-      setStatuses((current) => ({ ...current, [cli]: next }));
-    } catch (cause) {
-      const failed: CliStatus = {
-        cli,
-        binaryPath: null,
-        version: null,
-        signedIn: null,
-        plan: null,
-        error: errorMessage(cause),
+  const refreshStatus = useCallback(
+    async (cli: CliAgent) => {
+      const keep = (status: CliStatus) => {
+        lastStatuses.set(key, { ...lastStatuses.get(key), [cli]: status });
+        setStatuses((current) => ({ ...current, [cli]: status }));
       };
-      lastStatuses = { ...lastStatuses, [cli]: failed };
-      setStatuses((current) => ({ ...current, [cli]: failed }));
-    }
-  }, []);
+      try {
+        keep(await backend.invoke<CliStatus>("ai_cli_status", { cli }));
+      } catch (cause) {
+        const failed: CliStatus = {
+          cli,
+          binaryPath: null,
+          version: null,
+          signedIn: null,
+          plan: null,
+          error: errorMessage(cause),
+        };
+        keep(failed);
+      }
+    },
+    [backend, key],
+  );
   // Statuses are queried on mount, when the CLI set changes and on window focus.
   useEffect(() => {
     const load = () => {
@@ -227,7 +236,7 @@ export function useChatProviders() {
       setBusy(true);
       setError("");
       try {
-        const next = await api<ChatSettings>(name, { request });
+        const next = await backend.invoke<ChatSettings>(name, { request });
         keepSettings(next);
         return next;
       } catch (cause) {
@@ -238,7 +247,7 @@ export function useChatProviders() {
         setBusy(false);
       }
     },
-    [keepSettings],
+    [backend, keepSettings],
   );
   const detect = useCallback(async () => {
     try {

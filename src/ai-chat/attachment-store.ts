@@ -1,18 +1,23 @@
 import { useCallback, useState } from "react";
-import { api, errorMessage } from "../api";
+import { errorMessage } from "../api";
+import { localChat, useChatBackend } from "./chat-backend";
 import type { Attachment } from "./types";
 
 // Pending attachments per tab, kept like drafts (in memory only).
 const pending = new Map<string, Attachment[]>();
 
-// Data URLs by attachment id; a failed lookup is evicted so it can retry.
+// Image URLs by backend and attachment id; a failed lookup is evicted so it can retry.
 const previews = new Map<string, Promise<string>>();
-export function attachmentPreview(id: string): Promise<string> {
-  let preview = previews.get(id);
+export function attachmentPreview(
+  id: string,
+  backend = localChat,
+): Promise<string> {
+  const key = `${backend.key}\0${id}`;
+  let preview = previews.get(key);
   if (!preview) {
-    preview = api<string>("ai_attachment_preview", { id });
-    preview.catch(() => previews.delete(id));
-    previews.set(id, preview);
+    preview = backend.invoke<string>("ai_attachment_preview", { id });
+    preview.catch(() => previews.delete(key));
+    previews.set(key, preview);
   }
   return preview;
 }
@@ -27,6 +32,8 @@ function readBase64(file: Blob): Promise<string> {
 }
 
 export function useAttachments(tabId: string) {
+  const backend = useChatBackend();
+  const api = backend.invoke.bind(backend);
   const [items, setItems] = useState(() => pending.get(tabId) ?? []);
   const [importing, setImporting] = useState(0);
   const [error, setError] = useState("");
@@ -56,14 +63,14 @@ export function useAttachments(tabId: string) {
   );
   const pick = useCallback(
     () => run(() => api<Attachment[]>("ai_attachment_pick")),
-    [run],
+    [run, backend],
   );
   const importPaths = useCallback(
     (paths: string[]) =>
       paths.length
         ? run(() => api<Attachment[]>("ai_attachment_import_paths", { paths }))
         : Promise.resolve(),
-    [run],
+    [run, backend],
   );
   const importImages = useCallback(
     (files: File[]) =>
@@ -77,14 +84,14 @@ export function useAttachments(tabId: string) {
           ),
         ),
       ),
-    [run],
+    [run, backend],
   );
   const remove = useCallback(
     (id: string) => {
       store((current) => current.filter((item) => item.id !== id));
       void api("ai_attachment_discard", { id }).catch(() => {});
     },
-    [store],
+    [store, backend],
   );
   /** Drops chips the backend has consumed by an accepted send. */
   const consume = useCallback(

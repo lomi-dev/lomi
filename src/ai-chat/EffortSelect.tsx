@@ -3,6 +3,7 @@ import type { CliAgent } from "../cli-agents";
 import { msg, t, useT } from "../i18n";
 import { Gauge } from "../icons";
 import Select from "../Select";
+import { localChat, useChatBackend, type ChatBackend } from "./chat-backend";
 import { cachedCliModels, loadCliModels } from "./ProviderModelPicker";
 import type { ProviderEntry } from "./types";
 
@@ -19,27 +20,42 @@ const effortLabel = (id: string) =>
     : id.charAt(0).toUpperCase() + id.slice(1);
 
 /** Reasoning efforts the CLI reports for a model; empty for API providers. */
-export const loadEfforts = (cli: CliAgent, model: string) =>
-  loadCliModels(cli).then(
+export const loadEfforts = (
+  cli: CliAgent,
+  model: string,
+  backend = localChat,
+) =>
+  loadCliModels(cli, false, backend).then(
     (models) => models.find((item) => item.id === model)?.efforts ?? [],
   );
 
-const cachedEfforts = (cli: CliAgent | null, model: string) =>
-  (cli && cachedCliModels(cli)?.find((item) => item.id === model)?.efforts) ||
+const cachedEfforts = (
+  cli: CliAgent | null,
+  model: string,
+  backend: ChatBackend,
+) =>
+  (cli &&
+    cachedCliModels(cli, backend)?.find((item) => item.id === model)
+      ?.efforts) ||
   [];
 
 export function useEfforts(entry: ProviderEntry | undefined, model: string) {
   const cli = entry?.cli ?? null;
-  const [efforts, setEfforts] = useState(() => cachedEfforts(cli, model));
+  const backend = useChatBackend();
+  const [efforts, setEfforts] = useState(() =>
+    cachedEfforts(cli, model, backend),
+  );
   useEffect(() => {
     let live = true;
-    setEfforts(cachedEfforts(cli, model));
+    setEfforts(cachedEfforts(cli, model, backend));
     if (cli && model)
-      void loadEfforts(cli, model).then((next) => live && setEfforts(next));
+      void loadEfforts(cli, model, backend).then(
+        (next) => live && setEfforts(next),
+      );
     return () => {
       live = false;
     };
-  }, [cli, model]);
+  }, [cli, model, backend]);
   return efforts;
 }
 

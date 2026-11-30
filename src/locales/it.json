@@ -2590,7 +2590,6 @@
   "Read-only preview from the Host (first part of the file).": "Anteprima in sola lettura dall’Host (prima parte del file).",
   "Read-only preview from the Host.": "Anteprima in sola lettura dall’Host.",
   "Binary file — no preview.": "File binario: nessuna anteprima.",
-  "Connecting to chat…": "Connessione alla chat…",
   "Remote workspace viewing is available in the desktop app.": "La visualizzazione delle aree di lavoro remote è disponibile nell’app desktop.",
   "The identity, Remote API, and relay services are not configured in this build.": "I servizi di identità, Remote API e relay non sono configurati in questa build.",
   "Checking the signed-in Lomi account…": "Verifica dell’account Lomi connesso…",
@@ -2610,5 +2609,7 @@
   "The Host did not complete the change.": "L’Host non ha completato la modifica.",
   "This repository is no longer available on the Host.": "Questo repository non è più disponibile sull’Host.",
   "The Host offers no reference of {remote} for this action.": "L’Host non offre alcun riferimento di {remote} per questa azione.",
-  "The Host did not confirm the result. Refresh to see the current state before trying again.": "L’Host non ha confermato il risultato. Aggiorna per vedere lo stato attuale prima di riprovare."
+  "The Host did not confirm the result. Refresh to see the current state before trying again.": "L’Host non ha confermato il risultato. Aggiorna per vedere lo stato attuale prima di riprovare.",
+  "No chat provider is available on the Host.": "Nessun provider di chat disponibile sull'Host.",
+  "Attach the files again to send them to the Host.": "Allega di nuovo i file per inviarli all'Host."
 }
