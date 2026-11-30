@@ -162,6 +162,20 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "Configure TAURI_SIGNING_PRIVATE_KEY before publishing."; exit 1; }
 
+      - name: require the Remote Host build configuration
+        shell: bash
+        env:
+          LOMI_HOST_IDENTITY_ORIGIN: ${{ vars.LOMI_HOST_IDENTITY_ORIGIN }}
+          LOMI_HOST_REMOTE_API_ORIGIN: ${{ vars.LOMI_HOST_REMOTE_API_ORIGIN }}
+          LOMI_HOST_RELAY_ENDPOINT: ${{ vars.LOMI_HOST_RELAY_ENDPOINT }}
+          LOMI_HOST_CLIENT_ID: ${{ vars.LOMI_HOST_CLIENT_ID }}
+          LOMI_HOST_REMOTE_WEB_ORIGIN: ${{ vars.LOMI_HOST_REMOTE_WEB_ORIGIN }}
+          LOMI_REMOTE_CONTRACT_HASH: ${{ vars.LOMI_REMOTE_CONTRACT_HASH }}
+        run: |
+          for name in LOMI_HOST_IDENTITY_ORIGIN LOMI_HOST_REMOTE_API_ORIGIN LOMI_HOST_RELAY_ENDPOINT LOMI_HOST_CLIENT_ID LOMI_HOST_REMOTE_WEB_ORIGIN LOMI_REMOTE_CONTRACT_HASH; do
+            test -n "${!name}" || { echo "Configure the repository variable $name before publishing."; exit 1; }
+          done
+
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -173,6 +187,12 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          LOMI_HOST_IDENTITY_ORIGIN: ${{ vars.LOMI_HOST_IDENTITY_ORIGIN }}
+          LOMI_HOST_REMOTE_API_ORIGIN: ${{ vars.LOMI_HOST_REMOTE_API_ORIGIN }}
+          LOMI_HOST_RELAY_ENDPOINT: ${{ vars.LOMI_HOST_RELAY_ENDPOINT }}
+          LOMI_HOST_CLIENT_ID: ${{ vars.LOMI_HOST_CLIENT_ID }}
+          LOMI_HOST_REMOTE_WEB_ORIGIN: ${{ vars.LOMI_HOST_REMOTE_WEB_ORIGIN }}
+          LOMI_REMOTE_CONTRACT_HASH: ${{ vars.LOMI_REMOTE_CONTRACT_HASH }}
         with:
           tauriScript: pnpm tauri
           tagName: v__VERSION__
@@ -182,10 +202,11 @@ jobs:
           prerelease: false
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
+          # `remote-host` enables Remote; its public pins come from repository variables.
           # The `stt` overlay adds the worker sidecar and the macOS
           # audio-input entitlement used with the hardened runtime.
           # The GPU overlay in matrix.args must follow it: it lists both workers.
-          args: --config src-tauri/tauri.stt.conf.json ${{ matrix.args }} --features stt -- --locked
+          args: --config src-tauri/tauri.stt.conf.json ${{ matrix.args }} --features stt,remote-host -- --locked
 
       - name: verify AppImage backend selection before publishing
         if: runner.os == 'Linux'
