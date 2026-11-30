@@ -189,7 +189,7 @@ export default function SettingsPanel({
             <TerminalSettingsPage />
           ) : page === "speech" ? (
             <Suspense fallback={<SettingsLoading title={t("Speech")} />}>
-              <SpeechSettingsPage onNavigate={setPage} />
+              <SpeechSettingsPage />
             </Suspense>
           ) : page === "themes" ? (
             <Suspense fallback={<SettingsLoading title={t("Themes")} />}>

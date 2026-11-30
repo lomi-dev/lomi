@@ -5,26 +5,22 @@ import { Channel } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, errorMessage, native } from "../api";
 import { formatBytes } from "../android/settings-model";
-import { ExternalLink } from "../icons";
+import { Download, ExternalLink, Trash2, X } from "../icons";
 import { useT } from "../i18n";
-import { formatShortcut } from "../keybindings";
-import { useKeybindings } from "../KeybindingsProvider";
-import type { SettingsPageId } from "../settings-pages";
 import {
   SettingRow,
   SettingsNotice,
   SettingsPage,
   SettingsSection,
 } from "../settings-ui";
-import { Modal } from "../ui";
+import { IconButton, Modal } from "../ui";
 import MicrophoneList from "./MicrophoneList";
+import VocabularyList from "./VocabularyList";
 import {
   chooseModel,
   chosenModel,
   livePreview,
-  MAX_VOCABULARY,
   setLivePreview,
-  setVocabulary,
   subscribeChosenModel,
   vocabulary,
 } from "./stt-preferences";
@@ -51,13 +47,44 @@ interface Progress {
   bytesPerSec: number;
 }
 
-export default function SpeechSettingsPage({
-  onNavigate,
+// Five-step scales over the catalog's measured CPU time per 30 s of speech
+// and word error rate; exact values stay in each rating's tooltip.
+const speedScore = (seconds: number | null) =>
+  seconds === null
+    ? 0
+    : 5 - [2.5, 4, 8, 22].filter((limit) => seconds > limit).length;
+const accuracyScore = (error: number | null) =>
+  error === null
+    ? 0
+    : 5 - [5, 7, 10, 15].filter((limit) => error > limit).length;
+
+function Rating({
+  label,
+  score,
+  detail,
 }: {
-  onNavigate: (page: SettingsPageId) => void;
+  label: string;
+  score: number;
+  detail: string;
 }) {
+  const { t } = useT();
+  const text = t("{label}: {score} of 5", { label, score });
+  return (
+    <span
+      className="speech-rating"
+      role="img"
+      aria-label={detail ? `${text}. ${detail}` : text}
+      title={detail || undefined}
+    >
+      {[1, 2, 3, 4, 5].map((step) => (
+        <span key={step} data-lit={step <= score || undefined} />
+      ))}
+    </span>
+  );
+}
+
+export default function SpeechSettingsPage() {
   const { t, tp, locale } = useT();
-  const keybindings = useKeybindings();
   const chosen = useSyncExternalStore(subscribeChosenModel, chosenModel);
   const vocabularyText = useSyncExternalStore(subscribeChosenModel, vocabulary);
   const preview = useSyncExternalStore(subscribeChosenModel, livePreview);
@@ -198,50 +225,59 @@ export default function SpeechSettingsPage({
         <MicrophoneList />
       </SettingsSection>
 
-      <SettingsSection
-        title={t("Speech model")}
-        description={t(
-          "Dictation runs locally. Audio never leaves this computer.",
-        )}
-        grouped={false}
-      >
-        {models.map((model) => {
-          const live = progress?.id === model.id ? progress : undefined;
-          const busy = model.state === "downloading" || live !== undefined;
-          const total = live?.total || model.size;
-          const bytes = live ? live.bytes : model.downloadedBytes;
-          const percent = Math.min(100, Math.floor((bytes / total) * 100));
-          const facts = [
-            languages(model.languages),
-            formatBytes(model.size),
-            model.errorPl !== null &&
-              t("Polish {error}% errors", { error: model.errorPl }),
-            model.errorEn !== null &&
-              t("English {error}% errors", { error: model.errorEn }),
-            model.cpuSecondsPer30s !== null &&
-              model.gpuSecondsPer30s !== null &&
-              t("~{cpu} s CPU / ~{gpu} s GPU per 30 s of speech", {
-                cpu: model.cpuSecondsPer30s,
-                gpu: model.gpuSecondsPer30s,
-              }),
-            model.license,
-          ].filter(Boolean);
-          return (
-            <div key={model.id} className="settings-group speech-model">
-              <SettingRow
-                stacked
-                label={
-                  <>
+      <SettingsSection title={t("Speech model")}>
+        <div className="speech-model speech-model-head" aria-hidden="true">
+          <span />
+          <span>{t("Model")}</span>
+          <span>{t("Speed")}</span>
+          <span>{t("Accuracy")}</span>
+          <span />
+        </div>
+        <ul className="speech-model-list">
+          {models.map((model) => {
+            const live = progress?.id === model.id ? progress : undefined;
+            const busy = model.state === "downloading" || live !== undefined;
+            const total = live?.total || model.size;
+            const bytes = live ? live.bytes : model.downloadedBytes;
+            const percent = Math.min(100, Math.floor((bytes / total) * 100));
+            const errorRates = [
+              model.errorPl !== null &&
+                t("Polish {error}% errors", { error: model.errorPl }),
+              model.errorEn !== null &&
+                t("English {error}% errors", { error: model.errorEn }),
+            ]
+              .filter(Boolean)
+              .join(", ");
+            const timing =
+              model.cpuSecondsPer30s !== null && model.gpuSecondsPer30s !== null
+                ? t("~{cpu} s CPU / ~{gpu} s GPU per 30 s of speech", {
+                    cpu: model.cpuSecondsPer30s,
+                    gpu: model.gpuSecondsPer30s,
+                  })
+                : "";
+            return (
+              <li key={model.id} className="speech-model">
+                {model.state === "ready" && !busy ? (
+                  <input
+                    type="radio"
+                    name="speech-model"
+                    aria-label={t("Use {name}", { name: model.name })}
+                    checked={effective?.id === model.id}
+                    onChange={() => chooseModel(model.id)}
+                  />
+                ) : (
+                  <span />
+                )}
+                <div className="speech-model-name">
+                  <span className="speech-model-title">
                     {model.name}
                     {model.id === recommended && (
                       <span className="speech-badge">{t("Recommended")}</span>
                     )}
-                  </>
-                }
-                description={
-                  <>
-                    {facts.join(" · ")}
-                    {" · "}
+                  </span>
+                  <span className="speech-meta speech-model-meta">
+                    <span>{languages(model.languages)}</span>
+                    <span>{model.license}</span>
                     <button
                       type="button"
                       className="speech-link"
@@ -250,11 +286,70 @@ export default function SpeechSettingsPage({
                       {t("Source")}
                       <ExternalLink size={12} aria-hidden="true" />
                     </button>
-                  </>
-                }
-              >
+                  </span>
+                </div>
+                <Rating
+                  label={t("Speed")}
+                  score={speedScore(model.cpuSecondsPer30s)}
+                  detail={timing}
+                />
+                <Rating
+                  label={t("Accuracy")}
+                  score={accuracyScore(
+                    (locale === "pl" ? model.errorPl : null) ?? model.errorEn,
+                  )}
+                  detail={errorRates}
+                />
+                <div className="speech-model-action">
+                  {busy ? (
+                    <>
+                      <span className="speech-meta">
+                        {live?.phase === "verifying"
+                          ? t("Verifying…")
+                          : `${percent}%`}
+                      </span>
+                      <IconButton
+                        title={t("Cancel download")}
+                        onClick={() => void cancel(model.id)}
+                      >
+                        <X size={16} />
+                      </IconButton>
+                    </>
+                  ) : model.state === "ready" ? (
+                    <>
+                      <span className="speech-meta">
+                        {formatBytes(model.size)}
+                      </span>
+                      <IconButton
+                        title={t("Delete {name}", { name: model.name })}
+                        onClick={() => setDeleting(model)}
+                      >
+                        <Trash2 size={16} />
+                      </IconButton>
+                    </>
+                  ) : (
+                    <>
+                      <span className="speech-meta">
+                        {formatBytes(model.size)}
+                      </span>
+                      <IconButton
+                        title={
+                          model.state === "partial"
+                            ? t("Resume download of {name}", {
+                                name: model.name,
+                              })
+                            : t("Download {name}", { name: model.name })
+                        }
+                        disabled={progress !== undefined}
+                        onClick={() => void download(model.id)}
+                      >
+                        <Download size={16} />
+                      </IconButton>
+                    </>
+                  )}
+                </div>
                 {busy && (
-                  <div className="speech-progress">
+                  <div className="speech-model-detail">
                     <progress
                       aria-label={t("Download progress for {title}", {
                         title: model.name,
@@ -262,101 +357,33 @@ export default function SpeechSettingsPage({
                       max={live ? total || undefined : undefined}
                       value={live && total ? bytes : undefined}
                     />
-                    {live && (
+                    {live && live.phase !== "verifying" && (
                       <span className="speech-meta">
-                        {live.phase === "verifying"
-                          ? t("Verifying…")
-                          : t("{percent}% · {done} of {total} · {speed}/s", {
-                              percent,
-                              done: formatBytes(bytes),
-                              total: formatBytes(total),
-                              speed: formatBytes(live.bytesPerSec),
-                            })}
+                        {t("{done} of {total}, {speed}/s", {
+                          done: formatBytes(bytes),
+                          total: formatBytes(total),
+                          speed: formatBytes(live.bytesPerSec),
+                        })}
                       </span>
                     )}
                   </div>
                 )}
                 {errors[model.id] && (
-                  <p className="speech-error" role="alert">
+                  <p className="speech-model-detail speech-error" role="alert">
                     {errors[model.id]}
                   </p>
                 )}
-                <div className="speech-actions">
-                  {busy ? (
-                    <button
-                      type="button"
-                      className="button"
-                      onClick={() => void cancel(model.id)}
-                    >
-                      {t("Cancel")}
-                    </button>
-                  ) : model.state === "ready" ? (
-                    <>
-                      <label className="speech-use">
-                        <input
-                          type="radio"
-                          name="speech-model"
-                          checked={effective?.id === model.id}
-                          onChange={() => chooseModel(model.id)}
-                        />
-                        {t("Use")}
-                      </label>
-                      <button
-                        type="button"
-                        className="button button-danger"
-                        onClick={() => setDeleting(model)}
-                      >
-                        {t("Delete")}
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="button"
-                      disabled={progress !== undefined}
-                      onClick={() => void download(model.id)}
-                    >
-                      {model.state === "partial" ? t("Resume") : t("Download")}
-                    </button>
-                  )}
-                </div>
-              </SettingRow>
-            </div>
-          );
-        })}
+              </li>
+            );
+          })}
+        </ul>
       </SettingsSection>
 
       <SettingsSection
         title={t("Vocabulary")}
-        description={t(
-          "Names and terms dictation should spell your way, one per line. After “=”, list how they get misheard: Tauri = tory, tałri",
-        )}
+        count={vocabularyCount || undefined}
       >
-        <SettingRow
-          stacked
-          label={t("Words and phrases")}
-          htmlFor="speech-vocabulary"
-          description={
-            vocabularyCount > MAX_VOCABULARY
-              ? t("Only the first {max} lines are used.", {
-                  max: MAX_VOCABULARY,
-                })
-              : t("{count} of {max}", {
-                  count: vocabularyCount,
-                  max: MAX_VOCABULARY,
-                })
-          }
-        >
-          <textarea
-            id="speech-vocabulary"
-            className="speech-vocabulary"
-            rows={6}
-            spellCheck={false}
-            value={vocabularyText}
-            placeholder={"Lomi\nTauri = tory\ncommit = co mit"}
-            onChange={(event) => setVocabulary(event.target.value)}
-          />
-        </SettingRow>
+        <VocabularyList />
       </SettingsSection>
 
       <SettingsSection title={t("Dictation")}>
@@ -375,22 +402,6 @@ export default function SpeechSettingsPage({
             checked={preview}
             onChange={(event) => setLivePreview(event.target.checked)}
           />
-        </SettingRow>
-        <SettingRow
-          label={t("Dictation shortcut")}
-          description={t("Tap to start and stop, or hold to talk.")}
-        >
-          <kbd>
-            {formatShortcut(keybindings.bindings.toggleDictation ?? null) ||
-              t("Not set")}
-          </kbd>
-          <button
-            type="button"
-            className="button"
-            onClick={() => onNavigate("keybinds")}
-          >
-            {t("Change in Keybinds")}
-          </button>
         </SettingRow>
       </SettingsSection>
 

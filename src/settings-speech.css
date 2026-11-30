@@ -1,7 +1,81 @@
-/* Settings → Speech: model cards. */
-.speech-settings-page .settings-section-body:not(.settings-group) {
+/* Settings → Speech: model table. */
+.speech-settings-page .settings-group > .speech-model-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.speech-model {
   display: grid;
-  gap: 12px;
+  grid-template-columns: 20px minmax(0, 1fr) 76px 76px 128px;
+  align-items: center;
+  column-gap: var(--space-16);
+  row-gap: var(--space-8);
+  min-height: 56px;
+  padding: var(--space-8) var(--space-24);
+}
+.speech-model + .speech-model,
+.speech-model-head + .speech-model-list > .speech-model:first-child {
+  border-top: var(--border-width) solid var(--sheet-line);
+}
+.speech-model-head {
+  min-height: 36px;
+  color: var(--color-muted-text);
+  font-size: var(--font-size-13);
+}
+.speech-model input[type="radio"] {
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+.speech-model-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-12);
+}
+.speech-model-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.speech-model-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-14);
+}
+.speech-model-title .speech-badge {
+  margin-left: 0;
+}
+.speech-rating {
+  display: flex;
+  gap: 3px;
+}
+.speech-rating > span {
+  flex: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-muted-text) 30%, transparent);
+}
+.speech-rating > span[data-lit] {
+  background: var(--color-background-text);
+}
+.speech-model-action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  font-variant-numeric: tabular-nums;
+}
+.speech-model-detail {
+  display: grid;
+  grid-column: 2 / -1;
+  gap: 4px;
+  margin: 0;
+}
+.speech-model-detail progress {
+  width: 100%;
 }
 .speech-badge {
   margin-left: 8px;
@@ -25,14 +99,6 @@
 .speech-link:hover {
   text-decoration: underline;
 }
-.speech-progress {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-}
-.speech-progress progress {
-  width: 100%;
-}
 .speech-meta {
   color: var(--color-muted-text);
   font-size: var(--font-size-13);
@@ -40,16 +106,6 @@
 .speech-error {
   margin: 0;
   color: var(--color-error);
-}
-.speech-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.speech-use {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 /* Input: microphone priority list, volume and level test. */
@@ -139,10 +195,67 @@
     transition: none;
   }
 }
-.speech-vocabulary {
+/* Vocabulary: add form, then one row per term with its misheard forms. */
+.speech-vocabulary-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-16) var(--space-24);
+}
+.speech-settings-page .speech-vocabulary-add .button {
+  min-height: 36px;
+}
+.speech-vocabulary-add input {
   width: 100%;
-  min-height: 120px;
-  padding: var(--space-8) var(--space-12);
-  font-family: var(--font-family-mono);
-  resize: vertical;
+  min-width: 0;
+}
+.speech-settings-page .settings-group > .speech-vocabulary-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.speech-vocabulary-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 48px;
+  padding: var(--space-6) var(--space-24);
+  border-top: var(--border-width) solid var(--sheet-line);
+}
+.speech-vocabulary-entry[data-unused] {
+  opacity: 0.5;
+}
+.speech-vocabulary-term {
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-14);
+}
+.speech-vocabulary-heard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.speech-chip {
+  padding: 1px var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-container-high);
+  color: var(--color-surface-variant-text);
+  font-size: var(--font-size-13);
+  overflow-wrap: anywhere;
+}
+/* Hint under the add form, part of the same block. */
+.speech-vocabulary-empty {
+  margin: calc(-1 * var(--space-8)) 0 0;
+  padding: 0 var(--space-24) var(--space-16);
+  color: var(--color-muted-text);
+  font-size: var(--font-size-13);
+}
+.speech-vocabulary-note {
+  margin: 0;
+  padding: var(--space-12) var(--space-24);
+  border-top: var(--border-width) solid var(--sheet-line);
+  color: var(--color-muted-text);
+  font-size: var(--font-size-13);
 }

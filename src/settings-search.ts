@@ -830,17 +830,7 @@ const speech = build(
       "dictation, whisper, parakeet, download, delete, language, offline",
       [],
     ],
-    [
-      msg("Shortcut"),
-      "keybinding, hotkey",
-      [
-        [
-          msg("Dictation shortcut"),
-          msg("Tap to start and stop, or hold to talk."),
-          "toggle dictation, push to talk, hold to talk",
-        ],
-      ],
-    ],
+    [msg("Vocabulary"), "words, terms, names, misheard, spelling", []],
   ],
 );
 
