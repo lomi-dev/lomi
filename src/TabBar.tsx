@@ -52,6 +52,8 @@ interface Props {
   stripRef?: RefObject<HTMLDivElement | null>;
   modified?: ReadonlySet<string>;
   settings?: SettingsTabControl;
+  /** The new-tab button opens a terminal directly (remote workspaces offer nothing else). */
+  terminalOnly?: boolean;
 }
 
 export interface SettingsTabControl {
@@ -121,6 +123,7 @@ export default function TabBar({
   mergeContainer,
   stripRef,
   modified = new Set<string>(),
+  terminalOnly = false,
   settings,
 }: Props) {
   const { t } = useT();
@@ -395,9 +398,13 @@ export default function TabBar({
           )}
           <IconButton
             title={newTabTitle}
-            aria-haspopup="menu"
+            aria-haspopup={terminalOnly ? undefined : "menu"}
             aria-expanded={!!newMenu}
             onClick={(event) => {
+              if (terminalOnly) {
+                onNew();
+                return;
+              }
               newButton.current = event.currentTarget;
               dismissMenu();
               const bounds = event.currentTarget.getBoundingClientRect();

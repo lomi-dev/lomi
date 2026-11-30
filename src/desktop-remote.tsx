@@ -14,8 +14,8 @@ import { DesktopTunnelView } from "./desktop-tunnel-view";
 type DesktopRemoteProps = { available: boolean } & (
   | { entry: "selector"; initialTarget?: never }
   | {
-      /** A workspace window (`workspace`) fills the viewport; `stage` fills its container. */
-      entry: "workspace" | "stage";
+      /** A workspace window fills the viewport. */
+      entry: "workspace";
       initialTarget: (RemoteViewReference & { threadId?: string }) | undefined;
     }
 );
@@ -148,12 +148,7 @@ export function DesktopRemote({
     <div
       className="desktop-remote"
       style={{
-        height:
-          entry === "workspace"
-            ? "100dvh"
-            : entry === "stage"
-              ? "100%"
-              : "75dvh",
+        height: entry === "workspace" ? "100dvh" : "75dvh",
       }}
     >
       <DesktopTunnelView client={core} target={initialTarget} />

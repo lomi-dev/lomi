@@ -87,7 +87,11 @@ function LiveTerminal({
     terminalFor(pane, profile, undefined, undefined, sharedHost),
   );
   runtime.configureSharedHostBinding(sharedHost);
-  useEffect(() => runtime.setSharedHostFocused(active), [active, runtime]);
+  useEffect(() => {
+    runtime.setSharedHostFocused(active);
+    // An unmounted pane (another tab or workspace) gives its Host control lease back.
+    return () => runtime.setSharedHostFocused(false);
+  }, [active, runtime]);
   const snapshot = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot);
   const terminalAgents = useSyncExternalStore(
     subscribeTerminalAgents,

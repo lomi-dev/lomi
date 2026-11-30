@@ -1,0 +1,407 @@
+import type { Terminal } from "@xterm/xterm";
+import { t } from "./i18n";
+import { GridPainter } from "./remote-terminal-paint";
+import { TerminalGridModel } from "../../remote-web/src/terminal-grid-model";
+import {
+  TunnelTerminalChannel,
+  type HostTunnel,
+} from "../../remote-web/src/core/tunnel";
+import type { TerminalMessage } from "../../remote-web/src/core/terminal-message";
+
+/** A Host pane shown by a desktop terminal runtime (the tunnel replaces the local PTY). */
+export interface RemoteTerminalBinding {
+  tunnel: HostTunnel;
+  workspaceId: string;
+  paneId: string;
+  /** The Host's pane state (`running`, `starting`, `exited`, ...). */
+  state: string;
+  session: { sessionId: string; sessionEpoch: string } | null;
+}
+
+/** What the session reports back to its `TerminalRuntime`. */
+export interface RemoteTerminalView {
+  readonly terminal: Terminal;
+  status(
+    status: "starting" | "running" | "exited" | "error",
+    error?: string,
+  ): void;
+  report(message: string): void;
+  /** Fits xterm to its container; a changed size is sent through `resize`. */
+  fit(): void;
+}
+
+/** Input waiting for the Host's acknowledgement of the previous batch. */
+const INPUT_LIMIT = 64 * 1024;
+const ATTACH_RETRIES = 3;
+const encoder = new TextEncoder();
+const errorCode = (error: unknown) =>
+  error instanceof Error && /^[A-Z][A-Z0-9_]{0,79}$/.test(error.message)
+    ? error.message
+    : "TERMINAL_FAILED";
+
+/**
+ * One Host terminal on xterm over the device tunnel: a `terminal` stream whose grid messages
+ * feed Remote Web's `TerminalGridModel`, painted onto xterm at most once per frame. The
+ * control lease follows focus; input is sent in order, one batch in flight, and an
+ * unconfirmed batch is reported, never sent again. A closed stream reattaches on the same
+ * xterm when the tunnel reopens.
+ */
+export class RemoteTerminal {
+  private channel?: TunnelTerminalChannel;
+  private model = new TerminalGridModel();
+  private painter = new GridPainter();
+  private generation = 0;
+  private started = false;
+  private disposed = false;
+  private reported = "";
+  private claimRetries = 0;
+  private reset = true;
+  private frame = 0;
+  private writing = false;
+  private dirty = false;
+  private focused = false;
+  private controlled = false;
+  private claiming = false;
+  private exited = false;
+  private attempts = 0;
+  private handledOpens = 0;
+  private input: Uint8Array[] = [];
+  private inputBytes = 0;
+  private sending = false;
+  private readonly unsubscribe: () => void;
+
+  constructor(
+    private binding: RemoteTerminalBinding,
+    private readonly view: RemoteTerminalView,
+  ) {
+    this.unsubscribe = binding.tunnel.subscribe(() => this.tunnelChanged());
+    this.setInput();
+  }
+
+  start() {
+    if (this.started) return;
+    this.started = true;
+    void this.attach();
+  }
+
+  /** A new Host snapshot of the pane: a new session (restart) attaches it. */
+  configure(binding: RemoteTerminalBinding) {
+    const previous = this.binding.session;
+    this.binding = binding;
+    if (
+      this.started &&
+      (previous?.sessionId !== binding.session?.sessionId ||
+        previous?.sessionEpoch !== binding.session?.sessionEpoch ||
+        (!binding.session && binding.state !== this.lastState))
+    )
+      void this.attach();
+    this.lastState = binding.state;
+  }
+  private lastState = "";
+
+  /** Restart after an attach error: the same session, a new stream. */
+  reconnect() {
+    this.attempts = 0;
+    void this.attach();
+  }
+
+  focus(focused: boolean) {
+    if (this.focused === focused) return;
+    this.focused = focused;
+    if (focused) void this.claim();
+    else this.release();
+  }
+
+  write(data: string) {
+    if (!this.channel || !this.controlled)
+      throw new Error(
+        t("Terminal input is not active yet; the input was not sent."),
+      );
+    const bytes = encoder.encode(data);
+    if (this.inputBytes + bytes.length > INPUT_LIMIT)
+      throw new Error(
+        t(
+          "Too much input is waiting for the Host; the latest input was not sent.",
+        ),
+      );
+    this.input.push(bytes);
+    this.inputBytes += bytes.length;
+    void this.pump();
+  }
+
+  resize(cols: number, rows: number) {
+    if (!this.channel || !this.controlled) return;
+    void this.channel.resize(cols, rows).catch(() => {});
+  }
+
+  /** xterm was fitted to its container: without control the Host's size stays, so its grid is painted again. */
+  fitted() {
+    if (!this.controlled) this.schedule();
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.generation++;
+    cancelAnimationFrame(this.frame);
+    this.unsubscribe();
+    this.dropInput();
+    const channel = this.channel;
+    this.channel = undefined;
+    // Closing the stream ends the lease; the Host process keeps running.
+    void channel?.close();
+  }
+
+  private async attach() {
+    const generation = ++this.generation;
+    const previous = this.channel;
+    this.channel = undefined;
+    this.controlled = false;
+    this.claiming = false;
+    this.dropInput();
+    this.setInput();
+    void previous?.close();
+    const { tunnel, workspaceId, paneId, session, state } = this.binding;
+    if (!session) {
+      this.exited = true;
+      this.status(
+        state === "starting" || state === "publishing" ? "starting" : "exited",
+      );
+      return;
+    }
+    this.exited = false;
+    try {
+      await tunnel.open();
+      if (generation !== this.generation) return;
+      this.handledOpens = tunnel.getView().opens;
+      const channel = new TunnelTerminalChannel(tunnel, workspaceId, {
+        paneId,
+        sessionEpoch: session.sessionEpoch,
+      });
+      this.channel = channel;
+      this.model = new TerminalGridModel();
+      this.reset = true;
+      channel.onClose(() => this.closed(generation));
+      channel.onTerminal((message) => this.message(generation, message));
+      await channel.attach();
+      if (generation !== this.generation) return;
+      // OPEN and the claim go out back to back: the Host holds the claim until the snapshot is sent.
+      if (this.focused) void this.claim();
+    } catch (error) {
+      if (generation !== this.generation || this.disposed) return;
+      this.channel = undefined;
+      // A closed tunnel reattaches when it reopens.
+      if (tunnel.isOpen) this.retry(generation, errorCode(error));
+    }
+  }
+
+  /** A failed or closed stream is opened again a few times with backoff, then reported. */
+  private retry(generation: number, code: string) {
+    if (++this.attempts <= ATTACH_RETRIES) {
+      setTimeout(() => {
+        if (generation === this.generation && !this.disposed)
+          void this.attach();
+      }, 1_000 * this.attempts);
+      return;
+    }
+    this.status(
+      "error",
+      t(
+        "The Host terminal could not be opened ({code}). Restart connects again.",
+        { code },
+      ),
+    );
+  }
+
+  private message(generation: number, message: TerminalMessage) {
+    if (generation !== this.generation || this.disposed) return;
+    let event;
+    try {
+      event = this.model.apply(message);
+    } catch {
+      // The stream cannot continue (gap, malformed): a new stream starts with a snapshot.
+      void this.attach();
+      return;
+    }
+    if (event.type === "grid") {
+      if (message.kind === 1) {
+        this.reset = true;
+        this.attempts = 0;
+      }
+      this.schedule();
+    } else if (event.type === "exit") {
+      this.exited = true;
+      this.controlled = false;
+      this.setInput();
+      this.status("exited");
+    } else if (event.type === "control" && !event.controlled) {
+      // Another device took control, or the owner just approved this one: claim again while focused.
+      if (this.controlled) {
+        this.controlled = false;
+        this.setInput();
+        if (this.focused)
+          setTimeout(() => {
+            if (generation === this.generation) void this.claim();
+          }, 1_000);
+      }
+    }
+  }
+
+  private closed(generation: number) {
+    if (generation !== this.generation || this.disposed) return;
+    this.channel = undefined;
+    this.controlled = false;
+    this.claiming = false;
+    this.dropInput();
+    this.setInput();
+    // The Host closes the stream behind an exit; a lost tunnel reattaches on reopen.
+    if (this.exited || !this.binding.tunnel.isOpen) return;
+    this.retry(generation, "CHANNEL_CLOSED");
+  }
+
+  private tunnelChanged() {
+    const view = this.binding.tunnel.getView();
+    if (
+      !this.started ||
+      this.disposed ||
+      this.exited ||
+      view.phase !== "open" ||
+      view.opens <= this.handledOpens ||
+      this.channel
+    )
+      return;
+    this.handledOpens = view.opens;
+    this.attempts = 0;
+    void this.attach();
+  }
+
+  private status(
+    status: "starting" | "running" | "exited" | "error",
+    error?: string,
+  ) {
+    const key = `${status}:${error ?? ""}`;
+    if (key === this.reported) return;
+    this.reported = key;
+    this.view.status(status, error);
+  }
+
+  private schedule() {
+    this.dirty = true;
+    if (!this.frame && !this.writing)
+      this.frame = requestAnimationFrame(() => this.paint());
+  }
+
+  /** One paint per frame and one write in xterm's queue: output never piles up behind the parser. */
+  private paint() {
+    this.frame = 0;
+    if (this.disposed) return;
+    const grid = this.model.snapshot();
+    if (grid.cols < 1 || grid.rows < 1) return;
+    const terminal = this.view.terminal;
+    if (
+      this.reset ||
+      terminal.cols !== grid.cols ||
+      terminal.rows !== grid.rows
+    ) {
+      terminal.reset();
+      if (terminal.cols !== grid.cols || terminal.rows !== grid.rows)
+        terminal.resize(Math.max(2, grid.cols), Math.max(1, grid.rows));
+      this.painter = new GridPainter();
+      this.reset = false;
+    }
+    this.dirty = false;
+    this.writing = true;
+    terminal.write(this.painter.paint(grid), () => {
+      this.writing = false;
+      if (!this.exited) this.status("running");
+      if (this.dirty) this.schedule();
+    });
+  }
+
+  private async claim() {
+    const channel = this.channel;
+    if (!channel || this.claiming || this.controlled || this.exited) return;
+    this.claiming = true;
+    try {
+      const result = await channel.claim();
+      if (channel !== this.channel) return;
+      if (result.type !== "result") {
+        // The Host may need a moment after the owner's approval: ask again a few times.
+        if (this.focused && ++this.claimRetries <= 3)
+          setTimeout(() => {
+            if (channel === this.channel) void this.claim();
+          }, 1_000 * this.claimRetries);
+        return;
+      }
+      this.claimRetries = 0;
+      if (!this.focused) {
+        await channel.release().catch(() => {});
+        return;
+      }
+      this.controlled = true;
+      this.setInput();
+      // The Host takes this view's size once it controls the terminal.
+      this.view.fit();
+    } catch {
+      // A refused or lost claim leaves the pane read-only; focus claims again.
+    } finally {
+      if (channel === this.channel) this.claiming = false;
+    }
+  }
+
+  private release() {
+    const channel = this.channel;
+    if (!channel || !this.controlled) return;
+    this.controlled = false;
+    this.setInput();
+    this.dropInput();
+    void channel.release().catch(() => {});
+  }
+
+  private async pump() {
+    const channel = this.channel;
+    if (this.sending || !channel) return;
+    this.sending = true;
+    try {
+      while (this.input.length && channel === this.channel) {
+        const parts = this.input.splice(0);
+        this.inputBytes = 0;
+        const batch = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+        let at = 0;
+        for (const part of parts) {
+          batch.set(part, at);
+          at += part.length;
+        }
+        try {
+          await channel.input(batch);
+        } finally {
+          batch.fill(0);
+        }
+      }
+    } catch {
+      if (channel === this.channel && !this.disposed) {
+        this.dropInput();
+        this.controlled = false;
+        this.setInput();
+        this.view.report(
+          t(
+            "Terminal input could not be confirmed by the Host and was not sent again.",
+          ),
+        );
+        if (this.focused) void this.claim();
+      }
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  private dropInput() {
+    for (const part of this.input) part.fill(0);
+    this.input = [];
+    this.inputBytes = 0;
+  }
+
+  private setInput() {
+    this.view.terminal.options.disableStdin = !this.controlled;
+  }
+}

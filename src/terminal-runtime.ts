@@ -56,6 +56,8 @@ import {
   sharedHostTerminalAliases,
   sharedWorkspaceState,
 } from "./shared-host";
+import { RemoteTerminal } from "./remote-terminal";
+import type { RemoteTerminalBinding } from "./remote-terminal";
 import type {
   SharedHostEvent,
   SharedHostLease,
@@ -246,6 +248,8 @@ export class TerminalRuntime {
   private hostResizePending?: { cols: number; rows: number };
   private hostResizing = false;
   private hostAckChain: Promise<void> = Promise.resolve();
+  /** A Host pane over the device tunnel instead of a local PTY. */
+  private remote?: RemoteTerminal;
 
   constructor(
     readonly paneId: string,
@@ -484,6 +488,17 @@ export class TerminalRuntime {
           : t("No matches"),
       }),
     );
+    const remote = remoteBindings.get(paneId);
+    if (remote && !this.agentStarted && !cliLaunch && !accountId)
+      this.remote = new RemoteTerminal(remote, {
+        terminal: this.terminal,
+        status: (status, error) => {
+          if (status === "running") this.receivedOutput = true;
+          this.update({ status, error: error ?? null });
+        },
+        report: reportError,
+        fit: () => this.scheduleFit(),
+      });
   }
 
   private readonly applyTheme = () => {
@@ -886,6 +901,7 @@ export class TerminalRuntime {
         rows: this.terminal.rows,
       };
       void this.resize();
+      this.remote?.fitted();
     }
   }
 
@@ -901,7 +917,8 @@ export class TerminalRuntime {
         const size = this.pendingResize;
         this.pendingResize = undefined;
         try {
-          if (this.hostBinding) await this.resizeSharedHost(size);
+          if (this.remote) this.remote.resize(size.cols, size.rows);
+          else if (this.hostBinding) await this.resizeSharedHost(size);
           else await api("resize_terminal", { id: this.sessionId, ...size });
         } catch (error) {
           if (!this.disposed && this.snapshot.status === "running")
@@ -950,6 +967,10 @@ export class TerminalRuntime {
         // Docking or a remount can replace initialization while fonts load.
       } while (renderer !== this.rendererPromise);
       if (this.disposed) return;
+      if (this.remote) {
+        this.remote.start();
+        return;
+      }
       if (this.hostBinding) {
         try {
           await this.startSharedHost();
@@ -1410,7 +1431,24 @@ export class TerminalRuntime {
     }
   }
 
+  get isRemote() {
+    return !!this.remote;
+  }
+
+  configureRemote(binding: RemoteTerminalBinding) {
+    this.remote?.configure(binding);
+  }
+
+  /** Restart of a remote pane whose stream failed: attach the same Host session again. */
+  reconnectRemote() {
+    this.remote?.reconnect();
+  }
+
   setSharedHostFocused(focused: boolean) {
+    if (this.remote) {
+      this.remote.focus(focused);
+      return;
+    }
     if (!this.hostBinding || this.disposed || this.hostFocused === focused)
       return;
     this.hostFocused = focused;
@@ -1648,6 +1686,10 @@ export class TerminalRuntime {
   }
 
   private async writeInput(data: string, human = true) {
+    if (this.remote) {
+      this.remote.write(data);
+      return;
+    }
     if (this.hostBinding) {
       await this.sendSharedHostInput(data);
       return;
@@ -1728,7 +1770,7 @@ export class TerminalRuntime {
     )
       return Promise.resolve();
     return this.queueInput(async () => {
-      if (this.hostBinding) {
+      if (this.hostBinding || this.remote) {
         const text = await readText();
         if (this.disposed || text === null) return;
         this.pasteOutput = [];
@@ -1875,6 +1917,7 @@ export class TerminalRuntime {
       this.hostAssembler?.dispose();
       this.hostAssembler = undefined;
     }
+    this.remote?.dispose();
     window.removeEventListener(themeAppliedEvent, this.applyTheme);
     this.disposed = true;
     removeTerminalAgentState(this.paneId);
@@ -1883,7 +1926,7 @@ export class TerminalRuntime {
     clearTimeout(this.ackTimer);
     this.listeners.clear();
     this.terminal.dispose();
-    if (this.hostBinding) return;
+    if (this.hostBinding || this.remote) return;
     if (!this.nativeCloseComplete)
       void this.startPromise?.finally(() =>
         api("close_terminal", { id: this.sessionId }).catch((error) =>
@@ -2059,6 +2102,15 @@ export function terminalFor(
   return runtime;
 }
 export const runningTerminal = (id: string) => runtimes.get(id);
+const remoteBindings = new Map<string, RemoteTerminalBinding>();
+/** Binds a pane id to a Host pane; a runtime created for it later shows that pane. */
+export function bindRemoteTerminal(binding: RemoteTerminalBinding) {
+  remoteBindings.set(binding.paneId, binding);
+  runtimes.get(binding.paneId)?.configureRemote(binding);
+}
+export function unbindRemoteTerminals(ids: Iterable<string>) {
+  for (const id of ids) remoteBindings.delete(id);
+}
 export function isAgentTerminal(id: string) {
   const runtime = runtimes.get(id);
   return isAgentTerminalState({
@@ -2089,8 +2141,10 @@ export async function terminalsWithProcesses(ids?: readonly string[]) {
     (runtime) => !ids || ids.includes(runtime.paneId),
   );
   await Promise.all(selected.map((runtime) => runtime.prepareCloseCheck()));
+  // Host processes keep running when a remote pane closes its view.
   const running = selected.filter(
-    (runtime) => runtime.getSnapshot().status === "running",
+    (runtime) =>
+      !runtime.isRemote && runtime.getSnapshot().status === "running",
   );
   if (!running.length) return 0;
   const busy = new Set(

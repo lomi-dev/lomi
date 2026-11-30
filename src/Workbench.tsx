@@ -11,6 +11,7 @@ import { remoteAuthSessionKey } from "./desktop-remote-account";
 import { getCoreClient } from "./remote-core-instance";
 import { remoteRows } from "./remote-workspace-rows";
 import RemoteWorkspaceStatus from "./RemoteWorkspaceStatus";
+import { useRemoteWorkspace } from "./useRemoteWorkspace";
 import {
   acknowledgeSharedWorkspaceStream,
   importSharedWorkspace,
@@ -277,7 +278,15 @@ function initialize() {
 }
 
 const SettingsPanel = lazy(() => import("./SettingsPanel"));
-const RemoteStage = lazy(() => import("./RemoteStage"));
+/** Remote panes render through `TerminalPane`, which needs a profile; the Host picks the real shell. */
+const REMOTE_PROFILE: ShellProfile = {
+  id: "remote",
+  name: "Remote",
+  kind: "remote",
+  program: "",
+  distro: null,
+  home: "",
+};
 
 export default function Workbench() {
   useT();
@@ -336,6 +345,45 @@ export default function Workbench() {
       row.hostId === remoteSelection?.hostId &&
       row.workspaceId === remoteSelection.workspaceId,
   );
+  // Not persisted: the Host's snapshot as tabs and panes, outside the session.
+  const remote = useRemoteWorkspace(
+    remoteSelectedRow
+      ? {
+          hostId: remoteSelectedRow.hostId,
+          workspaceId: remoteSelectedRow.workspaceId,
+          name: remoteSelectedRow.name,
+          pinMismatch: remoteSelectedRow.pinMismatch,
+        }
+      : undefined,
+  );
+  // Shortcuts read the shown workspace at key time: the remote one while it is selected.
+  const remoteShell = useRef<typeof remote | undefined>(undefined);
+  remoteShell.current = remoteSelectedRow ? remote : undefined;
+  const currentSelection = () => {
+    const shown = remoteShell.current;
+    if (shown) {
+      const workspace = shown.workspace;
+      const tab =
+        workspace?.tabs.find(
+          (candidate) => candidate.id === workspace.activeTabId,
+        ) ?? workspace?.tabs[0];
+      return workspace && tab ? { workspace, tab } : undefined;
+    }
+    return currentSession.current && active(currentSession.current);
+  };
+  const closeRemotePanes = (paneIds: string[]) => {
+    if (!paneIds.length) return;
+    setDialog({
+      type: "confirm",
+      title: t("Close terminal"),
+      text: tp(
+        paneIds.length,
+        "Close this terminal on the Host? Its running process stops.",
+        "Close {count} terminals on the Host? Their running processes stop.",
+      ),
+      submit: () => void remote.actions.close(paneIds),
+    });
+  };
   const closeWorkspaceTerminals = (
     ids: string[],
     workspaceIds?: string | Readonly<Record<string, string>>,
@@ -367,7 +415,7 @@ export default function Workbench() {
   // Read at click time from the latest session so the target is the panel
   // that was active when dictation started.
   const dictationTarget = (): DictationTarget | null => {
-    const current = currentSession.current && active(currentSession.current);
+    const current = currentSelection();
     const panel = current && activePanel(current.tab);
     if (panel?.type === "thread") return { kind: "thread", id: panel.id };
     if (panel?.type === "terminal") return { kind: "terminal", id: panel.id };
@@ -2338,7 +2386,7 @@ export default function Workbench() {
     if (!session || !info || !preferences.ready || !terminalPreferences.ready)
       return;
     const execute = (action: ActionId) => {
-      const selected = currentSession.current && active(currentSession.current);
+      const selected = currentSelection();
       const panel = selected && activePanel(selected.tab);
       if (isZoomAction(action)) {
         void changeWindowZoom(action).catch((error) =>
@@ -2391,6 +2439,53 @@ export default function Workbench() {
       if (action === "toggleWorkspaces") {
         change((state) => toggleSidebar(state, "workspaces"));
         return;
+      }
+      const shown = remoteShell.current;
+      if (shown) {
+        // A remote workspace offers terminal actions only; they become Host mutations.
+        const tab = selected?.tab;
+        const paneId = tab?.type === "terminal" ? tab.activePaneId : undefined;
+        switch (action) {
+          case "newTab":
+            shown.actions.create();
+            return;
+          case "newTerminal":
+          case "splitVertical":
+            if (paneId)
+              shown.actions.split(
+                paneId,
+                action === "newTerminal" ? "horizontal" : "vertical",
+              );
+            return;
+          case "closeTerminal":
+            if (paneId) closeRemotePanes([paneId]);
+            return;
+          case "closeTab":
+            if (tab?.type === "terminal")
+              closeRemotePanes(layoutPanes(tab.layout).map((pane) => pane.id));
+            return;
+          case "nextTab":
+          case "previousTab": {
+            const ids = shown.workspace?.tabs.map((tab) => tab.id) ?? [];
+            if (!tab || ids.length < 2) return;
+            const index =
+              (ids.indexOf(tab.id) +
+                (action === "previousTab" ? -1 : 1) +
+                ids.length) %
+              ids.length;
+            shown.actions.selectTab(ids[index]);
+            return;
+          }
+          case "terminalOverview":
+          case "searchTerminal":
+          case "commandInput":
+          case "commandBlocks":
+          case "copyTerminal":
+          case "pasteTerminal":
+            break;
+          default:
+            return;
+        }
       }
       if (!selected) return;
       const { workspace, tab } = selected;
@@ -2522,7 +2617,7 @@ export default function Workbench() {
     };
     executeBuiltin.current = execute;
     const keyboard = (event: KeyboardEvent) => {
-      const selected = currentSession.current && active(currentSession.current);
+      const selected = currentSelection();
       const panel = selected && activePanel(selected.tab);
       const inEditor =
         event.target instanceof Element &&
@@ -3143,7 +3238,91 @@ export default function Workbench() {
       />
     </div>
   );
-  if (!selected || remoteSelectedRow)
+  if (!selected || remoteSelectedRow) {
+    const remoteWorkspace = remoteSelectedRow ? remote.workspace : undefined;
+    const remoteTab = remoteWorkspace?.tabs.find(
+      (candidate) => candidate.id === remoteWorkspace.activeTabId,
+    );
+    const remoteHost = remoteSelectedRow
+      ? remoteHosts.find((host) => host.id === remoteSelectedRow.hostId)
+      : undefined;
+    const remoteView = remote.view;
+    const remoteNotices = remoteSelectedRow && (
+      <>
+        {remoteSelectedRow.pinMismatch && (
+          <div className="remote-stage-notice" role="alert">
+            <strong>{t("This Host's identity changed")}</strong>
+            <span>
+              {t(
+                "Compare the new key with the “Host key” line of `lomiremote devices list` on the Host. Accept it only if they are identical.",
+              )}
+            </span>
+            {remoteHost?.pinFingerprint && (
+              <code>
+                {t("Trusted key: {key}", { key: remoteHost.pinFingerprint })}
+              </code>
+            )}
+            {remoteHost?.pendingFingerprint && (
+              <code>
+                {t("New key: {key}", { key: remoteHost.pendingFingerprint })}
+              </code>
+            )}
+            <button
+              className="button"
+              disabled={!remoteHost?.pendingFingerprint}
+              onClick={() =>
+                remoteHost?.pendingFingerprint &&
+                remote.actions.acceptHostKey(remoteHost.pendingFingerprint)
+              }
+            >
+              {t("Accept new key")}
+            </button>
+          </div>
+        )}
+        {remoteView.code && (
+          <div className="remote-stage-notice" role="alert">
+            <strong>{t("Confirm this code on your Host")}</strong>
+            <span>
+              {remoteView.control
+                ? t(
+                    "This device asks to control terminals for the first time. On the Host run:",
+                  )
+                : t(
+                    "This device asks to connect to your Host for the first time. On the Host run:",
+                  )}{" "}
+              <code>lomiremote devices approve {remoteView.code}</code>
+            </span>
+          </div>
+        )}
+        {remoteView.limited && (
+          <div className="remote-stage-notice" role="alert">
+            {t("Too many approval requests to this Host. Try again later.")}
+          </div>
+        )}
+        {remoteView.phase === "closed" && remoteWorkspace && (
+          <div className="remote-stage-notice" role="status">
+            {remoteView.reconnecting ? (
+              t("Connection to the Host lost. Reconnecting…")
+            ) : (
+              <>
+                {t("Connection to the Host closed.")}
+                <button className="button" onClick={remote.actions.retry}>
+                  {t("Try again")}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {remote.message && (
+          <div className="remote-stage-notice" role="status">
+            {remote.message}
+            <button className="button" onClick={remote.actions.dismissMessage}>
+              {t("Dismiss")}
+            </button>
+          </div>
+        )}
+      </>
+    );
     return (
       <HostContext.Provider value={hostContext}>
         <SlotProvider>
@@ -3151,6 +3330,63 @@ export default function Workbench() {
           <div className="app-shell">
             <header className="titlebar" data-tauri-drag-region>
               {projectPicker}
+              {remoteWorkspace && (
+                <TabBar
+                  key={remoteWorkspace.id}
+                  stripRef={tabStrip}
+                  tabs={remoteWorkspace.tabs}
+                  activeTabId={remoteTab?.id ?? ""}
+                  terminalOnly
+                  settings={{
+                    opened: false,
+                    active: false,
+                    onSelect: settings.select,
+                    onClose: closeSettings,
+                  }}
+                  newTabTitle={shortcutTitle(
+                    t("New terminal"),
+                    bindings.newTab,
+                  )}
+                  onNew={remote.actions.create}
+                  onNewChat={() => {}}
+                  onNewAndroid={() => {}}
+                  onNewBrowser={() => {}}
+                  onNewFile={() => {}}
+                  onSelect={(id) => {
+                    settings.leave();
+                    remote.actions.selectTab(id);
+                  }}
+                  onClose={(id, action = "close") =>
+                    closeRemotePanes(
+                      tabsToClose(remoteWorkspace.tabs, id, action, new Set())
+                        .flatMap((tab) =>
+                          tab.type === "terminal"
+                            ? layoutPanes(tab.layout)
+                            : [],
+                        )
+                        .map((pane) => pane.id),
+                    )
+                  }
+                  mergeContainer={terminalLayout}
+                  canMove={() =>
+                    t("Shared terminal tab order cannot currently be changed.")
+                  }
+                  canMerge={() =>
+                    t("This shared terminal move is unavailable.")
+                  }
+                  onMove={() => {}}
+                  onMerge={() => {}}
+                  onRename={(candidate) =>
+                    setDialog({
+                      type: "name",
+                      title: t("Rename tab"),
+                      initial: tabTitle(candidate),
+                      submit: (name) =>
+                        remote.actions.rename(candidate.id, name),
+                    })
+                  }
+                />
+              )}
               <div className="titlebar-space" data-tauri-drag-region />
               {agentUsage.bar}
               <TitlebarAccount
@@ -3171,14 +3407,84 @@ export default function Workbench() {
             >
               {workspacePanel}
               {remoteSelectedRow ? (
-                <main className="terminal-stage">
-                  <Suspense fallback={null}>
-                    <RemoteStage
-                      key={`${remoteSelectedRow.hostId}:${remoteSelectedRow.workspaceId}`}
-                      hostId={remoteSelectedRow.hostId}
-                      workspaceId={remoteSelectedRow.workspaceId}
-                    />
-                  </Suspense>
+                <main
+                  className="terminal-stage"
+                  ref={terminalStage}
+                  id={remoteTab ? `panel-${remoteTab.id}` : undefined}
+                  role={remoteTab ? "tabpanel" : undefined}
+                  aria-labelledby={
+                    remoteTab ? `tab-${remoteTab.id}` : undefined
+                  }
+                >
+                  {remoteNotices}
+                  {remoteTab?.type === "terminal" ? (
+                    <div className="terminal-layout" ref={terminalLayout}>
+                      <SplitView
+                        key={remoteTab.id}
+                        layout={remoteTab.layout}
+                        profile={{
+                          ...REMOTE_PROFILE,
+                          name: remoteSelectedRow.hostName,
+                        }}
+                        profiles={[]}
+                        activePaneId={remoteTab.activePaneId}
+                        overview={terminalOverview}
+                        revealTitles={revealTerminalTitles}
+                        onFocus={remote.actions.focusPane}
+                        onRestart={(id) => remote.actions.restart(id)}
+                        onResize={remote.actions.resize}
+                        onMove={remote.actions.move}
+                        onClosePane={(id) => closeRemotePanes([id])}
+                        onKeepActivePane={() =>
+                          closeRemotePanes(
+                            layoutPanes(remoteTab.layout)
+                              .map((pane) => pane.id)
+                              .filter((id) => id !== remoteTab.activePaneId),
+                          )
+                        }
+                        onPluginState={() => {}}
+                        onFilePosition={() => {}}
+                        onPreviewView={() => {}}
+                        onPreviewResize={() => {}}
+                        onOpenFile={() => {}}
+                        onThreadChange={() => {}}
+                        projectPath=""
+                        workspaceId={remoteTab.id}
+                      />
+                    </div>
+                  ) : (
+                    <div className="empty-message" role="status">
+                      {remoteSelectedRow.pinMismatch ? null : remote.error ? (
+                        <>
+                          <h2>{t("The workspace could not be opened")}</h2>
+                          <p>
+                            {t("Connection failed ({code}).", {
+                              code: remote.error,
+                            })}
+                          </p>
+                          <button
+                            className="button"
+                            onClick={remote.actions.retry}
+                          >
+                            {t("Try again")}
+                          </button>
+                        </>
+                      ) : remoteWorkspace ? (
+                        <>
+                          <p>{t("This workspace has no terminals yet.")}</p>
+                          <button
+                            className="button button-primary"
+                            disabled={remote.busy}
+                            onClick={remote.actions.create}
+                          >
+                            {t("New terminal")}
+                          </button>
+                        </>
+                      ) : (
+                        t("Connecting to the Host…")
+                      )}
+                    </div>
+                  )}
                 </main>
               ) : (
                 <Welcome
@@ -3195,6 +3501,29 @@ export default function Workbench() {
               data-settings-hidden={settings.active || undefined}
             >
               {workspaceToggle}
+              {remoteTab?.type === "terminal" && (
+                <div
+                  className="status-panel-control"
+                  data-side={session.terminalOverviewSide}
+                >
+                  <SidebarToggle
+                    panel="terminalOverview"
+                    side={session.terminalOverviewSide}
+                    title={shortcutTitle(
+                      t("Toggle terminal overview"),
+                      bindings.terminalOverview,
+                    )}
+                    active={terminalOverview}
+                    onToggle={() => setTerminalOverview((shown) => !shown)}
+                    onMove={(side) =>
+                      change((state) => ({
+                        ...state,
+                        terminalOverviewSide: side,
+                      }))
+                    }
+                  />
+                </div>
+              )}
               <Slot name="statusbar" />
               {cliIntegrations.bar}
               <span className="status-spacer" />
@@ -3223,6 +3552,7 @@ export default function Workbench() {
         </SlotProvider>
       </HostContext.Provider>
     );
+  }
   const { project, workspace, tab } = selected;
   const remoteWorkspace = sharedHostBackend
     ? remoteWorkspaces.state?.workspaces.find(

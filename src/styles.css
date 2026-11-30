@@ -1989,6 +1989,23 @@ svg {
   flex: 1;
   overflow: hidden;
 }
+/* Remote workspace notices (approval code, lost connection, uncertain outcomes) stay in the flow above the panes. */
+.remote-stage-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6) var(--space-10);
+  margin: 0 0 var(--space-6);
+  padding: var(--space-6) var(--space-10);
+  border: var(--border-width) solid var(--color-outline);
+  border-radius: var(--radius-xs);
+  background: var(--color-primary-container);
+  color: var(--color-surface-text);
+  font-size: var(--font-size-12);
+}
+.remote-stage-notice code {
+  overflow-wrap: anywhere;
+}
 .terminal-layout {
   display: flex;
   flex: 1;

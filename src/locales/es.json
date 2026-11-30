@@ -2558,5 +2558,31 @@
   "Misheard as, separated by commas": "Se oye como, separado por comas",
   "Misheard as, e.g. tory, tałri": "Se oye como, p. ej. tory, tałri",
   "Add names and terms dictation should spell your way, and how it tends to mishear them.": "Añade nombres y términos que el dictado debe escribir a tu manera, y cómo suele oírlos mal.",
-  "Only the first {max} entries are used.": "Solo se usan las primeras {max} entradas."
+  "Only the first {max} entries are used.": "Solo se usan las primeras {max} entradas.",
+  "This Host's identity changed": "La identidad del Host cambió",
+  "Compare the new key with the “Host key” line of `lomiremote devices list` on the Host. Accept it only if they are identical.": "Compara la nueva clave con la línea “Host key” de `lomiremote devices list` en el Host. Acéptala solo si son idénticas.",
+  "Trusted key: {key}": "Clave de confianza: {key}",
+  "New key: {key}": "Nueva clave: {key}",
+  "Accept new key": "Aceptar la nueva clave",
+  "Confirm this code on your Host": "Confirma este código en tu Host",
+  "This device asks to control terminals for the first time. On the Host run:": "Este dispositivo pide controlar terminales por primera vez. En el Host ejecuta:",
+  "This device asks to connect to your Host for the first time. On the Host run:": "Este dispositivo pide conectarse a tu Host por primera vez. En el Host ejecuta:",
+  "Too many approval requests to this Host. Try again later.": "Demasiadas solicitudes de aprobación a este Host. Inténtalo más tarde.",
+  "Connection to the Host lost. Reconnecting…": "Se perdió la conexión con el Host. Reconectando…",
+  "Connection to the Host closed.": "La conexión con el Host se cerró.",
+  "The workspace could not be opened": "No se pudo abrir el espacio de trabajo",
+  "Connection failed ({code}).": "La conexión falló ({code}).",
+  "This workspace has no terminals yet.": "Este espacio de trabajo aún no tiene terminales.",
+  "Connecting to the Host…": "Conectando con el Host…",
+  "Close {count} terminals on the Host? Their running processes stop.": {
+    "one": "¿Cerrar este terminal en el Host? Su proceso en ejecución se detendrá.",
+    "other": "¿Cerrar {count} terminales en el Host? Sus procesos en ejecución se detendrán."
+  },
+  "Terminal input is not active yet; the input was not sent.": "La entrada del terminal aún no está activa; la entrada no se envió.",
+  "Too much input is waiting for the Host; the latest input was not sent.": "Demasiada entrada espera al Host; la última entrada no se envió.",
+  "The Host terminal could not be opened ({code}). Restart connects again.": "No se pudo abrir el terminal del Host ({code}). Reiniciar vuelve a conectar.",
+  "Terminal input could not be confirmed by the Host and was not sent again.": "El Host no confirmó la entrada del terminal; no se volvió a enviar.",
+  "{action} did not complete ({code}). The workspace was refreshed; try again.": "{action} no se completó ({code}). El espacio de trabajo se actualizó; inténtalo de nuevo.",
+  "{action} has an uncertain outcome. Check the tabs before trying again; it was not repeated.": "{action} tiene un resultado incierto. Revisa las pestañas antes de reintentar; no se repitió.",
+  "The Host offers no shell profile for new terminals.": "El Host no ofrece un perfil de shell para nuevos terminales."
 }
