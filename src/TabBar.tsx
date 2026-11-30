@@ -52,8 +52,8 @@ interface Props {
   stripRef?: RefObject<HTMLDivElement | null>;
   modified?: ReadonlySet<string>;
   settings?: SettingsTabControl;
-  /** The new-tab button opens a terminal directly (remote workspaces offer nothing else). */
-  terminalOnly?: boolean;
+  /** A remote workspace: the new-tab button offers only terminals and, when allowed, chats. */
+  remote?: { chat: boolean };
 }
 
 export interface SettingsTabControl {
@@ -123,7 +123,7 @@ export default function TabBar({
   mergeContainer,
   stripRef,
   modified = new Set<string>(),
-  terminalOnly = false,
+  remote,
   settings,
 }: Props) {
   const { t } = useT();
@@ -213,6 +213,11 @@ export default function TabBar({
     label: t("New chat"),
     icon: <MessageSquare size={14} aria-hidden="true" />,
     run: onNewChat,
+  };
+  const terminalAction = {
+    label: t("New terminal"),
+    icon: <Terminal size={14} aria-hidden="true" />,
+    run: onNew,
   };
   return (
     <div
@@ -398,10 +403,10 @@ export default function TabBar({
           )}
           <IconButton
             title={newTabTitle}
-            aria-haspopup={terminalOnly ? undefined : "menu"}
+            aria-haspopup={remote && !remote.chat ? undefined : "menu"}
             aria-expanded={!!newMenu}
             onClick={(event) => {
-              if (terminalOnly) {
+              if (remote && !remote.chat) {
                 onNew();
                 return;
               }
@@ -447,30 +452,32 @@ export default function TabBar({
         <ContextMenu
           {...newMenu}
           label={t("New tab")}
-          actions={[
-            ...(chatFirst ? [chatAction] : []),
-            {
-              label: t("New terminal"),
-              icon: <Terminal size={14} aria-hidden="true" />,
-              run: onNew,
-            },
-            {
-              label: t("New file"),
-              icon: <FileCode size={14} aria-hidden="true" />,
-              run: onNewFile,
-            },
-            {
-              label: t("New browser"),
-              icon: <Globe size={14} aria-hidden="true" />,
-              run: onNewBrowser,
-            },
-            {
-              label: t("New Android emulator"),
-              icon: <Monitor size={14} aria-hidden="true" />,
-              run: onNewAndroid,
-            },
-            ...(chatFirst ? [] : [chatAction]),
-          ]}
+          actions={
+            remote
+              ? chatFirst
+                ? [chatAction, terminalAction]
+                : [terminalAction, chatAction]
+              : [
+                  ...(chatFirst ? [chatAction] : []),
+                  terminalAction,
+                  {
+                    label: t("New file"),
+                    icon: <FileCode size={14} aria-hidden="true" />,
+                    run: onNewFile,
+                  },
+                  {
+                    label: t("New browser"),
+                    icon: <Globe size={14} aria-hidden="true" />,
+                    run: onNewBrowser,
+                  },
+                  {
+                    label: t("New Android emulator"),
+                    icon: <Monitor size={14} aria-hidden="true" />,
+                    run: onNewAndroid,
+                  },
+                  ...(chatFirst ? [] : [chatAction]),
+                ]
+          }
           onClose={() => {
             setNewMenu(null);
             newButton.current?.focus({ preventScroll: true });

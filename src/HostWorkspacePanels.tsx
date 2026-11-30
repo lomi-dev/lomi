@@ -21,12 +21,18 @@ import {
   Explorer,
 } from "../../remote-web/src/explorer";
 import type {
+  ExplorerState,
   ExplorerTransport,
   RpcResponse,
   WatchFrame,
   WorkspaceContext,
 } from "../../remote-web/src/explorer";
+import { NewChat, RemoteChatPanel } from "../../remote-web/src/RemoteChatPanel";
+import type { ChatModel } from "../../remote-web/src/chat-model";
+import { PanelErrorBoundary } from "../../remote-web/src/PanelErrorBoundary";
 import "../../remote-web/src/remote-embed.css";
+import "./remote-tunnel-embed.css";
+import { t } from "./i18n";
 import {
   acknowledgeSharedHostStream,
   importSharedWorkspace,
@@ -76,6 +82,21 @@ function invalidateWorkspace(workspaceId: string) {
   invalidationRevisions.set(workspaceId, invalidationRevision(workspaceId) + 1);
   invalidationListeners.get(workspaceId)?.forEach((listener) => listener());
 }
+
+// Remote Web panels read these variables: map them to the desktop theme tokens.
+const hostPanelTheme = {
+  "--lomi-remote-font-sans": "var(--font-family)",
+  "--lomi-remote-color-background": "var(--sidebar-background)",
+  "--lomi-remote-color-foreground": "var(--color-surface-text)",
+  "--lomi-remote-color-surface": "var(--color-surface-container)",
+  "--lomi-remote-color-subtle": "var(--color-surface-container-high)",
+  "--lomi-remote-color-raised": "var(--color-surface-container-highest)",
+  "--lomi-remote-color-line": "var(--color-outline)",
+  "--lomi-remote-color-muted": "var(--color-muted-text)",
+  "--lomi-remote-color-secondary": "var(--color-surface-variant-text)",
+  "--lomi-remote-color-lime": "var(--color-primary)",
+  "--lomi-remote-radius-control": "var(--radius-control)",
+} as CSSProperties;
 
 class HostRpcError extends Error {
   constructor(
@@ -508,23 +529,154 @@ export default function HostWorkspacePanels({
   return (
     <div
       className="host-workspace-panel flex h-full min-h-0 min-w-0 flex-1 flex-col"
-      style={
-        {
-          "--lomi-remote-color-background": "var(--color-surface)",
-          "--lomi-remote-color-foreground": "var(--color-surface-text)",
-          "--lomi-remote-color-surface": "var(--color-surface-container)",
-          "--lomi-remote-color-subtle": "var(--color-surface-container-high)",
-          "--lomi-remote-color-raised":
-            "var(--color-surface-container-highest)",
-          "--lomi-remote-color-line": "var(--color-outline)",
-          "--lomi-remote-color-muted": "var(--color-muted-text)",
-          "--lomi-remote-color-secondary": "var(--color-surface-variant-text)",
-          "--lomi-remote-color-lime": "var(--color-primary)",
-          "--lomi-remote-radius-control": "var(--radius-control)",
-        } as CSSProperties
-      }
+      style={hostPanelTheme}
     >
       {content}
+    </div>
+  );
+}
+
+/** Remote workspace (device tunnel) Explorer in the same sidebar as a local one. */
+export function TunnelFilesPanel({
+  explorer,
+  canRead,
+  canWrite,
+  reconnect,
+}: {
+  explorer: Explorer | undefined;
+  canRead: boolean;
+  canWrite: boolean;
+  reconnect: () => void;
+}) {
+  return (
+    <div
+      className="host-workspace-panel flex h-full min-h-0 min-w-0 flex-1 flex-col"
+      style={hostPanelTheme}
+    >
+      {!canRead ? (
+        <PanelNotice>
+          {t("File read access is unavailable for this workspace.")}
+        </PanelNotice>
+      ) : explorer ? (
+        <ExplorerView
+          explorer={explorer}
+          canWrite={canWrite}
+          canReconnect
+          onReconnect={reconnect}
+          inlinePreview={false}
+        />
+      ) : (
+        <PanelNotice>{t("Connecting to the Host…")}</PanelNotice>
+      )}
+    </div>
+  );
+}
+
+/** Remote workspace Source Control over the tunnel's workspace channel. */
+export function TunnelGitPanel({
+  git,
+}: {
+  git:
+    | {
+        context: WorkspaceContext;
+        invoke: (call: RemoteGitCall, timeoutMs?: number) => Promise<unknown>;
+        canWrite: boolean;
+        canNetwork: boolean;
+        scope: string;
+      }
+    | undefined;
+}) {
+  const [invalidation, setInvalidation] = useState(0);
+  return (
+    <div
+      className="host-workspace-panel flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-auto"
+      style={hostPanelTheme}
+    >
+      {git ? (
+        <RemoteGitPanel
+          context={git.context as never}
+          invoke={git.invoke}
+          canRead
+          canWrite={git.canWrite}
+          canNetwork={git.canNetwork}
+          active
+          invalidation={invalidation}
+          operationScope={git.scope}
+          onMutation={() => setInvalidation((value) => value + 1)}
+        />
+      ) : (
+        <PanelNotice>{t("Connecting to the Host…")}</PanelNotice>
+      )}
+    </div>
+  );
+}
+
+/** A file opened from the remote Explorer: the Host's read-only preview in a tab. */
+export function TunnelFilePreview({
+  preview,
+}: {
+  preview: NonNullable<ExplorerState["preview"]>;
+}) {
+  return (
+    <div
+      className="host-workspace-panel remote-file-preview flex min-h-0 min-w-0 flex-1 flex-col"
+      style={hostPanelTheme}
+    >
+      <PanelNotice>
+        {preview.truncated
+          ? t("Read-only preview from the Host (first part of the file).")
+          : t("Read-only preview from the Host.")}
+      </PanelNotice>
+      {preview.text === null ? (
+        <p className="empty-message">{t("Binary file — no preview.")}</p>
+      ) : (
+        <pre className="remote-file-preview-text">{preview.text}</pre>
+      )}
+    </div>
+  );
+}
+
+/** A remote chat tab: Remote Web's chat over the tunnel, or its new-chat form. */
+export function TunnelChatPane({
+  model,
+  threadId,
+  grants,
+  onCreated,
+  onCancel,
+  onDeleted,
+}: {
+  model: ChatModel | undefined;
+  threadId: string | null;
+  grants: ReadonlySet<string>;
+  onCreated: (threadId: string) => void;
+  onCancel: () => void;
+  onDeleted: () => void;
+}) {
+  const canSend = grants.has("chat.send");
+  return (
+    <div
+      className="host-workspace-panel remote-chat-pane flex min-h-0 min-w-0 flex-1 flex-col"
+      style={hostPanelTheme}
+    >
+      <PanelErrorBoundary>
+        {!model ? (
+          <PanelNotice>{t("Connecting to chat…")}</PanelNotice>
+        ) : threadId ? (
+          <RemoteChatPanel
+            model={model}
+            canSend={canSend}
+            grants={grants}
+            onDeleted={onDeleted}
+          />
+        ) : (
+          <NewChat
+            model={model}
+            canSend={canSend}
+            onCreated={onCreated}
+            onCancel={onCancel}
+          />
+        )}
+      </PanelErrorBoundary>
     </div>
   );
 }

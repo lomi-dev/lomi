@@ -2006,6 +2006,34 @@ svg {
 .remote-stage-notice code {
   overflow-wrap: anywhere;
 }
+/* Remote Web panels inside desktop sidebars and tabs: no card frame, the sidebar's type scale. */
+.host-workspace-panel {
+  font-family: var(--font-family);
+  font-size: var(--font-size-13);
+  color: var(--color-surface-text);
+}
+.host-workspace-panel > section {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.remote-chat-pane,
+.remote-file-preview {
+  height: 100%;
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.remote-file-preview-text {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-10);
+  overflow: auto;
+  font-family: var(--editor-font-family);
+  font-size: var(--font-size-12);
+  white-space: pre;
+}
 .terminal-layout {
   display: flex;
   flex: 1;

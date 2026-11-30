@@ -12,6 +12,7 @@ import { getCoreClient } from "./remote-core-instance";
 import { remoteRows } from "./remote-workspace-rows";
 import RemoteWorkspaceStatus from "./RemoteWorkspaceStatus";
 import { useRemoteWorkspace } from "./useRemoteWorkspace";
+import { useRemotePanels } from "./useRemotePanels";
 import {
   acknowledgeSharedWorkspaceStream,
   importSharedWorkspace,
@@ -161,7 +162,12 @@ import {
 } from "./app-notifications";
 import { useAgentUsage } from "./AgentUsage";
 import Explorer from "./Explorer";
-import HostWorkspacePanels from "./HostWorkspacePanels";
+import HostWorkspacePanels, {
+  TunnelChatPane,
+  TunnelFilePreview,
+  TunnelFilesPanel,
+  TunnelGitPanel,
+} from "./HostWorkspacePanels";
 import ProjectSwitcher from "./ProjectSwitcher";
 import SourceControl from "./SourceControl";
 import Sidebar from "./Sidebar";
@@ -384,6 +390,14 @@ export default function Workbench() {
       submit: () => void remote.actions.close(paneIds),
     });
   };
+  const selectRemoteTab = (id: string) => {
+    if (remotePanelsShell.current.isSideTab(id))
+      remotePanelsShell.current.select(id);
+    else {
+      remotePanelsShell.current.select(undefined);
+      remote.actions.selectTab(id);
+    }
+  };
   const closeWorkspaceTerminals = (
     ids: string[],
     workspaceIds?: string | Readonly<Record<string, string>>,
@@ -412,6 +426,28 @@ export default function Workbench() {
   const selected = session ? active(session) : undefined;
   const selectedWorkspaceId = selected?.workspace.id;
   useEffect(() => setRemoteSelection(undefined), [selectedWorkspaceId]);
+  const remotePanels = useRemotePanels(
+    remoteSelectedRow && remote.tunnel && remote.context
+      ? {
+          hostId: remoteSelectedRow.hostId,
+          workspaceId: remoteSelectedRow.workspaceId,
+          tunnel: remote.tunnel,
+          context: remote.context,
+          capabilities: remote.capabilities ?? [],
+          directory: remote.view.workspaces?.find(
+            (candidate) => candidate.id === remoteSelectedRow.workspaceId,
+          ),
+          attempt: remote.attempt,
+        }
+      : undefined,
+    !!session &&
+      (session.sidebarSides.files === "left"
+        ? session.sidebar === "files"
+        : session.rightSidebar === "files"),
+    remote.workspace?.activeTabId,
+  );
+  const remotePanelsShell = useRef(remotePanels);
+  remotePanelsShell.current = remotePanels;
   // Read at click time from the latest session so the target is the panel
   // that was active when dictation started.
   const dictationTarget = (): DictationTarget | null => {
@@ -2442,12 +2478,22 @@ export default function Workbench() {
       }
       const shown = remoteShell.current;
       if (shown) {
-        // A remote workspace offers terminal actions only; they become Host mutations.
-        const tab = selected?.tab;
+        // Terminal actions become Host mutations; chat and preview tabs stay on this device.
+        const side = remotePanelsShell.current;
+        const tab = side.active ? undefined : selected?.tab;
         const paneId = tab?.type === "terminal" ? tab.activePaneId : undefined;
         switch (action) {
           case "newTab":
             shown.actions.create();
+            return;
+          case "newChat":
+            side.newChat();
+            return;
+          case "toggleExplorer":
+            change((state) => toggleSidebar(state, "files"));
+            return;
+          case "toggleSourceControl":
+            change((state) => toggleSidebar(state, "git"));
             return;
           case "newTerminal":
           case "splitVertical":
@@ -2461,19 +2507,23 @@ export default function Workbench() {
             if (paneId) closeRemotePanes([paneId]);
             return;
           case "closeTab":
-            if (tab?.type === "terminal")
+            if (side.active) side.close(side.active.id);
+            else if (tab?.type === "terminal")
               closeRemotePanes(layoutPanes(tab.layout).map((pane) => pane.id));
             return;
           case "nextTab":
           case "previousTab": {
-            const ids = shown.workspace?.tabs.map((tab) => tab.id) ?? [];
-            if (!tab || ids.length < 2) return;
+            const ids = [...(shown.workspace?.tabs ?? []), ...side.tabs].map(
+              (tab) => tab.id,
+            );
+            const current = side.active?.id ?? selected?.tab.id;
+            if (!current || ids.length < 2) return;
             const index =
-              (ids.indexOf(tab.id) +
+              (ids.indexOf(current) +
                 (action === "previousTab" ? -1 : 1) +
                 ids.length) %
               ids.length;
-            shown.actions.selectTab(ids[index]);
+            selectRemoteTab(ids[index]);
             return;
           }
           case "terminalOverview":
@@ -2743,13 +2793,20 @@ export default function Workbench() {
         return;
       if (
         !selected &&
+        !remoteShell.current &&
         !settingsAction &&
         action !== "commandPicker" &&
         action !== "openSettings" &&
         action !== "toggleWorkspaces"
       )
         return;
-      if (action === "toggleSourceControl" && !git.repositories.length) return;
+      if (
+        action === "toggleSourceControl" &&
+        !(remoteShell.current
+          ? remotePanelsShell.current.hasGit
+          : git.repositories.length)
+      )
+        return;
       if (
         (action === "copyTerminal" || action === "pasteTerminal") &&
         !(
@@ -3247,6 +3304,16 @@ export default function Workbench() {
       ? remoteHosts.find((host) => host.id === remoteSelectedRow.hostId)
       : undefined;
     const remoteView = remote.view;
+    const remoteSide = remoteSelectedRow ? remotePanels.active : undefined;
+    const remoteTabs = remoteWorkspace
+      ? [...remoteWorkspace.tabs, ...remotePanels.tabs]
+      : [];
+    const remoteActiveId = remoteSide?.id ?? remoteTab?.id;
+    const remoteSidebars: SidebarPanel[] = !remoteSelectedRow
+      ? []
+      : remotePanels.hasGit
+        ? ["files", "git"]
+        : ["files"];
     const remoteNotices = remoteSelectedRow && (
       <>
         {remoteSelectedRow.pinMismatch && (
@@ -3334,9 +3401,9 @@ export default function Workbench() {
                 <TabBar
                   key={remoteWorkspace.id}
                   stripRef={tabStrip}
-                  tabs={remoteWorkspace.tabs}
-                  activeTabId={remoteTab?.id ?? ""}
-                  terminalOnly
+                  tabs={remoteTabs}
+                  activeTabId={remoteActiveId ?? ""}
+                  remote={{ chat: remotePanels.canChat }}
                   settings={{
                     opened: false,
                     active: false,
@@ -3348,25 +3415,34 @@ export default function Workbench() {
                     bindings.newTab,
                   )}
                   onNew={remote.actions.create}
-                  onNewChat={() => {}}
+                  onNewChat={remotePanels.newChat}
                   onNewAndroid={() => {}}
                   onNewBrowser={() => {}}
                   onNewFile={() => {}}
                   onSelect={(id) => {
                     settings.leave();
-                    remote.actions.selectTab(id);
+                    selectRemoteTab(id);
                   }}
-                  onClose={(id, action = "close") =>
+                  onClose={(id, action = "close") => {
+                    const closing = tabsToClose(
+                      remoteTabs,
+                      id,
+                      action,
+                      new Set(),
+                    );
+                    for (const tab of closing)
+                      if (remotePanels.isSideTab(tab.id))
+                        remotePanels.close(tab.id);
                     closeRemotePanes(
-                      tabsToClose(remoteWorkspace.tabs, id, action, new Set())
+                      closing
                         .flatMap((tab) =>
                           tab.type === "terminal"
                             ? layoutPanes(tab.layout)
                             : [],
                         )
                         .map((pane) => pane.id),
-                    )
-                  }
+                    );
+                  }}
                   mergeContainer={terminalLayout}
                   canMove={() =>
                     t("Shared terminal tab order cannot currently be changed.")
@@ -3377,6 +3453,7 @@ export default function Workbench() {
                   onMove={() => {}}
                   onMerge={() => {}}
                   onRename={(candidate) =>
+                    candidate.type === "terminal" &&
                     setDialog({
                       type: "name",
                       title: t("Rename tab"),
@@ -3406,18 +3483,59 @@ export default function Workbench() {
               aria-hidden={settings.active || undefined}
             >
               {workspacePanel}
+              {remoteSidebars.filter(sidebarOpen).map((panel) => {
+                const side = session.sidebarSides[panel];
+                const widthKey =
+                  side === "left" ? "sidebarWidth" : "rightSidebarWidth";
+                return (
+                  <Sidebar
+                    key={panel}
+                    side={side}
+                    width={session[widthKey]}
+                    label={
+                      panel === "files" ? t("Explorer") : t("Source Control")
+                    }
+                    onResize={(width) =>
+                      change((state) => ({ ...state, [widthKey]: width }))
+                    }
+                  >
+                    {panel === "files" ? (
+                      <TunnelFilesPanel
+                        explorer={remotePanels.explorer}
+                        canRead={remotePanels.canReadFiles}
+                        canWrite={remotePanels.canWriteFiles}
+                        reconnect={remotePanels.reconnectFiles}
+                      />
+                    ) : (
+                      <TunnelGitPanel git={remotePanels.git} />
+                    )}
+                  </Sidebar>
+                );
+              })}
               {remoteSelectedRow ? (
                 <main
                   className="terminal-stage"
                   ref={terminalStage}
-                  id={remoteTab ? `panel-${remoteTab.id}` : undefined}
-                  role={remoteTab ? "tabpanel" : undefined}
+                  id={remoteActiveId ? `panel-${remoteActiveId}` : undefined}
+                  role={remoteActiveId ? "tabpanel" : undefined}
                   aria-labelledby={
-                    remoteTab ? `tab-${remoteTab.id}` : undefined
+                    remoteActiveId ? `tab-${remoteActiveId}` : undefined
                   }
                 >
                   {remoteNotices}
-                  {remoteTab?.type === "terminal" ? (
+                  {remoteSide?.type === "thread" ? (
+                    <TunnelChatPane
+                      key={remoteSide.id}
+                      model={remotePanels.chat}
+                      threadId={remoteSide.threadId}
+                      grants={remotePanels.chatCaps}
+                      onCreated={remotePanels.chatCreated}
+                      onCancel={() => remotePanels.close(remoteSide.id)}
+                      onDeleted={() => remotePanels.close(remoteSide.id)}
+                    />
+                  ) : remoteSide && remotePanels.preview ? (
+                    <TunnelFilePreview preview={remotePanels.preview} />
+                  ) : remoteTab?.type === "terminal" ? (
                     <div className="terminal-layout" ref={terminalLayout}>
                       <SplitView
                         key={remoteTab.id}
@@ -3501,7 +3619,47 @@ export default function Workbench() {
               data-settings-hidden={settings.active || undefined}
             >
               {workspaceToggle}
-              {remoteTab?.type === "terminal" && (
+              {remoteSidebars.map((panel) => (
+                <div
+                  key={panel}
+                  className="status-panel-control"
+                  data-side={session.sidebarSides[panel]}
+                >
+                  <SidebarToggle
+                    panel={panel}
+                    className={
+                      panel === "git" ? "branch-status" : "icon-button"
+                    }
+                    side={session.sidebarSides[panel]}
+                    active={sidebarOpen(panel)}
+                    title={
+                      panel === "files"
+                        ? shortcutTitle(
+                            t("Toggle file explorer"),
+                            bindings.toggleExplorer,
+                          )
+                        : shortcutTitle(
+                            t("Toggle source control"),
+                            bindings.toggleSourceControl,
+                          )
+                    }
+                    onToggle={() =>
+                      change((state) => toggleSidebar(state, panel))
+                    }
+                    onMove={(side) =>
+                      change((state) => moveSidebar(state, panel, side))
+                    }
+                  >
+                    {panel === "git" ? (
+                      <>
+                        <GitBranch size={12} />
+                        {t("Source Control")}
+                      </>
+                    ) : undefined}
+                  </SidebarToggle>
+                </div>
+              ))}
+              {remoteTab?.type === "terminal" && !remoteSide && (
                 <div
                   className="status-panel-control"
                   data-side={session.terminalOverviewSide}

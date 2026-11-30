@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { remoteWorkspace } from "./remote-workspace-model.ts";
+import {
+  REMOTE_NEW_CHAT_TAB,
+  REMOTE_PREVIEW_TAB,
+  remoteChatTabId,
+  remoteSideTabs,
+  remoteWorkspace,
+} from "./remote-workspace-model.ts";
 import type { Split, TerminalTab } from "./model.ts";
 
 const context = {
@@ -107,4 +113,33 @@ test("remoteWorkspace rejects an invalid Host layout", () => {
       { tabId: "t", name: "x", layout: { kind: "grid" } },
     ]),
   );
+});
+
+test("side tabs list Host chats, a just-created thread, the new-chat form and the preview", () => {
+  const tabs = remoteSideTabs(
+    [
+      { threadId: "a", title: "Fix build" },
+      { threadId: "b", title: "" },
+      { threadId: "c", title: "Closed here" },
+    ],
+    new Set(["c"]),
+    { created: "d", newChat: true, preview: "README.md" },
+  );
+  assert.deepEqual(
+    tabs.map((tab) => [tab.id, tab.customTitle ?? tab.title]),
+    [
+      [remoteChatTabId("a"), "Fix build"],
+      [remoteChatTabId("b"), "New chat"],
+      [remoteChatTabId("d"), "New chat"],
+      [REMOTE_NEW_CHAT_TAB, "New chat"],
+      [REMOTE_PREVIEW_TAB, "README.md"],
+    ],
+  );
+  // A created thread the directory already reports is not listed twice; a closed one stays hidden.
+  assert.equal(
+    remoteSideTabs([{ threadId: "a", title: "x" }], new Set(), { created: "a" })
+      .length,
+    1,
+  );
+  assert.equal(remoteSideTabs([], new Set(["d"]), { created: "d" }).length, 0);
 });

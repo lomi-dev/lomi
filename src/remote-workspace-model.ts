@@ -1,4 +1,12 @@
-import type { Layout, Split, TerminalTab, Workspace } from "./model.ts";
+import type {
+  FileTab,
+  Layout,
+  Split,
+  TerminalTab,
+  ThreadTab,
+  Workspace,
+} from "./model.ts";
+import { msg } from "./i18n.ts";
 import { layoutPanes } from "./model.ts";
 import {
   defaultWorkspacePane,
@@ -74,4 +82,52 @@ export function remoteWorkspace(
     workspace: { id, name, activeTabId, tabs },
     panes: projected.flatMap((tab) => tab.panes),
   };
+}
+
+export const REMOTE_NEW_CHAT_TAB = "remote-chat:new";
+export const REMOTE_PREVIEW_TAB = "remote-file-preview";
+export const remoteChatTabId = (threadId: string) => `remote-chat:${threadId}`;
+
+/**
+ * The tabs a remote workspace shows beside its terminals: the Host's chat threads (minus
+ * the ones closed on this device, plus one just created that the directory has not
+ * reported yet), the new-chat form and the read-only file preview. Never persisted.
+ */
+export function remoteSideTabs(
+  chats: ReadonlyArray<{ threadId: string; title: string }>,
+  closed: ReadonlySet<string>,
+  extra: { created?: string; newChat?: boolean; preview?: string },
+): Array<ThreadTab | FileTab> {
+  const threads = chats.filter((chat) => !closed.has(chat.threadId));
+  if (
+    extra.created &&
+    !closed.has(extra.created) &&
+    !threads.some((chat) => chat.threadId === extra.created)
+  )
+    threads.push({ threadId: extra.created, title: "" });
+  const tabs: Array<ThreadTab | FileTab> = threads.map((chat) => ({
+    type: "thread",
+    id: remoteChatTabId(chat.threadId),
+    title: msg("New chat"),
+    // Host titles are data, never translation keys.
+    ...(chat.title ? { customTitle: chat.title } : {}),
+    threadId: chat.threadId,
+  }));
+  if (extra.newChat)
+    tabs.push({
+      type: "thread",
+      id: REMOTE_NEW_CHAT_TAB,
+      title: msg("New chat"),
+      threadId: null,
+    });
+  if (extra.preview)
+    tabs.push({
+      type: "file",
+      id: REMOTE_PREVIEW_TAB,
+      title: extra.preview,
+      customTitle: extra.preview,
+      root: "",
+      relative: extra.preview,
+    });
+  return tabs;
 }

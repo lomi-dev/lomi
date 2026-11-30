@@ -442,5 +442,17 @@ export function useRemoteWorkspace(target: RemoteTarget | undefined) {
     },
   };
 
-  return { workspace, view, error, message, busy, actions };
+  return {
+    workspace,
+    view,
+    error,
+    message,
+    busy,
+    actions,
+    tunnel,
+    // Panels share the shell's Host context; `attempt` rebuilds their streams after a reconnect.
+    context: workspace ? snapshot.current?.context : undefined,
+    capabilities: profiles.current?.capabilities,
+    attempt,
+  };
 }
