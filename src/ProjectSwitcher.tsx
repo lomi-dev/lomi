@@ -1,6 +1,7 @@
 import ResourceIcon from "./ResourceIcon";
 import { useEffect, useId, useRef } from "react";
-import { Check, ChevronDown, Menu as MenuIcon } from "./icons";
+import { Check, ChevronDown, Globe, Menu as MenuIcon } from "./icons";
+import type { RemoteRow } from "./remote-workspace-rows";
 import {
   githubHint,
   SOURCES,
@@ -20,8 +21,15 @@ export default function ProjectSwitcher({
   onClose,
   onSelect,
   onSource,
+  remoteRows = [],
+  selectedRemote,
+  onSelectRemote,
 }: {
   projects: Project[];
+  /** Workspaces shared on the signed-in account; listed after the local projects. */
+  remoteRows?: RemoteRow[];
+  selectedRemote?: RemoteRow;
+  onSelectRemote?: (row: RemoteRow) => void;
   activeProjectId: string | null;
   expanded: boolean;
   onToggle: () => void;
@@ -34,7 +42,9 @@ export default function ProjectSwitcher({
   const menu = useRef<HTMLDivElement>(null);
   const focusLast = useRef(false);
   const menuId = useId();
-  const project = projects.find((project) => project.id === activeProjectId);
+  const project = selectedRemote
+    ? undefined
+    : projects.find((project) => project.id === activeProjectId);
 
   useEffect(() => {
     if (!expanded) return;
@@ -47,12 +57,16 @@ export default function ProjectSwitcher({
       <button
         ref={trigger}
         type="button"
-        className={`project-switcher${project ? "" : " project-switcher-empty"}`}
+        className={`project-switcher${project || selectedRemote ? "" : " project-switcher-empty"}`}
         data-menu-trigger
         aria-haspopup="menu"
         aria-expanded={expanded}
         aria-controls={expanded ? menuId : undefined}
-        title={project?.path ?? t("Open recent project")}
+        title={
+          selectedRemote
+            ? t("Remote workspace on {host}", { host: selectedRemote.hostName })
+            : (project?.path ?? t("Open recent project"))
+        }
         onClick={() => {
           focusLast.current = false;
           onToggle();
@@ -64,13 +78,19 @@ export default function ProjectSwitcher({
           if (!expanded) onToggle();
         }}
       >
-        {project ? (
+        {selectedRemote ? (
+          <Globe size={14} aria-hidden="true" />
+        ) : project ? (
           <ResourceIcon path={project.path} folder root size={14} />
         ) : (
           <MenuIcon size={13} aria-hidden="true" />
         )}
         <span>
-          {project ? basename(project.path) : t("Open recent project")}
+          {selectedRemote
+            ? selectedRemote.name
+            : project
+              ? basename(project.path)
+              : t("Open recent project")}
         </span>
         <ChevronDown
           className="switcher-chevron"
@@ -137,7 +157,7 @@ export default function ProjectSwitcher({
                       key={candidate.id}
                       title={candidate.path}
                       aria-current={
-                        candidate.id === activeProjectId ? "true" : undefined
+                        candidate.id === project?.id ? "true" : undefined
                       }
                       onClick={() => {
                         trigger.current?.focus();
@@ -151,11 +171,51 @@ export default function ProjectSwitcher({
                         size={14}
                       />
                       <span>{basename(candidate.path)}</span>
-                      {candidate.id === activeProjectId && (
+                      {candidate.id === project?.id && (
                         <Check size={13} aria-hidden="true" />
                       )}
                     </button>
                   ))}
+                </div>
+                <div className="menu-divider" role="separator" />
+              </>
+            )}
+            {remoteRows.length > 0 && (
+              <>
+                <div className="menu-label">{t("Remote workspaces")}</div>
+                <div
+                  className="recent-projects"
+                  role="group"
+                  aria-label={t("Remote workspaces")}
+                >
+                  {remoteRows.map((row) => {
+                    const active =
+                      selectedRemote?.hostId === row.hostId &&
+                      selectedRemote.workspaceId === row.workspaceId;
+                    return (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        tabIndex={-1}
+                        className="menu-item"
+                        key={`${row.hostId}:${row.workspaceId}`}
+                        title={t("Remote workspace on {host}", {
+                          host: row.hostName,
+                        })}
+                        aria-current={active ? "true" : undefined}
+                        aria-disabled={!row.online || undefined}
+                        onClick={() => {
+                          if (!row.online) return;
+                          trigger.current?.focus();
+                          onSelectRemote?.(row);
+                        }}
+                      >
+                        <Globe size={14} aria-hidden="true" />
+                        <span>{row.name}</span>
+                        {active && <Check size={13} aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
                 </div>
                 <div className="menu-divider" role="separator" />
               </>

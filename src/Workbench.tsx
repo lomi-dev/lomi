@@ -3073,7 +3073,19 @@ export default function Workbench() {
       expanded={projectMenuOpen}
       onToggle={() => setProjectMenuOpen(!projectMenuOpen)}
       onClose={closeProjectMenu}
-      onSelect={(path) => void selectProject(path)}
+      onSelect={(path) => {
+        setRemoteSelection(undefined);
+        void selectProject(path);
+      }}
+      remoteRows={remoteWorkspaceRows}
+      selectedRemote={remoteSelectedRow}
+      onSelectRemote={(row) => {
+        setProjectMenuOpen(false);
+        setRemoteSelection({
+          hostId: row.hostId,
+          workspaceId: row.workspaceId,
+        });
+      }}
       onSource={(kind) => {
         setProjectMenuOpen(false);
         if (kind === "local") void browse();

@@ -1405,6 +1405,7 @@
   "Repository discovery reached its limit. Showing discovered repositories.": "Поиск репозиториев достиг лимита. Показаны найденные репозитории.",
   "Shared remotely": "Общий удалённый доступ",
   "Remote workspace on {host}": "Удалённое рабочее пространство на {host}",
+  "Remote workspaces": "Удалённые рабочие пространства",
   "Enable remote workspaces": "Включить удалённые рабочие пространства",
   "Unread terminal notifications": "Непрочитанные уведомления терминалов",
   "Actions for {name}": "Действия для {name}",

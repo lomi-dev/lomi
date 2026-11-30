@@ -247,6 +247,21 @@ export function useRemoteWorkspace(target: RemoteTarget | undefined) {
     [tunnel, read],
   );
 
+  // Names travel end-to-end encrypted in the tunnel directory; the core keeps them for the sidebar list.
+  useEffect(() => {
+    if (!hostId || !view.workspaces) return;
+    core.noteNames([
+      {
+        hostId,
+        name: view.hostName,
+        workspaces: view.workspaces.map((w) => ({
+          workspaceId: w.id,
+          name: w.name,
+        })),
+      },
+    ]);
+  }, [core, hostId, view.workspaces, view.hostName]);
+
   const selectPane = useCallback(
     (tabId: string, paneId?: string) => {
       const current = workspaceRef.current;
