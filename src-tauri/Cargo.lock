@@ -3585,6 +3585,7 @@ dependencies = [
  "keyring",
  "libc",
  "lomi-chat",
+ "lomi-cli-usage",
  "lomi-control-core",
  "lomi-control-protocol",
  "lomi-files",
@@ -3672,6 +3673,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "lomi-cli-usage"
+version = "0.2.1"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "futures-util",
+ "keyring",
+ "libc",
+ "reqwest",
+ "ring",
+ "rustls",
+ "security-framework 3.7.0",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "toml_edit 0.25.13+spec-1.1.0",
+ "zeroize",
+]
+
+[[package]]
 name = "lomi-control-core"
 version = "0.1.0"
 dependencies = [
@@ -3750,6 +3772,7 @@ version = "0.2.1"
 dependencies = [
  "libc",
  "lomi-chat",
+ "lomi-cli-usage",
  "lomi-files",
  "lomi-git",
  "lomi-host-auth",
