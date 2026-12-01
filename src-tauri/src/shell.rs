@@ -506,7 +506,21 @@ pub fn quote(path: &str, shell: &str) -> Result<String, String> {
         return Err("Paths with control characters cannot be pasted into a terminal.".into());
     }
     match shell {
-        "pwsh" | "powershell" => Ok(format!("'{}'", path.replace('\'', "''"))),
+        // PowerShell also ends a single-quoted string at U+2018..U+201B; doubling any of them is literal.
+        "pwsh" | "powershell" => Ok(format!(
+            "'{}'",
+            path.chars()
+                .flat_map(|character| {
+                    let quote = matches!(character, '\'' | '\u{2018}'..='\u{201b}');
+                    quote.then_some(character).into_iter().chain([character])
+                })
+                .collect::<String>()
+        )),
+        // fish keeps \' and \\ as escapes inside single quotes, so the POSIX '\'' idiom is unsafe there.
+        "fish" => Ok(format!(
+            "'{}'",
+            path.replace('\\', "\\\\").replace('\'', "\\'")
+        )),
         "cmd" => {
             if path.contains(['%', '!', '"']) {
                 return Err("cmd cannot safely paste paths containing %, !, or quotes. Use PowerShell for this path.".into());
@@ -514,5 +528,31 @@ pub fn quote(path: &str, shell: &str) -> Result<String, String> {
             Ok(format!("\"{path}\""))
         }
         _ => Ok(format!("'{}'", path.replace('\'', "'\\''"))),
+    }
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::quote;
+
+    #[test]
+    fn fish_escapes_backslash_and_quote_inside_single_quotes() {
+        assert_eq!(quote(r"\';touch x;#", "fish").unwrap(), r"'\\\';touch x;#'");
+        assert_eq!(quote(r"a\", "fish").unwrap(), r"'a\\'");
+        assert_eq!(quote("it's", "fish").unwrap(), r"'it\'s'");
+    }
+
+    #[test]
+    fn powershell_doubles_typographic_single_quotes() {
+        assert_eq!(
+            quote("a\u{2019};echo x;#", "powershell").unwrap(),
+            "'a\u{2019}\u{2019};echo x;#'"
+        );
+        assert_eq!(quote("it's", "pwsh").unwrap(), "'it''s'");
+    }
+
+    #[test]
+    fn posix_shells_keep_the_close_escape_reopen_idiom() {
+        assert_eq!(quote(r"\';x", "zsh").unwrap(), r"'\'\'';x'");
     }
 }
