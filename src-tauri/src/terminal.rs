@@ -775,6 +775,16 @@ impl Terminals {
         Ok(())
     }
 
+    /// OSC 9/777 signals count only while a known agent CLI owns the terminal's
+    /// foreground; any other program output is untrusted (Audit 2026-12: D2-5).
+    /// Where process detection is unavailable (Windows, WSL) they stay accepted.
+    pub(crate) fn may_signal_agent(&self, id: Option<&str>) -> bool {
+        let Some(session) = id.and_then(|id| self.get(id).ok()) else {
+            return false;
+        };
+        cfg!(not(unix)) || session.profile.distro.is_some() || session.title_process().is_some()
+    }
+
     pub(crate) fn notification_agent(
         &self,
         session_id: Option<&str>,

@@ -214,6 +214,25 @@ impl NotificationSource {
     }
 }
 
+/// At most 6 signals per minute per terminal session (Audit 2026-12: D2-5).
+fn signal_allowed(session: Option<&str>) -> bool {
+    use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
+    static RECENT: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+    let Some(session) = session else { return false };
+    let Ok(mut recent) = RECENT.lock() else { return false };
+    let now = Instant::now();
+    recent.retain(|(_, at)| now.duration_since(*at) < Duration::from_secs(60));
+    let counts: HashMap<&str, usize> = recent.iter().fold(HashMap::new(), |mut m, (id, _)| {
+        *m.entry(id.as_str()).or_default() += 1;
+        m
+    });
+    if counts.get(session).copied().unwrap_or(0) >= 6 || recent.len() >= 600 {
+        return false;
+    }
+    recent.push((session.to_owned(), now));
+    true
+}
+
 #[tauri::command]
 pub fn notify_agent(
     window: Window,
@@ -246,6 +265,9 @@ pub fn notify_agent(
     // Cloud failures must not suppress local delivery.
     // A Host terminal has no local session: inbox only, no cloud push.
     let remote = remote == Some(true) && session_id.is_none();
+    if !remote && (!terminals.may_signal_agent(session_id.as_deref()) || !signal_allowed(session_id.as_deref())) {
+        return Ok(false);
+    }
     let forwarded = if remote {
         Ok(())
     } else {
@@ -329,4 +351,17 @@ pub fn notify_thread(
     )?;
     recorded?;
     Ok(requested)
+}
+
+#[cfg(test)]
+mod signal_tests {
+    use super::signal_allowed;
+
+    #[test]
+    fn signals_are_rate_limited_per_session() {
+        let allowed = (0..9).filter(|_| signal_allowed(Some("rate-test-a"))).count();
+        assert_eq!(allowed, 6);
+        assert!(signal_allowed(Some("rate-test-b")));
+        assert!(!signal_allowed(None));
+    }
 }
