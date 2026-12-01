@@ -1642,20 +1642,27 @@ mod tests {
         v
     }
 
-    /// A race 7 over a relay member 8 and a direct member 9, as `race.new` would have made it.
+    // Fake handles for the tests below. The core's registry numbers real handles from 1 and
+    // the engine frees its tunnels on drop, so small fake numbers freed real handles of
+    // tests running in parallel (`badHandle`, audit F-FLAKY-PIN).
+    const RACE: u32 = 0x7000_0007;
+    const RELAY: u32 = 0x7000_0008;
+    const DIRECT: u32 = 0x7000_0009;
+
+    /// A race over a relay member and a direct member, as `race.new` would have made it.
     fn with_race(e: &mut Engine) {
         e.races.insert(
-            7,
+            RACE,
             RaceInfo {
                 host: "host-1".into(),
-                members: vec![9, 8],
-                direct: vec![9],
+                members: vec![DIRECT, RELAY],
+                direct: vec![DIRECT],
                 winner: None,
             },
         );
-        e.member_race.extend([(8, 7), (9, 7)]);
-        e.tunnels.push(7);
-        e.tunnel_hosts.insert(7, "host-1".into());
+        e.member_race.extend([(RELAY, RACE), (DIRECT, RACE)]);
+        e.tunnels.push(RACE);
+        e.tunnel_hosts.insert(RACE, "host-1".into());
     }
 
     #[test]
@@ -1663,12 +1670,15 @@ mod tests {
         let mut e = Engine::new(HASH, 20);
         with_race(&mut e);
         let direct = |n: u8| {
-            let mut b = 9u32.to_be_bytes().to_vec();
+            let mut b = DIRECT.to_be_bytes().to_vec();
             b.extend([0, 0, 0, 1, n]);
             rec(7, &b)
         };
         let mut data = direct(1);
-        data.extend(rec(4, br#"{"type":"directClose","tunnel":9}"#));
+        data.extend(rec(
+            4,
+            format!(r#"{{"type":"directClose","tunnel":{DIRECT}}}"#).as_bytes(),
+        ));
         data.extend(direct(2));
         let mut out = Vec::new();
         e.records(&data, at(1), &mut out);
@@ -1689,16 +1699,16 @@ mod tests {
         with_race(&mut e);
         let mut out = Vec::new();
         e.event(
-            json!({"type": "raceState", "race": 7, "state": "won", "path": "direct", "tunnel": 9}),
+            json!({"type": "raceState", "race": RACE, "state": "won", "path": "direct", "tunnel": DIRECT}),
             at(1),
             &mut out,
         );
         e.event(
-            json!({"type": "tunnelState", "state": "open", "tunnel": 9}),
+            json!({"type": "tunnelState", "state": "open", "tunnel": DIRECT}),
             at(2),
             &mut out,
         );
-        assert_eq!(e.races[&7].winner, Some(9));
+        assert_eq!(e.races[&RACE].winner, Some(DIRECT));
         let events: Vec<_> = out
             .iter()
             .filter_map(|o| match o {
@@ -1711,15 +1721,15 @@ mod tests {
         assert_eq!(
             events,
             [
-                (7, json!("raceState"), json!("direct")),
-                (7, json!("tunnelState"), json!(null)),
+                (RACE, json!("raceState"), json!("direct")),
+                (RACE, json!("tunnelState"), json!(null)),
             ]
         );
         // Operations go to the winner; a tunnel without one is not usable yet.
         with_race(&mut e);
-        e.races.get_mut(&7).unwrap().winner = None;
+        e.races.get_mut(&RACE).unwrap().winner = None;
         assert_eq!(
-            e.tunnel_op(7, "tunnel.cursors", json!({}), &[], at(3))
+            e.tunnel_op(RACE, "tunnel.cursors", json!({}), &[], at(3))
                 .unwrap_err(),
             "TUNNEL_CLOSED"
         );
@@ -1731,29 +1741,29 @@ mod tests {
         with_race(&mut e);
         let mut out = Vec::new();
         e.event(
-            json!({"type": "tunnelState", "state": "closed", "reason": "socketClosed", "tunnel": 9}),
+            json!({"type": "tunnelState", "state": "closed", "reason": "socketClosed", "tunnel": DIRECT}),
             at(1),
             &mut out,
         );
         e.event(
-            json!({"type": "pathLost", "race": 7, "path": "direct", "tunnel": 9, "reason": "socketClosed",
+            json!({"type": "pathLost", "race": RACE, "path": "direct", "tunnel": DIRECT, "reason": "socketClosed",
                    "cursors": [{"stream": 3, "kind": "terminal", "cursor": 42}]}),
             at(1),
             &mut out,
         );
         // The race is freed once the record list is done, not in the middle of it.
-        assert!(e.races.contains_key(&7) && e.dead == [7]);
+        assert!(e.races.contains_key(&RACE) && e.dead == [RACE]);
         assert_eq!(
             e.resume["host-1"],
             [json!({"kind": "terminal", "cursor": 42})]
         );
         e.records(&[], at(2), &mut out);
         assert!(e.races.is_empty() && e.member_race.is_empty());
-        assert!(out.contains(&Out::DirectClose { tunnel: 9 }));
+        assert!(out.contains(&Out::DirectClose { tunnel: DIRECT }));
 
         with_race(&mut e);
         e.event(
-            json!({"type": "tunnelState", "state": "closed", "reason": "requested", "tunnel": 8}),
+            json!({"type": "tunnelState", "state": "closed", "reason": "requested", "tunnel": RELAY}),
             at(3),
             &mut out,
         );
