@@ -245,8 +245,8 @@ fn create(account: &str, device: &str) -> Result<Stored, Fail> {
     }
 }
 
-/// [`ensure_device`] on the primary item, or on `fallback` when the primary can be neither
-/// read, deleted nor written (a keychain item bound to another code signature).
+/// [`ensure_device`] on the primary item, or on `fallback` when the primary cannot be read or
+/// written (a keychain item bound to another code signature). The primary is never deleted.
 pub async fn ensure_device_or_fallback(
     primary: &(impl SecretStore + Sync),
     fallback: &(impl SecretStore + Sync),
@@ -278,8 +278,9 @@ pub async fn ensure_device(
         return Err("DEVICE_UNAVAILABLE".to_owned());
     }
     // A read can fail for a moment (a busy keychain reader): retry before judging the item.
-    // Only an item that stays unreadable (an older build's signature) is replaced by a fresh
-    // identity; the old device stays registered and ages out or is revoked.
+    // An item that stays unreadable (an older build's signature) is never deleted here: a read
+    // error is not proof that it is useless, and deleting would destroy the registered identity
+    // (audit D3-6). The caller falls back to another item (`ensure_device_or_fallback`).
     let mut read = store.get();
     for _ in 0..READ_RETRIES {
         if read.is_ok() {
@@ -289,7 +290,7 @@ pub async fn ensure_device(
         read = store.get();
     }
     if read.is_err() {
-        store.delete().map_err(|_| "DEVICE_STORE_UNREADABLE")?;
+        return Err("DEVICE_STORE_UNREADABLE".into());
     }
     let mut stored = match load(store, account, device) {
         Some(s) => s,
@@ -544,42 +545,47 @@ mod tests {
         }
     }
 
-    /// Readable only as an error until deleted, like an item from an older signature.
+    /// Readable only as an error, but deletable, like an item from an older signature; counts
+    /// the deletions.
     #[derive(Default)]
-    struct Stale(Mutex<bool>);
+    struct Stale(Mutex<u32>);
 
     impl SecretStore for Stale {
         fn get(&self) -> Result<Option<Zeroizing<String>>, VaultError> {
-            if *self.0.lock().unwrap() {
-                Ok(None)
-            } else {
-                Err(VaultError)
-            }
+            Err(VaultError)
         }
         fn set(&self, _: &str) -> Result<(), VaultError> {
-            if *self.0.lock().unwrap() {
-                Ok(())
-            } else {
-                Err(VaultError)
-            }
+            Err(VaultError)
         }
         fn delete(&self) -> Result<(), VaultError> {
-            *self.0.lock().unwrap() = true;
+            *self.0.lock().unwrap() += 1;
             Ok(())
         }
     }
 
+    // Regression for audit D3-6: a read error must not delete the registered identity.
     #[tokio::test]
-    async fn an_unreadable_identity_is_deleted_and_made_again() {
+    async fn an_unreadable_identity_is_never_deleted_and_the_fallback_item_is_used() {
         let http = FakeHttp {
             calls: Mutex::default(),
             status: 200,
         };
-        let (_, seed) = ensure_device(&Stale::default(), &http, ACC, DEV)
+        let stale = Stale::default();
+        assert_eq!(
+            ensure_device(&stale, &http, ACC, DEV).await.err().unwrap(),
+            "DEVICE_STORE_UNREADABLE"
+        );
+        let fallback = MemSecrets::default();
+        let (_, seed) = ensure_device_or_fallback(&stale, &fallback, &http, ACC, DEV)
             .await
             .unwrap();
         assert_eq!(seed.len(), 97);
-        assert_eq!(http.calls.lock().unwrap().len(), 2);
+        assert!(fallback.value.lock().unwrap().is_some());
+        assert_eq!(
+            *stale.0.lock().unwrap(),
+            0,
+            "the unreadable item was not deleted"
+        );
     }
 
     /// Fails its first reads, then answers like a store holding the identity.
