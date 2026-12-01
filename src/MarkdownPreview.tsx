@@ -73,6 +73,7 @@ export default memo(function MarkdownPreview({
           <a
             href={href}
             title={title}
+            onAuxClick={(event) => event.preventDefault()}
             onClick={(event) => {
               event.preventDefault();
               if (target.kind === "external") openExternal(target.value);

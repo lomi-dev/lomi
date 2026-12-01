@@ -251,6 +251,13 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("theme", themes::protocol)
         .register_asynchronous_uri_scheme_protocol("plugin", plugins::protocol)
         .setup(|app| {
+            // Built here, not from the config alone, to attach a navigation policy.
+            if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+                    .on_navigation(|url| browser::app_navigation_allowed(url))
+                    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                    .build()?;
+            }
             app.manage(remote_core::RemoteCore::default());
             host_devices::start_notices(app.handle().clone());
             #[cfg(feature = "stt")]
