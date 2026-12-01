@@ -15,6 +15,8 @@ mod agent_navigation;
 pub(crate) mod agent_permissions;
 #[cfg(target_os = "macos")]
 pub(crate) mod native_input;
+#[cfg(target_os = "macos")]
+mod pane_permissions;
 
 pub mod servers;
 
@@ -23,6 +25,31 @@ pub mod servers;
 static DOWNLOAD_WRITES: std::sync::OnceLock<
     Mutex<HashMap<std::path::PathBuf, crate::project_write_guard::WriteAdmission>>,
 > = std::sync::OnceLock::new();
+
+// Downloads need no prompt, so a page may not drop launchable files or flood
+// the folder. Audit 2026-12: D1-2.
+const DOWNLOAD_EXTENSIONS_DENIED: &[&str] = &[
+    "app", "appimage", "bat", "cmd", "com", "command", "desktop", "dmg", "exe", "jar", "js",
+    "jse", "lnk", "msi", "pkg", "ps1", "scpt", "scr", "sh", "terminal", "vbs", "workflow",
+];
+const DOWNLOADS_PER_MINUTE: usize = 5;
+
+fn download_allowed(name: &std::ffi::OsStr, recent: &mut Vec<std::time::Instant>) -> bool {
+    let denied = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| DOWNLOAD_EXTENSIONS_DENIED.contains(&e.to_ascii_lowercase().as_str()));
+    let now = std::time::Instant::now();
+    recent.retain(|t| now.duration_since(*t) < std::time::Duration::from_secs(60));
+    if denied || recent.len() >= DOWNLOADS_PER_MINUTE {
+        return false;
+    }
+    recent.push(now);
+    true
+}
+
+static DOWNLOAD_RATE: std::sync::OnceLock<Mutex<HashMap<String, Vec<std::time::Instant>>>> =
+    std::sync::OnceLock::new();
 
 #[derive(Default)]
 pub struct Browsers {
@@ -86,6 +113,21 @@ pub struct AgentTicket {
 
 pub fn trusted_app_view(view: &str, window: &str) -> bool {
     view == "main" && window == "main"
+}
+
+/// The `main` webview may only show the application itself; links open in the
+/// system browser or a panel. Audit 2026-12: D1-10.
+pub fn app_navigation_allowed(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" | "about" => true,
+        "http" | "https" => {
+            url.host_str() == Some("tauri.localhost")
+                || (cfg!(debug_assertions)
+                    && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))
+                    && url.port() == Some(1420))
+        }
+        _ => false,
+    }
 }
 
 fn label(id: &str) -> Result<String, String> {
@@ -220,14 +262,6 @@ const SCRIPT: &str = r#"(() => {
   const send = signal => window.__TAURI_INTERNALS__.invoke('plugin:browser|signal', { signal }).catch(() => {});
   addEventListener('focus', () => send('focus'));
   addEventListener('pointerdown', () => send('focus'), true);
-  let lastActivity = -Infinity;
-  for (const type of ['pointerdown', 'pointermove', 'keydown', 'input', 'wheel']) {
-    addEventListener(type, event => {
-      if (!event.isTrusted || performance.now() - lastActivity < 1000) return;
-      lastActivity = performance.now();
-      send('activity');
-    }, { capture: true, passive: true });
-  }
   addEventListener('keydown', event => {
     if (!event.isTrusted || event.isComposing || event.altKey) return;
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
@@ -428,6 +462,18 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
                     let Some(name) = destination.file_name().map(|name| name.to_owned()) else {
                         return false;
                     };
+                    let allowed = DOWNLOAD_RATE
+                        .get_or_init(Mutex::default)
+                        .lock()
+                        .is_ok_and(|mut rate| {
+                            download_allowed(&name, rate.entry(download_id.clone()).or_default())
+                        });
+                    if !allowed {
+                        update(webview.app_handle(), &download_id, |page| {
+                            page.download = "Download blocked.".into()
+                        });
+                        return false;
+                    }
                     let raw_target = folder.join(&name);
                     let admission = match crate::project_write_guard::admit(&[&raw_target]) {
                         Ok(guard) => guard,
@@ -568,6 +614,13 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
         update(app, &id, |page| {
             page.navigation_id = Some(control.navigation_id())
         });
+    }
+    #[cfg(target_os = "macos")]
+    if !automated {
+        if let Err(error) = pane_permissions::install(&webview) {
+            let _ = webview.close();
+            return Err(error);
+        }
     }
     #[cfg(target_os = "linux")]
     if let Err(error) = linux_attach(&webview) {
@@ -866,10 +919,11 @@ pub async fn browser_action(window: Window, id: String, action: Action) -> Resul
     .map_err(|e| e.to_string())
 }
 
+// A page can call this command itself, so no signal may move the Remote idle
+// clock (there is deliberately no `activity` signal). Audit 2026-12: D1-3.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Signal {
-    Activity,
     Focus,
     Address,
     Close,
@@ -916,10 +970,6 @@ pub async fn signal(webview: Webview, signal: Signal) -> Result<(), String> {
             .get(id)
             .is_none_or(|page| page.bounds.is_none())
         {
-            return Ok(());
-        }
-        if matches!(signal, Signal::Activity) {
-            app.state::<crate::terminal::Terminals>().activity.record();
             return Ok(());
         }
         if matches!(signal, Signal::Address | Signal::Find) {
@@ -1084,5 +1134,38 @@ pub async fn agent_browser_interact(
     {
         let _ = (operation_id, nonce);
         Err("HOST_UNQUALIFIED".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn page_downloads_are_filtered_and_rate_limited() {
+        let mut recent = Vec::new();
+        assert!(!download_allowed(OsStr::new("run.COMMAND"), &mut recent));
+        assert!(!download_allowed(OsStr::new("a.desktop"), &mut recent));
+        for i in 0..DOWNLOADS_PER_MINUTE {
+            assert!(download_allowed(OsStr::new(&format!("{i}.txt")), &mut recent));
+        }
+        assert!(!download_allowed(OsStr::new("more.txt"), &mut recent));
+    }
+
+    #[test]
+    fn main_webview_navigation_stays_in_the_app() {
+        let allowed = |url: &str| app_navigation_allowed(&url.parse().unwrap());
+        assert!(allowed("tauri://localhost/index.html#x"));
+        assert!(allowed("http://tauri.localhost/"));
+        assert!(!allowed("https://example.com/"));
+        assert!(!allowed("http://tauri.localhost.evil.test/"));
+        assert!(!allowed("file:///etc/passwd"));
+    }
+
+    #[test]
+    fn pages_cannot_report_activity() {
+        assert!(serde_json::from_str::<Signal>("\"activity\"").is_err());
+        assert!(serde_json::from_str::<Signal>("\"focus\"").is_ok());
     }
 }
