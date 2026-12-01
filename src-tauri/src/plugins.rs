@@ -111,6 +111,53 @@ struct Installed {
     source: String,
     enabled: bool,
     trusted_revision: Option<String>,
+    /// Keyed MAC of `trusted_revision`; the key lives in the OS credential store,
+    /// so a process that can only write files cannot grant trust. Audit 2026-12: D1-4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trust_mac: Option<String>,
+}
+const TRUST_SERVICE: &str = "dev.lomi.desktop.plugin-trust";
+const TRUST_ACCOUNT: &str = "mac-key";
+fn trust_key() -> Result<ring::hmac::Key, String> {
+    use base64::Engine;
+    let engine = base64::engine::general_purpose::STANDARD;
+    let stored = match crate::credential_store::get_password(TRUST_SERVICE, TRUST_ACCOUNT, 256) {
+        Ok(value) => engine.decode(value).ok().filter(|key| key.len() == 32),
+        Err(keyring::Error::NoEntry) => None,
+        Err(error) => return Err(format!("The plugin trust key is unavailable: {error}")),
+    };
+    let key = match stored {
+        Some(key) => key,
+        None => {
+            let mut key = [0u8; 32];
+            ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut key)
+                .map_err(|_| "No random source for the plugin trust key.".to_string())?;
+            crate::credential_store::entry(TRUST_SERVICE, TRUST_ACCOUNT)
+                .and_then(|entry| entry.set_password(&engine.encode(key)))
+                .map_err(|e| format!("The plugin trust key cannot be stored: {e}"))?;
+            key.to_vec()
+        }
+    };
+    Ok(ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &key))
+}
+fn trust_message(id: &str, revision: &str) -> Vec<u8> {
+    format!("lomi-plugin-trust-v1\0{id}\0{revision}").into_bytes()
+}
+fn trust_mac(key: &ring::hmac::Key, id: &str, revision: &str) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .encode(ring::hmac::sign(key, &trust_message(id, revision)).as_ref())
+}
+fn is_trusted(key: &ring::hmac::Key, id: &str, installed: &Installed, revision: &str) -> bool {
+    use base64::Engine;
+    installed.trusted_revision.as_deref() == Some(revision)
+        && installed
+            .trust_mac
+            .as_deref()
+            .and_then(|mac| base64::engine::general_purpose::STANDARD.decode(mac).ok())
+            .is_some_and(|mac| {
+                ring::hmac::verify(key, &trust_message(id, revision), &mac).is_ok()
+            })
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -635,6 +682,7 @@ fn install(root: &Path, source: &Path) -> Result<String, String> {
             source: source.to_string_lossy().into_owned(),
             enabled: false,
             trusted_revision: None,
+            trust_mac: None,
         },
     );
     crate::files::write_json(&root.join("installed.json"), &prefs, JSON_LIMIT)?;
@@ -655,7 +703,20 @@ pub fn list_plugins(
         runtime.cleaned = true;
     }
     let mut entries = Vec::new();
-    for (id, installed) in prefs.packages {
+    let key = prefs
+        .packages
+        .values()
+        .any(|installed| installed.trusted_revision.is_some())
+        .then(|| trust_key().ok())
+        .flatten();
+    for (id, mut installed) in prefs.packages {
+        // Trust that is not authenticated is not shown, so it is never acted on.
+        if !key
+            .as_ref()
+            .is_some_and(|key| is_trusted(key, &id, &installed, &installed.revision))
+        {
+            installed.trusted_revision = None;
+        }
         let result = inside(&root, &format!("{}/{}/plugin.json", id, installed.revision))
             .and_then(|path| read(&path, JSON_LIMIT))
             .and_then(|bytes| manifest(&bytes));
@@ -715,33 +776,54 @@ pub async fn import_plugin(
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn enable_plugin(
+pub async fn enable_plugin(
     window: Window,
     app: tauri::AppHandle,
-    state: State<'_, Plugins>,
     id: String,
     expected: String,
 ) -> Result<(), String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     authorize(window.label(), true)?;
-    let _guard = state.inner.lock().map_err(|e| e.to_string())?;
-    let root = root(&app)?;
-    let mut prefs = preferences(&root)?;
-    let installed = prefs
-        .packages
-        .get_mut(&id)
-        .ok_or("Plugin is not installed.")?;
-    if installed.revision != expected {
-        return Err("Plugin changed. Review its new revision before enabling.".into());
-    }
-    let files = snapshot(&inside(&root, &format!("{id}/{expected}"))?)?;
-    validate_snapshot(&files)?;
-    if snapshot_revision(&files) != expected {
-        return Err("Plugin bytes changed. Reimport and review the package.".into());
-    }
-    installed.trusted_revision = Some(expected);
-    installed.enabled = true;
-    crate::files::write_json(&root.join("installed.json"), &prefs, JSON_LIMIT)?;
-    app.emit("plugins-changed", ()).map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Plugins>();
+        let _guard = state.inner.lock().map_err(|e| e.to_string())?;
+        let root = root(&app)?;
+        let mut prefs = preferences(&root)?;
+        let installed = prefs
+            .packages
+            .get_mut(&id)
+            .ok_or("Plugin is not installed.")?;
+        if installed.revision != expected {
+            return Err("Plugin changed. Review its new revision before enabling.".into());
+        }
+        let files = snapshot(&inside(&root, &format!("{id}/{expected}"))?)?;
+        let manifest = validate_snapshot(&files)?;
+        if snapshot_revision(&files) != expected {
+            return Err("Plugin bytes changed. Reimport and review the package.".into());
+        }
+        // A native confirmation, so script in the webview cannot grant trust alone.
+        let confirmed = app
+            .dialog()
+            .message(format!(
+                "Plugin \"{}\" ({}) will run with full access to Lomi, your files and terminals.\n\nPackage ID: {id}",
+                manifest.name.chars().take(80).collect::<String>(),
+                manifest.version.chars().take(40).collect::<String>(),
+            ))
+            .title("Enable plugin?")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Enable".into(), "Cancel".into()))
+            .blocking_show();
+        if !confirmed {
+            return Err("Plugin was not enabled.".into());
+        }
+        installed.trust_mac = Some(trust_mac(&trust_key()?, &id, &expected));
+        installed.trusted_revision = Some(expected);
+        installed.enabled = true;
+        crate::files::write_json(&root.join("installed.json"), &prefs, JSON_LIMIT)?;
+        app.emit("plugins-changed", ()).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub fn prepare_plugin(
@@ -761,7 +843,7 @@ pub fn prepare_plugin(
     let installed = prefs.packages.get(&id).ok_or("Plugin is not installed.")?;
     if !installed.enabled
         || installed.revision != expected
-        || installed.trusted_revision.as_deref() != Some(&expected)
+        || !is_trusted(&trust_key()?, &id, installed, &expected)
     {
         return Err("This package revision has not been enabled and trusted.".into());
     }
@@ -981,6 +1063,9 @@ pub(crate) struct PluginTheme {
     pub owner: String,
     pub directory: PathBuf,
 }
+fn folder_matches_revision(folder: &Path, revision: &str) -> bool {
+    snapshot(folder).is_ok_and(|files| snapshot_revision(&files) == revision)
+}
 pub(crate) fn theme_directories(app: &tauri::AppHandle) -> Result<Vec<PluginTheme>, String> {
     let root = root(app)?;
     let prefs = preferences(&root)?;
@@ -990,6 +1075,10 @@ pub(crate) fn theme_directories(app: &tauri::AppHandle) -> Result<Vec<PluginThem
             Ok(folder) => folder,
             Err(_) => continue,
         };
+        // The folder name is the content hash: edits after install drop the themes.
+        if !folder_matches_revision(&folder, &installed.revision) {
+            continue;
+        }
         let manifest = match inside(&folder, "plugin.json")
             .and_then(|path| read(&path, JSON_LIMIT))
             .and_then(|bytes| manifest(&bytes))
@@ -1100,4 +1189,44 @@ fn cleanup_revisions(root: &Path, prefs: &Preferences) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod trust_tests {
+    use super::*;
+
+    fn installed(revision: &str, mac: Option<String>) -> Installed {
+        Installed {
+            revision: revision.into(),
+            source: String::new(),
+            enabled: true,
+            trusted_revision: Some(revision.into()),
+            trust_mac: mac,
+        }
+    }
+
+    #[test]
+    fn trust_needs_a_valid_mac() {
+        let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &[7; 32]);
+        let other = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &[8; 32]);
+        let id = "dev.example";
+        let rev = "a".repeat(64);
+        // A hand-written installed.json has no MAC.
+        assert!(!is_trusted(&key, id, &installed(&rev, None), &rev));
+        // A MAC from another key, another package or another revision does not count.
+        assert!(!is_trusted(&key, id, &installed(&rev, Some(trust_mac(&other, id, &rev))), &rev));
+        assert!(!is_trusted(&key, id, &installed(&rev, Some(trust_mac(&key, "dev.other", &rev))), &rev));
+        assert!(!is_trusted(&key, id, &installed(&rev, Some(trust_mac(&key, id, "b"))), &rev));
+        assert!(is_trusted(&key, id, &installed(&rev, Some(trust_mac(&key, id, &rev))), &rev));
+    }
+
+    #[test]
+    fn edited_theme_packages_are_not_served() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("plugin.json"), b"{}").unwrap();
+        let revision = snapshot_revision(&snapshot(dir.path()).unwrap());
+        assert!(folder_matches_revision(dir.path(), &revision));
+        fs::write(dir.path().join("plugin.json"), b"{ }").unwrap();
+        assert!(!folder_matches_revision(dir.path(), &revision));
+    }
 }
