@@ -55,6 +55,18 @@ struct Inner {
     retry: Option<Retry>,
 }
 
+impl Inner {
+    fn release(&mut self, id: u64) {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|(active, _)| *active == id)
+        {
+            self.active = None;
+        }
+    }
+}
+
 struct Retry {
     audio: Vec<f32>,
     model: PathBuf,
@@ -267,16 +279,16 @@ pub fn stt_start(
             if let Ok(mut inner) = shared.lock() {
                 inner.worker = worker;
                 unload_when_idle(shared.clone(), id);
-                if inner
-                    .active
-                    .as_ref()
-                    .is_some_and(|(active, _)| *active == id)
-                {
-                    inner.active = None;
-                }
+                inner.release(id);
             }
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            // Without a session thread nothing would ever clear `active`.
+            if let Ok(mut inner) = state.0.lock() {
+                inner.release(id);
+            }
+            e.to_string()
+        })?;
     Ok(id)
 }
 
@@ -800,5 +812,20 @@ fn cancel(mut worker: Worker) -> Option<Worker> {
     match worker.recv(CANCEL_TIMEOUT) {
         Ok(Response::Cancelled) => Some(worker),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_session_start_frees_dictation() {
+        let mut inner = Inner::default();
+        inner.active = Some((3, mpsc::channel().0));
+        inner.release(2);
+        assert!(inner.active.is_some());
+        inner.release(3);
+        assert!(inner.active.is_none());
     }
 }

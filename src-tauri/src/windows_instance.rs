@@ -97,9 +97,15 @@ impl Instance {
             if unsafe { SetEvent(reopen.as_raw_handle()) } == 0 {
                 return Err(io::Error::last_os_error());
             }
-            let paths = secondary_paths()?;
-            if !paths.is_empty() {
-                send_paths_with_delay(&pipe_name(identifier)?, &paths, Duration::ZERO)?;
+            // The primary was already signalled; a failed hand-over is not fatal.
+            let forwarded = secondary_paths().and_then(|paths| {
+                if paths.is_empty() {
+                    return Ok(());
+                }
+                send_paths_with_delay(&pipe_name(identifier)?, &paths, Duration::ZERO)
+            });
+            if let Err(error) = forwarded {
+                eprintln!("Lomi could not forward files to the running instance: {error}");
             }
             return Ok(None);
         }

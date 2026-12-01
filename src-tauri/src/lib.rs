@@ -179,11 +179,14 @@ fn finish_window_startup(window: Window) -> Result<(), String> {
 pub fn run() {
     let context = tauri::generate_context!();
     #[cfg(windows)]
-    let instance = match windows_instance::Instance::acquire(&context.config().identifier)
-        .expect("failed to acquire the Lomi application instance")
-    {
-        Some(instance) => instance,
-        None => return,
+    let instance = match windows_instance::Instance::acquire(&context.config().identifier) {
+        Ok(Some(instance)) => instance,
+        Ok(None) => return,
+        // A failed claim exits quietly instead of raising a crash dialog.
+        Err(error) => {
+            eprintln!("Lomi could not claim its application instance: {error}");
+            std::process::exit(1);
+        }
     };
     let builder = tauri::Builder::default().manage(external_files::Requests::default());
 
@@ -251,6 +254,13 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("theme", themes::protocol)
         .register_asynchronous_uri_scheme_protocol("plugin", plugins::protocol)
         .setup(|app| {
+            // Built here, not from the config alone, to attach a navigation policy.
+            if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+                    .on_navigation(|url| browser::app_navigation_allowed(url))
+                    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                    .build()?;
+            }
             app.manage(remote_core::RemoteCore::default());
             host_devices::start_notices(app.handle().clone());
             #[cfg(feature = "stt")]

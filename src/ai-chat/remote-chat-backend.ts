@@ -17,6 +17,7 @@ import {
   type ChatChangedPayload,
   type ChatFeature,
 } from "./chat-backend";
+import { dataUrl } from "./attachment-data-url";
 import { steerUnknown, steerUnsupported } from "./thread-runtime";
 import {
   ChatFollower,
@@ -183,7 +184,6 @@ class ThreadStream {
 interface LocalFile {
   attachment: Attachment;
   file: Blob;
-  url?: string;
 }
 
 /**
@@ -204,8 +204,8 @@ export class RemoteChatBackend implements ChatBackend {
   private providers?: Promise<HostProvider[]>;
   private readonly listeners = new Set<(payload: ChatChangedPayload) => void>();
   private readonly files = new Map<string, LocalFile>();
-  /** Image URLs of files sent from this device, by Host attachment id. */
-  private readonly sent = new Map<string, string>();
+  /** Image files sent from this device, by Host attachment id. */
+  private readonly sent = new Map<string, Blob>();
   /** Unsent Host uploads (a rewind's copies), sent by their Host attachment id. */
   private readonly hosted = new Set<string>();
 
@@ -523,15 +523,14 @@ export class RemoteChatBackend implements ChatBackend {
       const type = `image/${extension === "jpg" ? "jpeg" : extension}`;
       return this.keep(new File([bytes], name, { type }));
     },
+    // data: URLs only: the release CSP does not allow blob: images.
     ai_attachment_preview: ({ id }: Json) => {
-      const url = this.files.get(id)?.url ?? this.sent.get(id);
-      if (!url) throw new Error("no preview");
-      return url;
+      const file = this.files.get(id)?.file ?? this.sent.get(id);
+      if (!file) throw new Error("no preview");
+      return dataUrl(file);
     },
     ai_attachment_discard: ({ id }: Json) => {
       this.hosted.delete(id);
-      const file = this.files.get(id);
-      if (file?.url) URL.revokeObjectURL(file.url);
       this.files.delete(id);
     },
     ai_attachment_copy: () => {
@@ -660,7 +659,8 @@ export class RemoteChatBackend implements ChatBackend {
         () => {},
         new AbortController().signal,
       );
-      if (local.url) this.sent.set(attachment.attachmentId, local.url);
+      if (local.attachment.kind === "image")
+        this.sent.set(attachment.attachmentId, local.file);
       return attachment.attachmentId as string;
     } catch (cause) {
       throw new Error(
@@ -686,7 +686,6 @@ export class RemoteChatBackend implements ChatBackend {
     this.files.set(attachment.id, {
       attachment,
       file,
-      url: attachment.kind === "image" ? URL.createObjectURL(file) : undefined,
     });
     return attachment;
   }

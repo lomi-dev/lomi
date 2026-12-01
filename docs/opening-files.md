@@ -7,8 +7,8 @@ Installed Lomi builds support opening files from the system file manager:
 - **Linux:** choose Lomi in the file manager's **Open With** menu. DEB, RPM and
   AppImage desktop entries advertise text, data and supported image MIME types.
 - **Windows:** choose **Open with Lomi** in the file's context menu. On Windows
-  11 this action may appear under **Show more options**. Both NSIS and MSI
-  installers also register Lomi as an application in the system Open With
+  11 this action may appear under **Show more options**. The NSIS
+  installer also registers Lomi as an application in the system Open With
   chooser, including files without a recognized extension.
 
 These registrations do not change existing default applications. Install or

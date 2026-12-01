@@ -80,7 +80,7 @@ import {
 } from "react";
 import { Folder, GitBranch, Layers, Terminal } from "./icons";
 import TitlebarAccount from "./auth/TitlebarAccount";
-import { open } from "@tauri-apps/plugin-dialog";
+import { ask, open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
@@ -1611,7 +1611,22 @@ export default function Workbench() {
         return false;
       const latestSession = currentSession.current;
       if (!latestSession) return false;
-      setSession(openExternalFile(latestSession, location));
+      // Another process can send this request: ask before a new folder becomes a project.
+      if (
+        !latestSession.projects.some(
+          (project) => project.path === location.root,
+        )
+      ) {
+        const accepted = await ask(
+          `Open ${location.root}/${location.relative} in Lomi? Its folder will be added as a project.`,
+          { title: "Open file", kind: "warning" },
+        );
+        if (!accepted) return true;
+        if (!isCurrent()) return false;
+      }
+      setSession(
+        openExternalFile(currentSession.current ?? latestSession, location),
+      );
       settings.leave();
       setTerminalOverview(false);
       return true;

@@ -152,6 +152,7 @@ const components: Components = {
       <a
         href={href}
         title={title}
+        onAuxClick={(event) => event.preventDefault()}
         onClick={(event) => {
           event.preventDefault();
           void openUrl(href).catch(() => {});

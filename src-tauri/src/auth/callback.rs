@@ -10,6 +10,8 @@ use tokio::{
 const HEADER_LIMIT: usize = 8 * 1024;
 const CALLBACK_PATH: &str = "/auth/callback";
 const BROWSER_TIMEOUT: Duration = Duration::from_secs(10);
+const READ_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_READERS: usize = 16;
 
 pub(super) struct PendingCallback {
     pub(super) code: String,
@@ -62,29 +64,34 @@ pub(super) async fn wait_for_callback(
     let deadline = TokioInstant::from_std(expires_at);
     let local_address = listener.local_addr().ok();
     let mut listener = Some(listener);
+    // Each connection is read on its own task with a short deadline, so a stalled
+    // local client cannot hold up the browser's real callback. Audit 2026-12: D1-8.
+    let mut reading = tokio::task::JoinSet::new();
     loop {
         let Some(active_listener) = listener.as_ref() else {
             return Err(CallbackError::Invalid);
         };
-        let accepted = tokio::select! {
+        let (mut stream, peer, request) = tokio::select! {
             changed = cancel.changed() => {
                 let _ = changed;
                 return Err(CallbackError::Cancelled);
             }
-            accepted = timeout_at(deadline, active_listener.accept()) => match accepted {
-                Ok(Ok((stream, peer))) => (stream, peer),
+            accepted = timeout_at(deadline, active_listener.accept()), if reading.len() < MAX_READERS => match accepted {
+                Ok(Ok((mut stream, peer))) => {
+                    let read_deadline = deadline.min(TokioInstant::now() + READ_TIMEOUT);
+                    reading.spawn(async move {
+                        let request = read_request(&mut stream, read_deadline).await;
+                        (stream, peer, request)
+                    });
+                    continue;
+                }
                 Ok(Err(_)) => return Err(CallbackError::Invalid),
                 Err(_) => return Err(CallbackError::Expired),
-            }
-        };
-        let (mut stream, peer) = accepted;
-        let request_deadline = deadline.min(TokioInstant::now() + BROWSER_TIMEOUT);
-        let request = tokio::select! {
-            changed = cancel.changed() => {
-                let _ = changed;
-                return Err(CallbackError::Cancelled);
-            }
-            request = read_request(&mut stream, request_deadline) => request,
+            },
+            Some(done) = reading.join_next() => match done {
+                Ok(read) => read,
+                Err(_) => continue,
+            },
         };
         let Some(request) = request else {
             if write_invalid_response(&mut stream, &mut cancel).await {
@@ -293,4 +300,44 @@ fn http_response(status: &str, state: &str, title: &str, message: &str, role: &s
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STATE: &str = "s0000000000000000000000000000000000000000-_";
+    const CODE: &str = "c0000000000000000000000000000000000000000-_";
+
+    #[tokio::test]
+    async fn a_stalled_connection_does_not_delay_the_real_callback() {
+        let listener = bind_loopback().await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (_cancel_send, cancel) = watch::channel(false);
+        let waiting = tokio::spawn(wait_for_callback(
+            listener,
+            STATE,
+            Instant::now() + std::time::Duration::from_secs(30),
+            cancel,
+        ));
+        // Connects and sends nothing.
+        let _stalled = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let mut real = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        real.write_all(
+            format!(
+                "GET {CALLBACK_PATH}?code={CODE}&state={STATE} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+        let started = Instant::now();
+        let pending = timeout_at(TokioInstant::now() + Duration::from_millis(1500), waiting)
+            .await
+            .expect("the stalled client blocked the callback")
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending.code, CODE);
+        assert!(started.elapsed() < std::time::Duration::from_millis(1500));
+    }
 }
