@@ -90,11 +90,12 @@ pub fn write(path: &Path, source: Option<&str>, mut output: String) -> Result<()
                 .map_err(|error| error.to_string())?;
             }
         }
+        let backup_prefix = format!(
+            "{}.lomi-backup-",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
         let mut backup = tempfile::Builder::new()
-            .prefix(&format!(
-                "{}.lomi-backup-",
-                path.file_name().unwrap_or_default().to_string_lossy()
-            ))
+            .prefix(&backup_prefix)
             .tempfile_in(directory)
             .map_err(|error| error.to_string())?;
         backup
@@ -105,6 +106,7 @@ pub fn write(path: &Path, source: Option<&str>, mut output: String) -> Result<()
             .sync_all()
             .map_err(|error| error.to_string())?;
         backup.keep().map_err(|error| error.to_string())?;
+        prune_backups(directory, &backup_prefix, BACKUPS_KEPT);
         temporary
             .as_file()
             .set_permissions(metadata.permissions())
@@ -125,4 +127,46 @@ pub fn write(path: &Path, source: Option<&str>, mut output: String) -> Result<()
         temporary.persist(path).map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+const BACKUPS_KEPT: usize = 3;
+
+/// Keeps only the newest backups of one config file (they hold full CLI configs;
+/// Audit 2026-12: D3-11). They are created 0600 by `tempfile`.
+fn prune_backups(directory: &Path, prefix: &str, keep: usize) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    let mut backups: Vec<_> = entries
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(prefix))
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    backups.sort();
+    let excess = backups.len().saturating_sub(keep);
+    for (_, path) in backups.into_iter().take(excess) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_newest_backups_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..6 {
+            let path = dir.path().join(format!("c.json.lomi-backup-{n}"));
+            fs::write(&path, "x").unwrap();
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(100 - n);
+            fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+        }
+        fs::write(dir.path().join("other.lomi-backup-1"), "x").unwrap();
+        prune_backups(dir.path(), "c.json.lomi-backup-", 3);
+        let left = fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(left, 4);
+        assert!(dir.path().join("c.json.lomi-backup-5").exists());
+        assert!(!dir.path().join("c.json.lomi-backup-0").exists());
+    }
 }
