@@ -26,6 +26,7 @@ export interface AuthState {
   attempt: {
     id: string;
     expiresAt: string;
+    code: string;
   } | null;
   storage: AuthStorage | null;
   message: string | null;

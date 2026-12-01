@@ -1894,6 +1894,7 @@
   "Finish signing in": "Dokończ logowanie",
   "Approve sign-in in your browser. Lomi will finish automatically when you return here.": "Zatwierdź logowanie w przeglądarce. Lomi dokończy automatycznie, gdy tu wrócisz.",
   "Waiting for browser approval.": "Oczekiwanie na zatwierdzenie w przeglądarce.",
+  "Sign-in code: {code}. Approve only if the browser shows the same code.": "Kod logowania: {code}. Zatwierdź tylko wtedy, gdy przeglądarka pokazuje ten sam kod.",
   "Sign-in request expires at {time}.": "Żądanie logowania wygasa o {time}.",
   "Open browser again": "Otwórz przeglądarkę ponownie",
   "Cancel sign-in": "Anuluj logowanie",

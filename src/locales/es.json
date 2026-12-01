@@ -1871,6 +1871,7 @@
   "Finish signing in": "Terminar de iniciar sesión",
   "Approve sign-in in your browser. Lomi will finish automatically when you return here.": "Aprueba el inicio de sesión en tu navegador. Lomi terminará automáticamente cuando vuelvas aquí.",
   "Waiting for browser approval.": "Esperando la aprobación en el navegador.",
+  "Sign-in code: {code}. Approve only if the browser shows the same code.": "Código de inicio de sesión: {code}. Aprueba solo si el navegador muestra el mismo código.",
   "Sign-in request expires at {time}.": "La solicitud de inicio de sesión caduca a las {time}.",
   "Open browser again": "Abrir el navegador de nuevo",
   "Cancel sign-in": "Cancelar inicio de sesión",

@@ -93,7 +93,7 @@ export function DeviceApprovals() {
         description="Automatic: read access at once, control waits for the code. Ask first: every new device waits for you."
       >
         <select
-          value={devices?.mode ?? "auto"}
+          value={devices?.mode ?? "confirm"}
           disabled={busy || !devices}
           onChange={(event) =>
             void run(() =>

@@ -1871,6 +1871,7 @@
   "Finish signing in": "Completa l’accesso",
   "Approve sign-in in your browser. Lomi will finish automatically when you return here.": "Approva l’accesso nel browser. Lomi terminerà automaticamente quando torni qui.",
   "Waiting for browser approval.": "In attesa dell’approvazione nel browser.",
+  "Sign-in code: {code}. Approve only if the browser shows the same code.": "Codice di accesso: {code}. Approva solo se il browser mostra lo stesso codice.",
   "Sign-in request expires at {time}.": "La richiesta di accesso scade alle {time}.",
   "Open browser again": "Apri di nuovo il browser",
   "Cancel sign-in": "Annulla l’accesso",
