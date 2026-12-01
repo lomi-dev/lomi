@@ -22,7 +22,12 @@ import type { WebglAddon } from "@xterm/addon-webgl";
 import { api, errorMessage, macOS, windows } from "./api";
 import { newId } from "./model";
 import type { Pane, ShellProfile } from "./model";
-import { inputChunks } from "./terminal-utils";
+import {
+  inputChunks,
+  osc7Directory,
+  oscLinkAllowed,
+  sanitizePaste,
+} from "./terminal-utils";
 import { isAgentTerminalState } from "./remote-workspace-domain";
 import {
   parseOsc9Progress,
@@ -296,6 +301,20 @@ export class TerminalRuntime {
       allowProposedApi: true,
       allowTransparency: true,
       windowOptions: { pushTitle: true, popTitle: true },
+      // OSC 8: text and target differ, so require Ctrl/Cmd, http(s) only, and show the real URL.
+      linkHandler: {
+        allowNonHttpProtocols: false,
+        activate: (event, uri) => {
+          if (!oscLinkAllowed(event, uri)) return;
+          void openUrl(uri).catch((error) => reportError(errorMessage(error)));
+        },
+        hover: (_event, uri) => {
+          this.host.title = uri;
+        },
+        leave: () => {
+          this.host.removeAttribute("title");
+        },
+      },
       ...terminalAppearance(),
     });
     this.terminal.onTitleChange((value) => {
@@ -389,23 +408,16 @@ export class TerminalRuntime {
       // Shared Host terminals get advisory CWD from the Host stream metadata.
       // Do not let xterm's renderer parser become a second authority source.
       if (this.hostBinding) return true;
-      try {
-        const url = new URL(value);
-        if (url.protocol !== "file:") return false;
-        let directory = decodeURIComponent(url.pathname);
-        if (!profile.distro && /^\/[a-z]:/i.test(directory))
-          directory = directory.slice(1);
-        if (
-          directory &&
-          !/[\x00-\x1f]/.test(directory) &&
-          directory !== this.snapshot.cwd
-        ) {
-          this.update({ cwd: directory });
-          directoryListener(this.paneId, directory);
-        }
-      } catch {
-        /* Malformed shell directory reports must not interrupt terminal parsing. */
-      }
+      // Only Lomi's own file://localhost reports of an existing local directory count.
+      const directory = osc7Directory(value, !profile.distro);
+      if (directory && directory !== this.snapshot.cwd)
+        void api<string>("validate_directory", { path: directory })
+          .then(() => {
+            if (this.disposed) return;
+            this.update({ cwd: directory });
+            directoryListener(this.paneId, directory);
+          })
+          .catch(() => {});
       return true;
     });
     this.terminal.parser.registerOscHandler(133, (value) => {
@@ -1740,7 +1752,7 @@ export class TerminalRuntime {
       return;
     }
     this.nextCommand = command;
-    this.terminal.paste(command);
+    this.terminal.paste(sanitizePaste(command));
     this.send("\r");
     this.terminal.focus();
   }
@@ -1748,7 +1760,7 @@ export class TerminalRuntime {
   /** Pastes sanitized dictation; bracketed paste keeps shells from running it. */
   insertText(text: string) {
     if (this.disposed) return;
-    this.terminal.paste(text);
+    this.terminal.paste(sanitizePaste(text));
     this.terminal.focus();
   }
 
@@ -1758,7 +1770,7 @@ export class TerminalRuntime {
       paths,
     });
     if (!this.disposed) {
-      this.terminal.paste(`${quoted} `);
+      this.terminal.paste(sanitizePaste(`${quoted} `));
       this.terminal.focus();
     }
   }
@@ -1797,7 +1809,7 @@ export class TerminalRuntime {
         this.pasteOutput = [];
         let data: string;
         try {
-          this.terminal.paste(text);
+          this.terminal.paste(sanitizePaste(text));
           data = this.pasteOutput.join("");
         } finally {
           this.pasteOutput = undefined;
@@ -1814,7 +1826,7 @@ export class TerminalRuntime {
       let data: string;
       try {
         // Let xterm normalize line endings and honor the application's bracketed-paste mode.
-        this.terminal.paste(text);
+        this.terminal.paste(sanitizePaste(text));
         data = this.pasteOutput.join("");
       } finally {
         this.pasteOutput = undefined;
