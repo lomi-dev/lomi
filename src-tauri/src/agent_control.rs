@@ -126,6 +126,11 @@ async fn initialize_startup_locked(
     control: &Control,
 ) -> Result<ControlStartupState, String> {
     load_startup_preferences(app, control)?;
+    // Pairings are session-only, so profiles of earlier runs are unreachable
+    // (Audit 2026-12: X2-3). macOS keeps its WKWebsiteDataStore separately.
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::remove_dir_all(dir.join("browser-data").join("automation"));
+    }
     let should_start = control
         .startup
         .lock()

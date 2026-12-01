@@ -135,6 +135,26 @@ pub async fn file_operation(
     .map_err(|error| error.to_string())?
 }
 
+/// Files the OS would run rather than show (Audit 2026-12: D2-9).
+fn launches_code(path: &Path) -> bool {
+    #[cfg(unix)]
+    if std::fs::metadata(path).is_ok_and(|meta| {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }) {
+        return true;
+    }
+    path.extension().is_some_and(|extension| {
+        let extension = extension.to_string_lossy().to_lowercase();
+        [
+            "app", "command", "workflow", "scpt", "terminal", "sh", "bash", "zsh", "fish", "exe",
+            "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "msi", "msc",
+            "lnk", "scr", "reg", "hta", "jar", "desktop", "appimage", "pkg", "dmg", "run",
+        ]
+        .contains(&extension.as_str())
+    })
+}
+
 #[tauri::command]
 pub async fn open_project_item(
     window: Window,
@@ -145,6 +165,12 @@ pub async fn open_project_item(
     main_window(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let path = inside(&root, &relative)?;
+        if !reveal && launches_code(&path) {
+            return Err(
+                "Programs and scripts are not opened from the explorer. Reveal the item instead."
+                    .into(),
+            );
+        }
         if reveal {
             window.opener().reveal_item_in_dir(path)
         } else {
@@ -265,4 +291,18 @@ pub async fn ignore_project_item(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::launches_code;
+    use std::path::Path;
+
+    #[test]
+    fn scripts_and_bundles_are_not_opened() {
+        for name in ["x.command", "x.APP", "x.sh", "x.exe", "x.lnk"] {
+            assert!(launches_code(Path::new(name)), "{name}");
+        }
+        assert!(!launches_code(Path::new("notes.md")));
+    }
 }

@@ -123,14 +123,20 @@ impl Broker {
             || input
                 .file_name
                 .chars()
-                .any(|c| c.is_control() || c == '/' || c == '\\')
+                .any(|c| lomi_control_protocol::unsafe_display_char(c) || c == '/' || c == '\\')
         {
             return error(ErrorCode::ResourceExhausted);
         }
         let Ok(mut state) = self.lock_state() else {
             return error(ErrorCode::ControlRevoked);
         };
-        let session = &state.sessions[owner];
+        let Some(session) = state
+            .sessions
+            .get(owner)
+            .filter(|s| s.alive.load(Ordering::SeqCst))
+        else {
+            return error(ErrorCode::ControlRevoked);
+        };
         let Some(root) = session.grant.workspace(&input.workspace_id) else {
             return error(ErrorCode::TargetNotFound);
         };
@@ -242,6 +248,10 @@ impl Broker {
             || document.origin() != current.origin()
             || target.document_url.len() > 8192
             || target.label.len() > 2048
+            || target
+                .label
+                .chars()
+                .any(lomi_control_protocol::unsafe_display_char)
         {
             return Err(ErrorCode::ScopeDenied);
         }

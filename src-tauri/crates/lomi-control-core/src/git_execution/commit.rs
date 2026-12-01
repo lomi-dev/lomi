@@ -1,5 +1,5 @@
 //! Exact staged-state approval and verified native commit execution. Preparation
-//! does not run hooks; approved execution preserves the user's configuration.
+//! does not run hooks; approved execution disables hooks and fsmonitor.
 use super::*;
 
 pub use lomi_control_protocol::git::{

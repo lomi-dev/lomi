@@ -62,6 +62,7 @@
   "Match this request ID with the pairingRequestId returned by lomi_status in your client before approving.": "Перед схваленням звірте цей ідентифікатор запиту з pairingRequestId, який lomi_status повернув у вашому клієнті.",
   "Request:": "Запит:",
   "Client certificate:": "Сертифікат клієнта:",
+  "Requesting process:": "Процес, що надсилає запит:",
   "Workspace": "Робоча область",
   "Choose a workspace": "Виберіть робочу область",
   "Project folder:": "Папка проєкту:",

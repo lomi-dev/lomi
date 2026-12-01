@@ -112,6 +112,7 @@ export interface ControlState {
       id: string;
       clientLabel: string;
       certificateSha256: string;
+      peer?: string;
       secondsRemaining: number;
     }[];
     pendingProjectOpens: {

@@ -318,7 +318,9 @@ impl Broker {
             return storage_error(e);
         }
         let dispatch = self.terminal_dispatch.lock().ok().and_then(|d| d.clone());
-        let denied = if state.runs.len() >= 32 {
+        let denied = if state.runs.len() >= 32
+            || state.runs.values().filter(|run| run.pairing == id).count() >= 8
+        {
             Some(ErrorCode::ResourceExhausted)
         } else if dispatch.is_none() {
             Some(ErrorCode::HostUnqualified)

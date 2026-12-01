@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn commit_plan_marks_descendants_as_uncertain_and_never_claims_success() {
+    fn approved_commit_does_not_run_repository_hooks() {
         let (root, project) = repository();
         fs::write(root.path().join("tracked.txt"), "before\n").unwrap();
         git(root.path(), &["add", "--", "tracked.txt"]);
@@ -353,7 +353,8 @@ mod tests {
         fs::write(root.path().join("tracked.txt"), "staged change\n").unwrap();
         git(root.path(), &["add", "--", "tracked.txt"]);
         let hook = root.path().join(".git/hooks/pre-commit");
-        fs::write(&hook, "#!/bin/sh\nsleep 10 &\nexit 0\n").unwrap();
+        let marker = root.path().join("hook-ran");
+        fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
 
         let plan = Plan::prepare(
@@ -368,11 +369,10 @@ mod tests {
         )
         .unwrap();
         let hash = plan.revision().to_owned();
-        let executed = plan.execute(&hash, &check).unwrap();
+        plan.execute(&hash, &check).unwrap();
         assert!(
-            executed.process.abandoned_descendants || executed.process.interrupted.is_some(),
-            "an unowned descendant must make the Git outcome uncertain"
+            !marker.exists(),
+            "hooks and the repo hooksPath must not run"
         );
-        assert!(executed.process.after.is_none());
     }
 }
