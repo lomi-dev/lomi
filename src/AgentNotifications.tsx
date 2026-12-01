@@ -41,14 +41,25 @@ export function useAgentNotifications(
     let alive = true;
     const pending = new Set<string>();
     const unsubscribe = subscribeAgentNotifications((event) => {
-      const key = `${event.sessionId}:${event.kind}`;
+      const key = `${event.sessionId || event.paneId}:${event.kind}`;
       if (pending.has(key)) return;
       pending.add(key);
       void (async () => {
-        if (
-          !alive ||
-          runningTerminal(event.paneId)?.sessionId !== event.sessionId
-        )
+        if (!alive) return;
+        if (event.remote) {
+          await api("notify_agent", {
+            kind: event.kind,
+            paneId: event.paneId,
+            context: event.remote.context
+              .replace(/[\x00-\x1f\x7f-\x9f]/g, "")
+              .slice(0, 300),
+            source: event.source,
+            remote: true,
+            remoteAgent: event.remote.agent,
+          });
+          return;
+        }
+        if (runningTerminal(event.paneId)?.sessionId !== event.sessionId)
           return;
         const context = notificationContext(
           current.current.session,

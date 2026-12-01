@@ -40,3 +40,14 @@ test("maps Host reports to remaining-percent entries keyed per session", () => {
   assert.equal(entries[1].windows[0].remainingPercent, null);
   assert.equal(entries[1].id, "host:2");
 });
+
+test("keys a Host terminal's report by its pane, as the pane's CLI state", () => {
+  const { entries } = hostUsage([
+    { ...report("claude", 0), paneId: "p1" },
+    report("codex", 500),
+  ]);
+  assert.deepEqual(
+    entries.map((entry) => entry.id),
+    ["pane:p1", "host:1"],
+  );
+});

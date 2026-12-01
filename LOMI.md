@@ -107,7 +107,14 @@ or acronym.
   notifications enter the inbox without changing activity; completion text is
   not evidence of a question. Known CLI labels fall back to their display names
   when a conversation title is missing or is only a UUID or version number.
-  Do not infer agent activity from arbitrary terminal output. Adding a
+  Do not infer agent activity from arbitrary terminal output. Remote
+  workspace panes get the same icons, dots and inbox entries from the Host's
+  directory (`agent` per terminal: CLI, busy title, raw OSC 7501/9;4/777
+  bodies and counters), parsed by the same rules in `src/remote-terminal-agent.ts`
+  and fed into `terminal-runtime.ts` (`observeRemoteTerminalAgents`); counter
+  changes, never first sight, become inbox entries (`notify_agent` with
+  `remote`, no cloud push), and Host `cli.usage` reports keyed `pane:<id>`
+  mark quota exhaustion. Adding a
   workspace from this panel may reuse a folder with separate tabs and terminals.
   Workspace creation and context-menu rename/delete actions live only in this
   sidebar. Removing the last workspace removes its project from the session,

@@ -224,6 +224,8 @@ pub fn notify_agent(
     session_id: Option<String>,
     notification_id: Option<String>,
     pane_id: Option<String>,
+    remote: Option<bool>,
+    remote_agent: Option<crate::cli_catalog::TitleCli>,
 ) -> Result<bool, String> {
     main_window(&window)?;
     if matches!(kind, NotificationKind::Info) {
@@ -242,18 +244,24 @@ pub fn notify_agent(
     let source = source.unwrap_or_default();
     // OSC9/777 signals are attention events, not proof of task completion.
     // Cloud failures must not suppress local delivery.
-    let forwarded = (|| {
-        source.qualify_cloud(
-            &terminals,
-            session_id.as_deref(),
-            notification_id.as_deref(),
-        )?;
-        crate::push::terminal::observe(
-            &app,
-            session_id.as_deref().unwrap(),
-            notification_id.as_deref().unwrap(),
-        )
-    })();
+    // A Host terminal has no local session: inbox only, no cloud push.
+    let remote = remote == Some(true) && session_id.is_none();
+    let forwarded = if remote {
+        Ok(())
+    } else {
+        (|| {
+            source.qualify_cloud(
+                &terminals,
+                session_id.as_deref(),
+                notification_id.as_deref(),
+            )?;
+            crate::push::terminal::observe(
+                &app,
+                session_id.as_deref().unwrap(),
+                notification_id.as_deref().unwrap(),
+            )
+        })()
+    };
     let title = match (&source, kind) {
         (NotificationSource::Claude, NotificationKind::Attention) => "Claude Code needs your input",
         (NotificationSource::Claude, NotificationKind::Finished) => {
@@ -263,7 +271,10 @@ pub fn notify_agent(
         (NotificationSource::Terminal, NotificationKind::Finished) => "Agent finished responding",
         (_, NotificationKind::Info) => unreachable!("Info was rejected before delivery"),
     };
-    let agent = source.agent(&terminals, session_id.as_deref());
+    let agent = match remote_agent {
+        Some(agent) if remote => Some(agent),
+        _ => source.agent(&terminals, session_id.as_deref()),
+    };
     let (requested, recorded) = crate::push::terminal_local::deliver(
         &app,
         &window,

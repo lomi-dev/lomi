@@ -25,7 +25,7 @@ const pollMs = 15_000;
 export function useHostAgentUsage(
   source: HostUsageSource | undefined,
   chatClis: readonly string[],
-): ReactNode {
+): { bar: ReactNode; entries: AgentUsageEntry[]; now: number } {
   const [usage, setUsage] = useState<{
     targets: AgentUsageTarget[];
     entries: AgentUsageEntry[];
@@ -88,8 +88,8 @@ export function useHostAgentUsage(
     if (key) void refresh();
   }, [key, clisKey, refresh]);
 
-  if (!source) return null;
-  return (
+  if (!source) return { bar: null, entries: [], now };
+  const bar = (
     <AgentUsageBar
       host={source.hostName || t("the Host")}
       targets={usage.targets}
@@ -102,4 +102,5 @@ export function useHostAgentUsage(
       onOpen={() => void refresh()}
     />
   );
+  return { bar, entries: failed ? [] : usage.entries, now };
 }

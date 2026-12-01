@@ -37,6 +37,14 @@ import {
   parseAgentSignal,
 } from "./agent-notifications";
 import type { AgentSignal } from "./agent-notifications";
+import { isCliAgent } from "./agent-usage";
+import {
+  remoteAgentNotifications,
+  remoteAgentSignal,
+  remoteCliActivity,
+  remoteProgramStatus,
+} from "./remote-terminal-agent";
+import type { RemoteTerminalAgent } from "./remote-terminal-agent";
 import {
   loadTerminalFonts,
   terminalAppearance,
@@ -499,6 +507,7 @@ export class TerminalRuntime {
         report: reportError,
         fit: () => this.scheduleFit(),
       });
+    if (this.remote) this.observeRemoteAgent(remoteAgents.get(paneId));
   }
 
   private readonly applyTheme = () => {
@@ -1439,6 +1448,18 @@ export class TerminalRuntime {
     this.remote?.configure(binding);
   }
 
+  /** The Host's view of this pane's CLI: the header shows what a local xterm would parse. */
+  observeRemoteAgent(agent: RemoteTerminalAgent | undefined) {
+    const programStatus = remoteProgramStatus(agent);
+    const agentSignal = remoteAgentSignal(agent);
+    if (
+      JSON.stringify(programStatus) !==
+        JSON.stringify(this.snapshot.programStatus) ||
+      agentSignal !== this.snapshot.agentSignal
+    )
+      this.update({ programStatus, agentSignal });
+  }
+
   /** Restart of a remote pane whose stream failed: attach the same Host session again. */
   reconnectRemote() {
     this.remote?.reconnect();
@@ -1991,6 +2012,8 @@ function sameTerminalAgentState(
   );
 }
 function publishTerminalAgentState(runtime: TerminalRuntime) {
+  // A Host pane's state comes from the Host's directory (`observeRemoteTerminalAgents`).
+  if (runtime.isRemote) return false;
   const paneId = runtime.paneId;
   const cli = terminalAgents[paneId];
   const process = terminalAgentProcesses[paneId] ?? null;
@@ -2024,6 +2047,7 @@ function updateTerminalAgentStates() {
   for (const runtime of runtimes.values())
     changed = publishTerminalAgentState(runtime) || changed;
   for (const id of Object.keys(terminalAgentStates)) {
+    if (remoteAgents.has(id)) continue;
     if (!runtimes.has(id) || !terminalAgents[id]) {
       changed = removeTerminalAgentState(id) || changed;
     }
@@ -2110,6 +2134,74 @@ export function bindRemoteTerminal(binding: RemoteTerminalBinding) {
 }
 export function unbindRemoteTerminals(ids: Iterable<string>) {
   for (const id of ids) remoteBindings.delete(id);
+}
+/** Host panes' CLIs from the shown remote workspace's directory, keyed by pane id. */
+const remoteAgents = new Map<string, RemoteTerminalAgent>();
+/**
+ * The CLIs in the shown remote workspace's Host terminals (its whole set: panes left out
+ * are dropped; `{}` when no remote workspace is shown). They get the icons, titles, dots
+ * and inbox notifications of local terminals; `context` names a pane in the inbox.
+ */
+export function observeRemoteTerminalAgents(
+  agents: Readonly<Record<string, RemoteTerminalAgent | null | undefined>>,
+  context: (paneId: string) => string,
+) {
+  const next = { ...terminalAgents };
+  const states = { ...terminalAgentStates };
+  for (const id of remoteAgents.keys())
+    if (!agents[id]) {
+      remoteAgents.delete(id);
+      delete next[id];
+      delete states[id];
+      runtimes.get(id)?.observeRemoteAgent(undefined);
+    }
+  for (const [paneId, agent] of Object.entries(agents)) {
+    if (!agent) continue;
+    const cli = isCliAgent(agent.cli) ? agent.cli : undefined;
+    for (const { kind, source } of remoteAgentNotifications(
+      remoteAgents.get(paneId),
+      agent,
+    ))
+      emitAgentNotification({
+        paneId,
+        sessionId: "",
+        kind,
+        source,
+        remote: { context: context(paneId), agent: cli ?? null },
+      });
+    remoteAgents.set(paneId, agent);
+    runtimes.get(paneId)?.observeRemoteAgent(agent);
+    if (cli) {
+      next[paneId] = cli;
+      // pid 0: not a local process; usage entries of Host terminals use the same key.
+      const state: TerminalAgentState = {
+        cli,
+        sessionId: `pane:${paneId}`,
+        process: { cli, pid: 0 },
+        activity: remoteCliActivity(cli, agent),
+      };
+      if (!sameTerminalAgentState(states[paneId], state))
+        states[paneId] = Object.freeze(state);
+    } else {
+      delete next[paneId];
+      delete states[paneId];
+    }
+  }
+  const agentsChanged =
+    Object.keys(next).length !== Object.keys(terminalAgents).length ||
+    Object.keys(next).some((id) => next[id] !== terminalAgents[id]);
+  const statesChanged =
+    Object.keys(states).length !== Object.keys(terminalAgentStates).length ||
+    Object.keys(states).some((id) => states[id] !== terminalAgentStates[id]);
+  if (agentsChanged) {
+    terminalAgents = Object.freeze(next);
+    for (const listener of terminalAgentListeners) listener();
+  }
+  if (statesChanged) {
+    terminalAgentStates = Object.freeze(states);
+    for (const listener of terminalAgentStateListeners) listener();
+  }
+  if (agentsChanged || statesChanged) terminalLifecycleChanged();
 }
 export function isAgentTerminal(id: string) {
   const runtime = runtimes.get(id);
@@ -2207,6 +2299,8 @@ export function observeTerminalContexts(
       controlChanged;
     if (context?.cwd) result[id] = context.cwd;
   }
+  for (const id of remoteAgents.keys())
+    if (terminalAgents[id]) agents[id] = terminalAgents[id];
   const agentsChanged = updateTerminalAgents(agents, processes, false);
   if (controlChanged || agentsChanged) terminalLifecycleChanged();
   return result;

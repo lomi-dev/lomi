@@ -20,6 +20,8 @@ export interface HostUsageReport {
   updatedMs: string | null;
   retryAtMs: string | null;
   message: string | null;
+  /** The Host terminal the CLI runs in; absent for a chat CLI. */
+  paneId?: string | null;
 }
 
 const number = (value: string | null) => {
@@ -30,7 +32,9 @@ const number = (value: string | null) => {
 
 /**
  * The Host's reports as the targets and entries the local usage bar shows: one
- * target per Host session, keyed by its place in the answer (pid 0: not a local process).
+ * target per Host session (pid 0: not a local process), keyed `pane:<id>` for a terminal
+ * (the key of its CLI state, so quota exhaustion marks that pane) and by its place in the
+ * answer otherwise.
  */
 export function hostUsage(reports: readonly HostUsageReport[]): {
   targets: AgentUsageTarget[];
@@ -41,7 +45,7 @@ export function hostUsage(reports: readonly HostUsageReport[]): {
   reports.forEach((report, index) => {
     if (!isCliAgent(report.cli)) return;
     const target = {
-      id: `host:${index}`,
+      id: report.paneId ? `pane:${report.paneId}` : `host:${index}`,
       process: { cli: report.cli, pid: 0 },
     };
     targets.push(target);

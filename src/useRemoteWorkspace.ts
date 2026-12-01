@@ -13,6 +13,7 @@ import { remoteWorkspace, type RemotePane } from "./remote-workspace-model";
 import {
   bindRemoteTerminal,
   closeTerminals,
+  observeRemoteTerminalAgents,
   runningTerminal,
   unbindRemoteTerminals,
 } from "./terminal-runtime";
@@ -124,6 +125,7 @@ export function useRemoteWorkspace(target: RemoteTarget | undefined) {
   useEffect(
     () => () => {
       const ids = panes.current.map((pane) => pane.paneId);
+      observeRemoteTerminalAgents({}, () => "");
       unbindRemoteTerminals(ids);
       closeTerminals(ids, undefined, "detach");
       panes.current = [];
@@ -246,6 +248,22 @@ export function useRemoteWorkspace(target: RemoteTarget | undefined) {
     () => tunnel?.onDirectoryChange(() => void read().catch(() => {})),
     [tunnel, read],
   );
+
+  // The Host's view of the CLIs in its terminals: icons, dots and inbox entries as for local ones.
+  useEffect(() => {
+    const directory = view.workspaces?.find((w) => w.id === workspaceId);
+    if (!directory) return;
+    const terminals = new Map(directory.terminals.map((t) => [t.paneId, t]));
+    observeRemoteTerminalAgents(
+      Object.fromEntries(
+        directory.terminals.map((t) => [t.paneId, t.agent ?? null]),
+      ),
+      (paneId) =>
+        [view.hostName, directory.name, terminals.get(paneId)?.title]
+          .filter(Boolean)
+          .join(" · "),
+    );
+  }, [view.workspaces, view.hostName, workspaceId]);
 
   // Names travel end-to-end encrypted in the tunnel directory; the core keeps them for the sidebar list.
   useEffect(() => {

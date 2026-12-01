@@ -452,7 +452,7 @@ export default function Workbench() {
   // Remote chat panes name CLIs that run on the Host; re-read when one registers.
   const [, chatUsageChanged] = useReducer((value: number) => value + 1, 0);
   useEffect(() => subscribeChatUsage(chatUsageChanged), []);
-  const remoteUsageBar = useHostAgentUsage(
+  const remoteUsage = useHostAgentUsage(
     remoteSelectedRow && remote.tunnel && remote.context
       ? {
           tunnel: remote.tunnel,
@@ -1437,6 +1437,17 @@ export default function Workbench() {
   );
   const cliUpdates = useCliUpdates((command) => runInNewTab(command), setError);
   const agentUsage = useAgentUsage();
+  // Host terminals' quota joins the local one, keyed by pane (`pane:<id>`) for their dots.
+  const workspaceUsage = remoteUsage.entries.length
+    ? {
+        entries: [
+          ...(agentUsage.usage.failed ? [] : agentUsage.usage.entries),
+          ...remoteUsage.entries,
+        ],
+        now: Math.max(agentUsage.usage.now, remoteUsage.now),
+        failed: false,
+      }
+    : agentUsage.usage;
   useThreadStatus(session);
   const agentNotifications = useAgentNotifications(
     session,
@@ -3298,7 +3309,7 @@ export default function Workbench() {
     >
       <Workspaces
         projects={session.projects}
-        usage={agentUsage.usage}
+        usage={workspaceUsage}
         remote={remoteWorkspaces}
         remoteRows={remoteWorkspaceRows}
         selectedRemote={remoteSelectedRow}
@@ -3583,7 +3594,7 @@ export default function Workbench() {
                 />
               )}
               <div className="titlebar-space" data-tauri-drag-region />
-              {remoteSelectedRow ? remoteUsageBar : agentUsage.bar}
+              {remoteSelectedRow ? remoteUsage.bar : agentUsage.bar}
               <TitlebarAccount
                 key="account"
                 onError={setError}

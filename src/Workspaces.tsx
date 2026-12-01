@@ -607,7 +607,16 @@ export default function Workspaces({
                       item={entry.item}
                       ownerTab={entry.ownerTab}
                       terminalIndex={entry.terminalIndex}
-                      unread={false}
+                      agent={agents[entry.item.id]}
+                      activity={
+                        entry.item.type === "terminal"
+                          ? activities[entry.item.id]
+                          : undefined
+                      }
+                      unread={
+                        entry.item.type === "terminal" &&
+                        unreadPanes.has(entry.item.id)
+                      }
                       generating={entry.generating}
                       active={entry.active}
                       onSelect={() => onRemoteItem?.(entry, "select")}

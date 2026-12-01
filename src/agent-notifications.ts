@@ -48,6 +48,8 @@ export interface AgentNotification {
   sessionId: string;
   kind: "attention" | "finished";
   source: "claude" | "terminal";
+  /** A Host terminal's notification: no local session; the inbox names the remote workspace. */
+  remote?: { context: string; agent: string | null };
 }
 const listeners = new Set<(event: AgentNotification) => void>();
 export function subscribeAgentNotifications(
