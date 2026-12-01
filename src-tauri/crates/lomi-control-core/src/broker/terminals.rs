@@ -16,7 +16,10 @@ impl Broker {
     pub(super) fn create_terminal(self: &Arc<Self>, id: &str, input: TerminalCreateInput) -> Reply {
         if input.title.trim().is_empty()
             || input.title.len() > 256
-            || input.title.chars().any(lomi_control_protocol::unsafe_display_char)
+            || input
+                .title
+                .chars()
+                .any(lomi_control_protocol::unsafe_display_char)
             || !valid_id(&input.request_key)
             || input.expected_revision.parse::<u64>().is_err()
         {

@@ -92,10 +92,16 @@ impl Broker {
             || input.expected_revision.parse::<u64>().is_err()
             || input.name.trim().is_empty()
             || input.name.len() > 256
-            || input.name.chars().any(lomi_control_protocol::unsafe_display_char)
+            || input
+                .name
+                .chars()
+                .any(lomi_control_protocol::unsafe_display_char)
             || input.project_path.len() > 4096
             || !Path::new(&input.project_path).is_absolute()
-            || input.project_path.chars().any(lomi_control_protocol::unsafe_display_char)
+            || input
+                .project_path
+                .chars()
+                .any(lomi_control_protocol::unsafe_display_char)
         {
             return error(ErrorCode::ResourceExhausted);
         }

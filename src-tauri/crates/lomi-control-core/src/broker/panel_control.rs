@@ -141,12 +141,15 @@ impl Broker {
         // A live terminal of another paired session cannot be taken over by a claim.
         if input.action == PanelControlAction::Claim
             && owned.is_none()
-            && state.terminals.get(&input.terminal_session_id).is_some_and(|t| {
-                state
-                    .sessions
-                    .get(&t.owner)
-                    .is_some_and(|s| s.alive.load(Ordering::SeqCst))
-            })
+            && state
+                .terminals
+                .get(&input.terminal_session_id)
+                .is_some_and(|t| {
+                    state
+                        .sessions
+                        .get(&t.owner)
+                        .is_some_and(|s| s.alive.load(Ordering::SeqCst))
+                })
         {
             return error(ErrorCode::TargetBusy);
         }
@@ -156,7 +159,12 @@ impl Broker {
                 .is_none_or(|t| t.control.lock().ok().is_none_or(|c| c.lease().is_none()));
         if needs_approval
             && (state.claims.len() >= 8
-                || state.claims.values().filter(|claim| claim.pairing == id).count() >= 2)
+                || state
+                    .claims
+                    .values()
+                    .filter(|claim| claim.pairing == id)
+                    .count()
+                    >= 2)
         {
             return error(ErrorCode::ResourceExhausted);
         }

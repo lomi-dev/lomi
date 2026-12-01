@@ -248,7 +248,10 @@ impl Broker {
             || document.origin() != current.origin()
             || target.document_url.len() > 8192
             || target.label.len() > 2048
-            || target.label.chars().any(lomi_control_protocol::unsafe_display_char)
+            || target
+                .label
+                .chars()
+                .any(lomi_control_protocol::unsafe_display_char)
         {
             return Err(ErrorCode::ScopeDenied);
         }

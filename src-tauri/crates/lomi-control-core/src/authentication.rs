@@ -110,7 +110,10 @@ pub fn peer_description(pid: Option<u32>) -> String {
     let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
         .ok()
         .map(|path| path.to_string_lossy().into_owned());
-    format!("pid {pid} {}", exe.as_deref().unwrap_or("(path unavailable)"))
+    format!(
+        "pid {pid} {}",
+        exe.as_deref().unwrap_or("(path unavailable)")
+    )
 }
 
 #[cfg(unix)]
@@ -147,7 +150,10 @@ mod peer_tests {
     #[test]
     fn peer_description_names_the_process() {
         let text = super::peer_description(Some(std::process::id()));
-        assert!(text.starts_with(&format!("pid {} /", std::process::id())), "{text}");
+        assert!(
+            text.starts_with(&format!("pid {} /", std::process::id())),
+            "{text}"
+        );
         assert_eq!(super::peer_description(None), "unknown process");
     }
 }

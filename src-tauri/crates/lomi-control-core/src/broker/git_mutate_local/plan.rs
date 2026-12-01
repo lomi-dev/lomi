@@ -370,6 +370,9 @@ mod tests {
         .unwrap();
         let hash = plan.revision().to_owned();
         plan.execute(&hash, &check).unwrap();
-        assert!(!marker.exists(), "hooks and the repo hooksPath must not run");
+        assert!(
+            !marker.exists(),
+            "hooks and the repo hooksPath must not run"
+        );
     }
 }

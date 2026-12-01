@@ -38,7 +38,12 @@ fn mutation_command_with_environment(
     // Repo-configured fsmonitor and `ext::` transports are never wanted. Hooks
     // stay: they are the user's own for commits they start in the app.
     command
-        .args(["-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never"])
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.ext.allow=never",
+        ])
         .arg("-C")
         .arg(root)
         .args(args)
@@ -1149,7 +1154,11 @@ mod hardening_tests {
             assert!(output.status.success(), "{args:?}");
         };
         run(&["init", "-q"]);
-        run(&["config", "core.fsmonitor", &format!("touch '{}'; echo", marker.display())]);
+        run(&[
+            "config",
+            "core.fsmonitor",
+            &format!("touch '{}'; echo", marker.display()),
+        ]);
         std::fs::write(root.path().join("f"), "x").unwrap();
         run(&["add", "f"]);
         assert!(!marker.exists());

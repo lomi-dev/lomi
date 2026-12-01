@@ -499,10 +499,7 @@ fn build_with_startup(
 }
 
 pub fn quote(path: &str, shell: &str) -> Result<String, String> {
-    if path
-        .chars()
-        .any(char::is_control)
-    {
+    if path.chars().any(char::is_control) {
         return Err("Paths with control characters cannot be pasted into a terminal.".into());
     }
     match shell {
@@ -545,7 +542,9 @@ mod quote_tests {
     #[test]
     fn control_characters_are_refused_for_every_shell() {
         for shell in ["zsh", "bash", "fish", "pwsh", "cmd"] {
-            for name in ["a\u{3}b", "a\u{4}", "a\u{15}", "a\u{7f}", "a\u{85}", "a\u{9b}"] {
+            for name in [
+                "a\u{3}b", "a\u{4}", "a\u{15}", "a\u{7f}", "a\u{85}", "a\u{9b}",
+            ] {
                 assert!(quote(name, shell).is_err(), "{shell} {name:?}");
             }
         }

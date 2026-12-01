@@ -232,7 +232,12 @@ mod expiry_tests {
         let old = directory.join("image-old.png");
         fs::write(&old, b"x").unwrap();
         let aged = std::time::SystemTime::now() - IMAGE_TTL - std::time::Duration::from_secs(60);
-        fs::File::options().write(true).open(&old).unwrap().set_modified(aged).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(aged)
+            .unwrap();
         let fresh = directory.join("image-new.png");
         fs::write(&fresh, b"x").unwrap();
         save_image(cache.path(), &[0, 0, 0, 255], 1, 1).unwrap();

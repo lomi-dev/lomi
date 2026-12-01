@@ -166,7 +166,10 @@ pub async fn open_project_item(
     tauri::async_runtime::spawn_blocking(move || {
         let path = inside(&root, &relative)?;
         if !reveal && launches_code(&path) {
-            return Err("Programs and scripts are not opened from the explorer. Reveal the item instead.".into());
+            return Err(
+                "Programs and scripts are not opened from the explorer. Reveal the item instead."
+                    .into(),
+            );
         }
         if reveal {
             window.opener().reveal_item_in_dir(path)

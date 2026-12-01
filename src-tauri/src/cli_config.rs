@@ -160,7 +160,12 @@ mod backup_tests {
             let path = dir.path().join(format!("c.json.lomi-backup-{n}"));
             fs::write(&path, "x").unwrap();
             let at = std::time::SystemTime::now() - std::time::Duration::from_secs(100 - n);
-            fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
         }
         fs::write(dir.path().join("other.lomi-backup-1"), "x").unwrap();
         prune_backups(dir.path(), "c.json.lomi-backup-", 3);

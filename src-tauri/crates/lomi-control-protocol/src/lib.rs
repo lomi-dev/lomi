@@ -111,7 +111,9 @@ mod display_tests {
 
     #[test]
     fn bidi_and_format_characters_are_unsafe() {
-        for c in ['\u{202e}', '\u{2066}', '\u{200b}', '\u{2028}', '\u{feff}', '\n'] {
+        for c in [
+            '\u{202e}', '\u{2066}', '\u{200b}', '\u{2028}', '\u{feff}', '\n',
+        ] {
             assert!(bad(c), "{c:?}");
         }
         assert!(!bad('a') && !bad('\u{105}'));
