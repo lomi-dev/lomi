@@ -74,6 +74,20 @@ fn validate_image(rgba: &[u8], width: u32, height: u32) -> Result<(), String> {
     Ok(())
 }
 
+const IMAGE_TTL: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
+
+fn expired(name: &std::ffi::OsStr, metadata: &fs::Metadata) -> bool {
+    let name = name.to_string_lossy();
+    metadata.is_file()
+        && name.starts_with("image-")
+        && name.ends_with(".png")
+        && metadata
+            .modified()
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > IMAGE_TTL)
+}
+
 fn save_image(cache: &Path, rgba: &[u8], width: u32, height: u32) -> Result<PathBuf, String> {
     validate_image(rgba, width, height)?;
     let directory = image_directory(cache)?;
@@ -81,11 +95,12 @@ fn save_image(cache: &Path, rgba: &[u8], width: u32, height: u32) -> Result<Path
     let mut count = 0usize;
     for entry in fs::read_dir(&directory).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
-        bytes = bytes.saturating_add(
-            fs::symlink_metadata(entry.path())
-                .map_err(|error| error.to_string())?
-                .len(),
-        );
+        let metadata = fs::symlink_metadata(entry.path()).map_err(|error| error.to_string())?;
+        // Pasted images expire so the cache does not keep clipboard contents forever.
+        if expired(&entry.file_name(), &metadata) && fs::remove_file(entry.path()).is_ok() {
+            continue;
+        }
+        bytes = bytes.saturating_add(metadata.len());
         count += 1;
         if bytes > CACHE_LIMIT || count >= FILE_LIMIT {
             return Err(cache_full(&directory));
@@ -204,4 +219,23 @@ fn native_image_paste_process(session: &Session) -> Option<u32> {
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = session;
     None
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::*;
+
+    #[test]
+    fn old_cached_images_are_removed_on_save() {
+        let cache = tempfile::tempdir().unwrap();
+        let directory = image_directory(cache.path()).unwrap();
+        let old = directory.join("image-old.png");
+        fs::write(&old, b"x").unwrap();
+        let aged = std::time::SystemTime::now() - IMAGE_TTL - std::time::Duration::from_secs(60);
+        fs::File::options().write(true).open(&old).unwrap().set_modified(aged).unwrap();
+        let fresh = directory.join("image-new.png");
+        fs::write(&fresh, b"x").unwrap();
+        save_image(cache.path(), &[0, 0, 0, 255], 1, 1).unwrap();
+        assert!(!old.exists() && fresh.exists());
+    }
 }
