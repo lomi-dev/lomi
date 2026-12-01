@@ -4,10 +4,13 @@ use crate::{files::main_window, terminal::Terminals};
 #[cfg(target_os = "linux")]
 use lomi_cli_usage::process::process_environment;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use lomi_cli_usage::process::{cli_arguments, environment_path, environment_value, LIMIT};
+pub use lomi_cli_usage::process::process_in_group;
+use lomi_cli_usage::process::LIMIT;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use lomi_cli_usage::process::{cli_arguments, environment_path, environment_value};
 #[cfg(target_os = "macos")]
 use lomi_cli_usage::process::{macos_process, parse_process_args};
-pub use lomi_cli_usage::process::{process_in_group, usage_process_paths, TitleProcess};
+pub use lomi_cli_usage::process::{usage_process_paths, TitleProcess};
 use serde::Serialize;
 use serde_json::{json, Value};
 #[cfg(target_os = "linux")]
