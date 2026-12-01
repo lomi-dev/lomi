@@ -247,6 +247,10 @@ mod tests {
     use lomi_control_protocol::git::{GitMutateInput, GitMutation};
     use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command, sync::Arc};
 
+    /// Plans read Git through the process-wide single reader (`git_read` answers
+    /// `TargetBusy` while another read runs), so these tests must not overlap.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn git(root: &Path, args: &[&str]) -> Vec<u8> {
         let mut command = Command::new("git");
         command
@@ -314,6 +318,7 @@ mod tests {
 
     #[test]
     fn index_plan_rejects_changed_approval_and_stale_repository_without_staging() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let (root, project) = repository();
         fs::write(root.path().join("literal - name.txt"), "before\n").unwrap();
         let make_plan = || {
@@ -345,6 +350,7 @@ mod tests {
 
     #[test]
     fn approved_commit_does_not_run_repository_hooks() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let (root, project) = repository();
         fs::write(root.path().join("tracked.txt"), "before\n").unwrap();
         git(root.path(), &["add", "--", "tracked.txt"]);
