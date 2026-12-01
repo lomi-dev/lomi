@@ -258,7 +258,7 @@ pub fn run() {
             // Built here, not from the config alone, to attach a navigation policy.
             if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
-                    .on_navigation(|url| browser::app_navigation_allowed(url))
+                    .on_navigation(browser::app_navigation_allowed)
                     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
                     .build()?;
             }

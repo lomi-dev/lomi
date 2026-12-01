@@ -33,7 +33,7 @@ pub fn install(view: &tauri::Webview) -> Result<(), String> {
         let object: &AnyObject = delegate.as_ref();
         let class = object.class();
         ONCE.call_once(|| unsafe {
-            let handler: unsafe extern "C" fn(
+            type Handler = unsafe extern "C" fn(
                 *mut AnyObject,
                 objc2::runtime::Sel,
                 *mut AnyObject,
@@ -41,11 +41,12 @@ pub fn install(view: &tauri::Webview) -> Result<(), String> {
                 &WKFrameInfo,
                 isize,
                 &block2::Block<dyn Fn(WKPermissionDecision)>,
-            ) = deny_media;
+            );
+            let handler: Handler = deny_media;
             class_replaceMethod(
                 class as *const _ as *mut _,
                 sel!(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:),
-                std::mem::transmute::<_, Imp>(handler),
+                std::mem::transmute::<Handler, Imp>(handler),
                 c"v@:@@@q@?".as_ptr(),
             );
         });

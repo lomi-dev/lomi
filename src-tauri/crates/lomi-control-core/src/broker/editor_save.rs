@@ -302,7 +302,7 @@ impl Broker {
             check()?;
             let original = directory
                 .open_file(&command.input.relative_path, 4 * 1024 * 1024)?
-                .read_bytes(4 * 1024 * 1024, || check())?;
+                .read_bytes(4 * 1024 * 1024, check)?;
             if format!("{:x}", Sha256::digest(&original)) != command.input.expected_disk_revision {
                 return Err(ErrorCode::RevisionConflict.into());
             }
