@@ -241,6 +241,7 @@ pub fn run() {
                     let _ = window.hide();
                 }
             }
+            ai_chat::record_drop(window, event);
             android::commands::window_event(window, event);
         })
         .on_page_load(|_view, _payload| {

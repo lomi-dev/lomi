@@ -1072,6 +1072,7 @@ pub(crate) async fn ai_attachment_import_paths(
     let chat = state.inner().clone();
     blocking(move || {
         let paths: Vec<_> = paths.into_iter().map(std::path::PathBuf::from).collect();
+        super::take_dropped(&paths)?;
         chat.with(&app, |i| import_all(i, &paths))
     })
     .await

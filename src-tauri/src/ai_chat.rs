@@ -11,6 +11,33 @@ use engine::{Engine, Hooks, Inner};
 use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
 
+/// Paths the user dropped onto the main window, recorded natively. The webview
+/// may import only these, never arbitrary strings (Audit 2026-12: D3-9).
+static DROPPED: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn record_drop(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if window.label() != "main" {
+        return;
+    }
+    if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+        if let Ok(mut dropped) = DROPPED.lock() {
+            dropped.extend(paths.iter().cloned());
+            let excess = dropped.len().saturating_sub(256);
+            dropped.drain(..excess);
+        }
+    }
+}
+
+/// Consumes each path only if it was dropped by the user; refuses the whole request otherwise.
+fn take_dropped(paths: &[std::path::PathBuf]) -> Result<(), String> {
+    let mut dropped = DROPPED.lock().map_err(|_| "Drop state is unavailable.")?;
+    if !paths.iter().all(|path| dropped.contains(path)) {
+        return Err("Only files dropped onto the window can be attached this way.".into());
+    }
+    dropped.retain(|path| !paths.contains(path));
+    Ok(())
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct AiChat {
     engine: Arc<OnceLock<Engine>>,
@@ -75,4 +102,18 @@ fn emit_changed(app: &AppHandle, scope: &str, revision: u64, thread_id: Option<&
         "ai-chat-changed",
         serde_json::json!({"scope": scope, "revision": revision, "threadId": thread_id}),
     );
+}
+
+#[cfg(test)]
+mod drop_tests {
+    use super::*;
+
+    #[test]
+    fn only_dropped_paths_can_be_imported() {
+        let dropped = std::path::PathBuf::from("/tmp/lomi-drop-test/a.txt");
+        DROPPED.lock().unwrap().push(dropped.clone());
+        assert!(take_dropped(&[std::path::PathBuf::from("/etc/passwd")]).is_err());
+        assert!(take_dropped(&[dropped.clone()]).is_ok());
+        assert!(take_dropped(&[dropped]).is_err(), "a drop is single use");
+    }
 }
