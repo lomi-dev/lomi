@@ -1894,6 +1894,7 @@
   "Finish signing in": "Завершіть вхід",
   "Approve sign-in in your browser. Lomi will finish automatically when you return here.": "Схваліть вхід у браузері. Lomi завершить автоматично, коли ви сюди повернетеся.",
   "Waiting for browser approval.": "Очікування схвалення в браузері.",
+  "Sign-in code: {code}. Approve only if the browser shows the same code.": "Код входу: {code}. Схвалюйте, лише якщо браузер показує такий самий код.",
   "Sign-in request expires at {time}.": "Запит на вхід спливає о {time}.",
   "Open browser again": "Відкрити браузер знову",
   "Cancel sign-in": "Скасувати вхід",

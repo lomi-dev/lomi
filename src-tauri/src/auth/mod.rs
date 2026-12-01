@@ -70,6 +70,27 @@ pub enum RevokeOutcome {
 pub struct AuthAttempt {
     pub(super) id: String,
     pub(super) expires_at: String,
+    /// `XXXX-XXXX` the browser consent page shows for the same request (audit S1-2).
+    pub(super) code: String,
+}
+
+/// Same value as the server's `loginFingerprint(state)`: SHA-256 of `lomi-desktop-login:<state>`, first 8 hex digits upper-case.
+pub(super) fn login_fingerprint(state: &str) -> String {
+    let hash = ring::digest::digest(
+        &ring::digest::SHA256,
+        format!("lomi-desktop-login:{state}").as_bytes(),
+    );
+    let hex: String = hash.as_ref()[..4].iter().map(|b| format!("{b:02X}")).collect();
+    format!("{}-{}", &hex[..4], &hex[4..])
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_sign_in_code_matches_the_server_function() {
+        // Computed with the server's `loginFingerprint("test-state")`.
+        assert_eq!(super::login_fingerprint("test-state"), "6D3C-F266");
+    }
 }
 
 #[derive(Clone, Serialize)]

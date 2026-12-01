@@ -4,8 +4,8 @@ use super::{
     config::AuthConfig,
     http::{self, ApiClient, HttpProblem, SessionCheck},
     storage::{CredentialSaveError, CredentialStore},
-    AccountSession, AuthAttempt, AuthState, AuthStatus, AuthStorage, RevokeOutcome,
-    STATE_CHANGED_EVENT,
+    login_fingerprint, AccountSession, AuthAttempt, AuthState, AuthStatus, AuthStorage,
+    RevokeOutcome, STATE_CHANGED_EVENT,
 };
 use ring::digest::{digest, SHA256};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -729,6 +729,7 @@ impl AuthController {
                         core.state.attempt = Some(AuthAttempt {
                             id: attempt.id.clone(),
                             expires_at: attempt.expires_at_text.clone(),
+                            code: login_fingerprint(state.exposed()),
                         });
                         core.state.message = None;
                         core.attempt = Some(attempt);

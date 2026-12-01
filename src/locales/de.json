@@ -1848,6 +1848,7 @@
   "Finish signing in": "Anmeldung abschließen",
   "Approve sign-in in your browser. Lomi will finish automatically when you return here.": "Genehmige die Anmeldung in deinem Browser. Lomi schließt automatisch ab, wenn du hierher zurückkehrst.",
   "Waiting for browser approval.": "Warten auf Genehmigung im Browser.",
+  "Sign-in code: {code}. Approve only if the browser shows the same code.": "Anmeldecode: {code}. Genehmige nur, wenn der Browser denselben Code anzeigt.",
   "Sign-in request expires at {time}.": "Die Anmeldeanfrage läuft um {time} ab.",
   "Open browser again": "Browser erneut öffnen",
   "Cancel sign-in": "Anmeldung abbrechen",

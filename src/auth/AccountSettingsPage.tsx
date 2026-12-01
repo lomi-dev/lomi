@@ -652,6 +652,11 @@ export default function AccountSettingsPage({
         >
           <div className="account-verification">
             <p role="status">{t("Waiting for browser approval.")}</p>
+            <p>
+              {t("Sign-in code: {code}. Approve only if the browser shows the same code.", {
+                code: attempt.code,
+              })}
+            </p>
             {expiryText && (
               <p>
                 {t("Sign-in request expires at {time}.", {
