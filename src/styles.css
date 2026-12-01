@@ -1557,6 +1557,13 @@ svg {
   display: inline-flex;
   align-items: center;
 }
+/* A logo already marks the row: the globe follows the name, and anything after it keeps the right edge. */
+.workspace-name-row:has(> .workspace-remote-status) > .workspace-name {
+  flex: 0 1 auto;
+}
+.workspace-name-row > .workspace-remote-status {
+  margin-right: auto;
+}
 .workspace-visually-hidden {
   position: absolute;
   width: 1px;

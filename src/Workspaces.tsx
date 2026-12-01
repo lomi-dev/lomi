@@ -403,7 +403,6 @@ export default function Workspaces({
                         project={project.path}
                       />
                       <span className="workspace-name">{workspace.name}</span>
-                      {hasUnread && <WorkspaceNotificationDot />}
                       {shared && (
                         <span
                           className="workspace-remote-status"
@@ -415,6 +414,7 @@ export default function Workspaces({
                           </span>
                         </span>
                       )}
+                      {hasUnread && <WorkspaceNotificationDot />}
                     </span>
                     <span className="workspace-folder-row">
                       <span className="workspace-folder" title={project.path}>
@@ -583,11 +583,11 @@ export default function Workspaces({
                   onClick={() => onSelectRemote?.(row)}
                 >
                   <span className="workspace-name-row">
-                    <WorkspaceAvatar />
-                    <span className="workspace-name">{row.name}</span>
-                    <span className="workspace-remote-status" title={label}>
-                      <Globe size={12} aria-hidden="true" />
+                    {/* The Host sends no workspace logo: the globe stands in for it and marks the row remote. */}
+                    <span className="workspace-avatar" aria-hidden="true">
+                      <Globe size={19} />
                     </span>
+                    <span className="workspace-name">{row.name}</span>
                   </span>
                   <span className="workspace-folder-row">
                     <span className="workspace-folder" title={row.hostName}>
