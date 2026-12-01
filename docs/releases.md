@@ -174,7 +174,8 @@ Versions 0.3.0 and 0.4.0 impose a two-minute total download timeout. A timeout
 while reading the installer can appear as `error decoding response body`;
 the same message can also describe other interrupted response bodies. If an
 affected installation cannot finish its update, download the matching Windows
-installer (`x64-setup.exe` for NSIS, or `.msi` for MSI) from GitHub Releases,
+installer (`x64-setup.exe`; releases before the NSIS-only change also
+had an `.msi`) from GitHub Releases,
 close Lomi normally, and run the installer. The timeout fix applies once
 a release containing it is installed.
 
@@ -352,3 +353,11 @@ the configured release identity.
 Linux system-key storage requires an unlocked Secret Service implementation,
 such as GNOME Keyring or KWallet's Secret Service support. Session-only storage
 is an explicit user choice, not an automatic fallback when the service fails.
+
+## Windows installer type
+
+Windows releases ship only the NSIS installer (`tauri.windows.conf.json`).
+The updater installs NSIS packages per user, so a machine-wide MSI install
+would be updated into a second, per-user copy. Anyone who installed the MSI
+should uninstall it once and use the NSIS installer. Authenticode signing of
+the installers is still open (audit 2026-12, X1-6). Audit 2026-12: X1-6.
