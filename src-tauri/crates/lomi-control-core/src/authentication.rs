@@ -94,6 +94,25 @@ pub fn require_same_user(stream: &tokio::net::UnixStream) -> io::Result<()> {
     }
 }
 
+/// "pid 123 /path/to/exe" for the pairing dialog; the label a client sends is untrusted.
+#[cfg(unix)]
+pub fn peer_description(pid: Option<u32>) -> String {
+    let Some(pid) = pid else {
+        return "unknown process".into();
+    };
+    #[cfg(target_os = "macos")]
+    let exe = {
+        let mut buffer = vec![0u8; 4096];
+        let length = unsafe { libc::proc_pidpath(pid as i32, buffer.as_mut_ptr().cast(), 4096) };
+        (length > 0).then(|| String::from_utf8_lossy(&buffer[..length as usize]).into_owned())
+    };
+    #[cfg(not(target_os = "macos"))]
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned());
+    format!("pid {pid} {}", exe.as_deref().unwrap_or("(path unavailable)"))
+}
+
 #[cfg(unix)]
 pub fn peer_pid(stream: &tokio::net::UnixStream) -> Option<u32> {
     #[cfg(target_os = "macos")]
@@ -120,5 +139,15 @@ pub fn peer_pid(stream: &tokio::net::UnixStream) -> Option<u32> {
             .ok()?
             .pid()
             .and_then(|pid| u32::try_from(pid).ok())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod peer_tests {
+    #[test]
+    fn peer_description_names_the_process() {
+        let text = super::peer_description(Some(std::process::id()));
+        assert!(text.starts_with(&format!("pid {} /", std::process::id())), "{text}");
+        assert_eq!(super::peer_description(None), "unknown process");
     }
 }

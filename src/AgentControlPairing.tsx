@@ -238,6 +238,11 @@ export default function AgentControlPairing({
             )}
           </p>
           <code className="agent-pairing-request-id">{request.id}</code>
+          {request.peer && (
+            <p className="settings-help">
+              {t("Requesting process:")} <code>{request.peer}</code>
+            </p>
+          )}
           <details className="agent-pairing-details">
             <DisclosureSummary>{t("Client certificate:")}</DisclosureSummary>
             <code>{request.certificateSha256}</code>

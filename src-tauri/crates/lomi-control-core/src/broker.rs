@@ -206,6 +206,8 @@ pub struct PendingView {
     pub id: String,
     pub client_label: String,
     pub certificate_sha256: String,
+    /// Connecting process as observed by the OS (pid and executable path).
+    pub peer: String,
     pub seconds_remaining: u64,
 }
 #[derive(Clone, Serialize)]
@@ -242,6 +244,7 @@ pub struct Overview {
 struct Pending {
     label: String,
     certificate_hash: String,
+    peer: String,
     expires: Instant,
     answer: oneshot::Sender<Grant>,
 }
@@ -1161,6 +1164,7 @@ impl Broker {
                     id: id.clone(),
                     client_label: p.label.clone(),
                     certificate_sha256: p.certificate_hash.clone(),
+                    peer: p.peer.clone(),
                     seconds_remaining: p
                         .expires
                         .saturating_duration_since(Instant::now())
@@ -1540,6 +1544,7 @@ impl Broker {
         let pending_id = id.clone();
         let pending_label = hello.client_label.clone();
         let certificate_sha256 = certificate_hash(&hello.certificate);
+        let peer = crate::authentication::peer_description(peer_pid);
         self.spawn_worker(move || {
             let mut state = pending_broker.lock_state()?;
             if answer.is_closed() {
@@ -1558,6 +1563,7 @@ impl Broker {
                 Pending {
                     label: pending_label,
                     certificate_hash: certificate_sha256,
+                    peer,
                     expires: Instant::now() + Duration::from_secs(120),
                     answer,
                 },

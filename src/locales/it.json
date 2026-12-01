@@ -62,6 +62,7 @@
   "Match this request ID with the pairingRequestId returned by lomi_status in your client before approving.": "Prima di approvare, confronta questo ID richiesta con il pairingRequestId restituito da lomi_status nel tuo client.",
   "Request:": "Richiesta:",
   "Client certificate:": "Certificato client:",
+  "Requesting process:": "Processo richiedente:",
   "Workspace": "Area di lavoro",
   "Choose a workspace": "Scegli un’area di lavoro",
   "Project folder:": "Cartella del progetto:",
