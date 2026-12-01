@@ -247,7 +247,11 @@ impl RemoteCore {
                 KeyringStore::with_account(keyring_service(), "directory-key-2"),
             ),
         );
-        let device = KeyringStore::with_account(keyring_service(), "device-identity");
+        // Wiping the device identity must also remove the backup item (`device-identity-2`).
+        let device = vault::WithFallback(
+            KeyringStore::with_account(keyring_service(), "device-identity"),
+            KeyringStore::with_account(keyring_service(), "device-identity-2"),
+        );
         let (tx, rx) = mpsc::unbounded_channel();
         let actor = Actor::new(
             auth.clone(),
@@ -1342,6 +1346,35 @@ pub(crate) fn remote_client_accept_host_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Regression for audit D3-5: the wipe job removes the backup device identity item too.
+    #[test]
+    fn a_wipe_deletes_the_backup_device_identity_as_well() {
+        use vault::tests::MemSecrets;
+        let (primary, backup) = (MemSecrets::default(), MemSecrets::default());
+        *primary.value.lock().unwrap() = Some("a".into());
+        *backup.value.lock().unwrap() = Some("b".into());
+        let path = std::env::temp_dir()
+            .join(format!("lomi-wipe-test-{}", std::process::id()))
+            .join("directory.bin");
+        let vault = FileVault::new(path, MemSecrets::default());
+        let (jobs, rx) = std::sync::mpsc::channel();
+        let (io, mut events) = mpsc::unbounded_channel();
+        jobs.send(VaultJob::Wipe).unwrap();
+        drop(jobs);
+        vault_worker(
+            Box::new(vault),
+            Box::new(vault::WithFallback(primary.clone(), backup.clone())),
+            rx,
+            io,
+        );
+        assert!(matches!(
+            events.try_recv(),
+            Ok(Io::Vault(VaultEvent::Wiped(true)))
+        ));
+        assert!(primary.value.lock().unwrap().is_none());
+        assert!(backup.value.lock().unwrap().is_none());
+    }
 
     #[tokio::test]
     async fn clearing_the_device_cache_drops_the_seed() {
