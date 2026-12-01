@@ -56,7 +56,9 @@ impl AiChat {
             .join("ai-chat");
         let (keys, changed, status) = (app.clone(), app.clone(), app.clone());
         Ok(self.engine.get_or_init(|| {
-            let engine = Engine::new(
+            // Restricted: read-only CLI chats drop user/project config (hooks, MCP)
+            // that would otherwise run code from an untrusted repo (Audit 2026-12: D3-2).
+            let engine = Engine::restricted(
                 root,
                 Hooks {
                     api_key: Box::new(move |id| read_key(&keys, id)),
