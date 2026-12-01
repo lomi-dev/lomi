@@ -229,6 +229,10 @@ pub struct Engine {
     tunnel_hosts: std::collections::HashMap<u32, String>,
     /// Host bundles of the session response and `inventory.changed` (the pin holds only the hash).
     bundles: BTreeMap<String, Value>,
+    /// Host key pins of the account whose directory was wiped last, for the next directory of
+    /// that account (audit H3-2): a logout must not give the server a new first contact. Kept in
+    /// memory only; the sealed directory and its key are destroyed with the wipe.
+    kept_pins: Option<(String, Value)>,
     ids: Option<Ids>,
     expected_account: Option<String>,
     state: CoreState,
@@ -273,6 +277,7 @@ impl Engine {
             directories: Default::default(),
             tunnel_hosts: Default::default(),
             bundles: BTreeMap::new(),
+            kept_pins: None,
             ids: None,
             expected_account: None,
             state: CoreState::idle(),
@@ -432,7 +437,10 @@ impl Engine {
             self.wipe_into(Status::Idle, now, out);
         }
         if self.dir.is_none() {
-            let args = json!({ "accountId": account, "deviceId": device });
+            let mut args = json!({ "accountId": account, "deviceId": device });
+            if let Some((_, pins)) = self.kept_pins.as_ref().filter(|(kept, _)| *kept == account) {
+                args["pins"] = pins.clone();
+            }
             let Ok(dir) = bridge::new_handle("directory.new", &args, &[]) else {
                 return Exchange::Final;
             };
@@ -1025,7 +1033,13 @@ impl Engine {
         }
         self.resume.clear();
         if let Some(dir) = self.dir.take() {
-            let _ = bridge::call(dir, "directory.wipe", &json!({}), &[]);
+            let kept = bridge::json_call(dir, "directory.wipe", &json!({}), &[])
+                .ok()
+                .map(|v| v["pins"].clone())
+                .filter(|p| p.as_array().is_some_and(|a| !a.is_empty()));
+            if let (Some(pins), Some(ids)) = (kept, &self.ids) {
+                self.kept_pins = Some((ids.account.clone(), pins));
+            }
             bridge::free(dir);
         }
         self.bundles.clear();
@@ -1490,6 +1504,24 @@ mod tests {
         assert!(!e.state().hosts[0].pin_mismatch);
         // Pinned now; what is missing is the Host bundle, not the pin.
         assert_eq!(open(&mut e).unwrap_err(), "HOST_UNKNOWN");
+    }
+
+    // Regression for audit H3-2: a logout keeps the Host pins, so the next session cannot pin
+    // whatever key the server now reports.
+    #[test]
+    fn a_host_key_pin_survives_a_logout_and_a_new_server_key_stays_pending() {
+        let mut e = connected("u1");
+        e.on_session(200, &with_pin(Some(&"a".repeat(64))), "u1", at(50));
+        assert!(!e.state().hosts[0].pin_mismatch);
+        e.wipe(Status::SignedOut, at(60));
+        assert!(e.state().hosts.is_empty());
+
+        e.begin_exchange(at(70));
+        e.on_session(200, &with_pin(Some(&"b".repeat(64))), "u1", at(80));
+        assert!(
+            e.state().hosts[0].pin_mismatch,
+            "the old key is still pinned"
+        );
     }
 
     #[test]
