@@ -481,6 +481,18 @@ fn execute_process(
         .map(|(outcome, _)| outcome)
 }
 
+/// Repository config must not start programs for an agent-initiated mutation:
+/// hooks (the plan never covers `.git/hooks` or `.husky`), fsmonitor and `ext::`
+/// transports. Audit 2026-12: D2-4, X2-4.
+pub(crate) const PROGRAM_HARDENING: [&str; 6] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "protocol.ext.allow=never",
+];
+
 // Captured bytes are bounded and remain native; only a domain-specific parser
 // may convert them into a receipt. stderr is never returned.
 fn execute_process_captured(
@@ -502,6 +514,7 @@ fn execute_process_captured(
     let mut command = Command::new(program);
     command
         .args(["--no-pager", "--git-dir=.git", "--work-tree=."])
+        .args(PROGRAM_HARDENING)
         .args(args)
         .env_clear()
         .envs(&environment.0)

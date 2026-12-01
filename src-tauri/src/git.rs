@@ -35,7 +35,10 @@ fn mutation_command_with_environment(
     environment: impl Iterator<Item = (OsString, OsString)>,
 ) -> Command {
     let mut command = Command::new("git");
+    // Repo-configured fsmonitor and `ext::` transports are never wanted. Hooks
+    // stay: they are the user's own for commits they start in the app.
     command
+        .args(["-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never"])
         .arg("-C")
         .arg(root)
         .args(args)
@@ -1130,5 +1133,25 @@ pub async fn git_commit(
         })
         .await
         .map_err(|error| error.to_string())?
+    }
+}
+
+#[cfg(all(test, unix))]
+mod hardening_tests {
+    use super::*;
+
+    #[test]
+    fn repository_fsmonitor_is_not_executed_by_mutations() {
+        let root = tempfile::tempdir().unwrap();
+        let marker = root.path().join("fsmonitor-ran");
+        let run = |args: &[&str]| {
+            let output = mutation_command(root.path(), args).output().unwrap();
+            assert!(output.status.success(), "{args:?}");
+        };
+        run(&["init", "-q"]);
+        run(&["config", "core.fsmonitor", &format!("touch '{}'; echo", marker.display())]);
+        std::fs::write(root.path().join("f"), "x").unwrap();
+        run(&["add", "f"]);
+        assert!(!marker.exists());
     }
 }
