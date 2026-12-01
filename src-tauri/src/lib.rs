@@ -179,11 +179,14 @@ fn finish_window_startup(window: Window) -> Result<(), String> {
 pub fn run() {
     let context = tauri::generate_context!();
     #[cfg(windows)]
-    let instance = match windows_instance::Instance::acquire(&context.config().identifier)
-        .expect("failed to acquire the Lomi application instance")
-    {
-        Some(instance) => instance,
-        None => return,
+    let instance = match windows_instance::Instance::acquire(&context.config().identifier) {
+        Ok(Some(instance)) => instance,
+        Ok(None) => return,
+        // A failed claim exits quietly instead of raising a crash dialog.
+        Err(error) => {
+            eprintln!("Lomi could not claim its application instance: {error}");
+            std::process::exit(1);
+        }
     };
     let builder = tauri::Builder::default().manage(external_files::Requests::default());
 
