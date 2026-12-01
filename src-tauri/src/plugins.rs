@@ -155,9 +155,7 @@ fn is_trusted(key: &ring::hmac::Key, id: &str, installed: &Installed, revision: 
             .trust_mac
             .as_deref()
             .and_then(|mac| base64::engine::general_purpose::STANDARD.decode(mac).ok())
-            .is_some_and(|mac| {
-                ring::hmac::verify(key, &trust_message(id, revision), &mac).is_ok()
-            })
+            .is_some_and(|mac| ring::hmac::verify(key, &trust_message(id, revision), &mac).is_ok())
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1214,10 +1212,30 @@ mod trust_tests {
         // A hand-written installed.json has no MAC.
         assert!(!is_trusted(&key, id, &installed(&rev, None), &rev));
         // A MAC from another key, another package or another revision does not count.
-        assert!(!is_trusted(&key, id, &installed(&rev, Some(trust_mac(&other, id, &rev))), &rev));
-        assert!(!is_trusted(&key, id, &installed(&rev, Some(trust_mac(&key, "dev.other", &rev))), &rev));
-        assert!(!is_trusted(&key, id, &installed(&rev, Some(trust_mac(&key, id, "b"))), &rev));
-        assert!(is_trusted(&key, id, &installed(&rev, Some(trust_mac(&key, id, &rev))), &rev));
+        assert!(!is_trusted(
+            &key,
+            id,
+            &installed(&rev, Some(trust_mac(&other, id, &rev))),
+            &rev
+        ));
+        assert!(!is_trusted(
+            &key,
+            id,
+            &installed(&rev, Some(trust_mac(&key, "dev.other", &rev))),
+            &rev
+        ));
+        assert!(!is_trusted(
+            &key,
+            id,
+            &installed(&rev, Some(trust_mac(&key, id, "b"))),
+            &rev
+        ));
+        assert!(is_trusted(
+            &key,
+            id,
+            &installed(&rev, Some(trust_mac(&key, id, &rev))),
+            &rev
+        ));
     }
 
     #[test]

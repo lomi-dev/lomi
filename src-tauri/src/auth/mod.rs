@@ -80,7 +80,10 @@ pub(super) fn login_fingerprint(state: &str) -> String {
         &ring::digest::SHA256,
         format!("lomi-desktop-login:{state}").as_bytes(),
     );
-    let hex: String = hash.as_ref()[..4].iter().map(|b| format!("{b:02X}")).collect();
+    let hex: String = hash.as_ref()[..4]
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect();
     format!("{}-{}", &hex[..4], &hex[4..])
 }
 

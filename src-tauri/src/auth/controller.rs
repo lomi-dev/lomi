@@ -3,9 +3,10 @@ use super::{
     callback::{self, CallbackError},
     config::AuthConfig,
     http::{self, ApiClient, HttpProblem, SessionCheck},
+    login_fingerprint,
     storage::{CredentialSaveError, CredentialStore},
-    login_fingerprint, AccountSession, AuthAttempt, AuthState, AuthStatus, AuthStorage,
-    RevokeOutcome, STATE_CHANGED_EVENT,
+    AccountSession, AuthAttempt, AuthState, AuthStatus, AuthStorage, RevokeOutcome,
+    STATE_CHANGED_EVENT,
 };
 use ring::digest::{digest, SHA256};
 use ring::rand::{SecureRandom, SystemRandom};
