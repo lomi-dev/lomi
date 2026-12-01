@@ -332,14 +332,11 @@ mod tests {
         .await
         .unwrap();
         let started = Instant::now();
-        let pending = timeout_at(
-            TokioInstant::now() + Duration::from_millis(1500),
-            waiting,
-        )
-        .await
-        .expect("the stalled client blocked the callback")
-        .unwrap()
-        .unwrap();
+        let pending = timeout_at(TokioInstant::now() + Duration::from_millis(1500), waiting)
+            .await
+            .expect("the stalled client blocked the callback")
+            .unwrap()
+            .unwrap();
         assert_eq!(pending.code, CODE);
         assert!(started.elapsed() < std::time::Duration::from_millis(1500));
     }

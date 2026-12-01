@@ -148,12 +148,30 @@ mod tests {
 
     #[test]
     fn an_older_artifact_cannot_pose_as_a_newer_version() {
-        assert!(matches(&format!("{BASE}/v0.9.0/Lomi_0.9.0_x64-setup.exe"), "0.9.0"));
-        assert!(matches(&format!("{BASE}/v0.9.0/Lomi_0.9.0_aarch64.app.tar.gz"), "0.9.0"));
+        assert!(matches(
+            &format!("{BASE}/v0.9.0/Lomi_0.9.0_x64-setup.exe"),
+            "0.9.0"
+        ));
+        assert!(matches(
+            &format!("{BASE}/v0.9.0/Lomi_0.9.0_aarch64.app.tar.gz"),
+            "0.9.0"
+        ));
         // latest.json claims 99.0.0 but points at an older signed build.
-        assert!(!matches(&format!("{BASE}/v0.5.0/Lomi_0.5.0_x64-setup.exe"), "99.0.0"));
-        assert!(!matches(&format!("{BASE}/v0.5.0/Lomi_aarch64.app.tar.gz"), "99.0.0"));
-        assert!(matches(&format!("{BASE}/v0.9.0/Lomi_aarch64.app.tar.gz"), "0.9.0"));
-        assert!(!matches("https://evil.example/v0.9.0/Lomi_0.9.0_x64-setup.exe", "0.9.0"));
+        assert!(!matches(
+            &format!("{BASE}/v0.5.0/Lomi_0.5.0_x64-setup.exe"),
+            "99.0.0"
+        ));
+        assert!(!matches(
+            &format!("{BASE}/v0.5.0/Lomi_aarch64.app.tar.gz"),
+            "99.0.0"
+        ));
+        assert!(matches(
+            &format!("{BASE}/v0.9.0/Lomi_aarch64.app.tar.gz"),
+            "0.9.0"
+        ));
+        assert!(!matches(
+            "https://evil.example/v0.9.0/Lomi_0.9.0_x64-setup.exe",
+            "0.9.0"
+        ));
     }
 }

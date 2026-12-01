@@ -29,8 +29,8 @@ static DOWNLOAD_WRITES: std::sync::OnceLock<
 // Downloads need no prompt, so a page may not drop launchable files or flood
 // the folder. Audit 2026-12: D1-2.
 const DOWNLOAD_EXTENSIONS_DENIED: &[&str] = &[
-    "app", "appimage", "bat", "cmd", "com", "command", "desktop", "dmg", "exe", "jar", "js",
-    "jse", "lnk", "msi", "pkg", "ps1", "scpt", "scr", "sh", "terminal", "vbs", "workflow",
+    "app", "appimage", "bat", "cmd", "com", "command", "desktop", "dmg", "exe", "jar", "js", "jse",
+    "lnk", "msi", "pkg", "ps1", "scpt", "scr", "sh", "terminal", "vbs", "workflow",
 ];
 const DOWNLOADS_PER_MINUTE: usize = 5;
 
@@ -462,12 +462,16 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
                     let Some(name) = destination.file_name().map(|name| name.to_owned()) else {
                         return false;
                     };
-                    let allowed = DOWNLOAD_RATE
-                        .get_or_init(Mutex::default)
-                        .lock()
-                        .is_ok_and(|mut rate| {
-                            download_allowed(&name, rate.entry(download_id.clone()).or_default())
-                        });
+                    let allowed =
+                        DOWNLOAD_RATE
+                            .get_or_init(Mutex::default)
+                            .lock()
+                            .is_ok_and(|mut rate| {
+                                download_allowed(
+                                    &name,
+                                    rate.entry(download_id.clone()).or_default(),
+                                )
+                            });
                     if !allowed {
                         update(webview.app_handle(), &download_id, |page| {
                             page.download = "Download blocked.".into()
@@ -1148,7 +1152,10 @@ mod tests {
         assert!(!download_allowed(OsStr::new("run.COMMAND"), &mut recent));
         assert!(!download_allowed(OsStr::new("a.desktop"), &mut recent));
         for i in 0..DOWNLOADS_PER_MINUTE {
-            assert!(download_allowed(OsStr::new(&format!("{i}.txt")), &mut recent));
+            assert!(download_allowed(
+                OsStr::new(&format!("{i}.txt")),
+                &mut recent
+            ));
         }
         assert!(!download_allowed(OsStr::new("more.txt"), &mut recent));
     }

@@ -57,7 +57,11 @@ struct Inner {
 
 impl Inner {
     fn release(&mut self, id: u64) {
-        if self.active.as_ref().is_some_and(|(active, _)| *active == id) {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|(active, _)| *active == id)
+        {
             self.active = None;
         }
     }
