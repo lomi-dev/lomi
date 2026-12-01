@@ -159,7 +159,27 @@ pub(crate) async fn ai_provider_update(
     crate::files::main_window(&window)?;
     let chat = state.inner().clone();
     blocking(move || {
-        let mut origin_changed = false;
+        // Delete the key before committing: a failed delete must leave
+        // `api_key_set` true so the key is not orphaned (Audit 2026-12: D3-10).
+        let origin_changes = chat.with(&app, |i| {
+            Ok(match &request.patch {
+                ProviderPatch::Api { base_url, .. } => {
+                    match i
+                        .settings
+                        .api_providers
+                        .iter()
+                        .find(|p| p.instance_id == request.instance_id)
+                    {
+                        Some(p) => !same_origin(&p.base_url, &normalize_base_url(base_url)?),
+                        None => false,
+                    }
+                }
+                ProviderPatch::Cli { .. } => false,
+            })
+        })?;
+        if origin_changes {
+            delete_key(&app, &request.instance_id)?;
+        }
         let out = chat.with(&app, |i| {
             let Inner { settings, dir, .. } = i;
             settings.mutate(dir, Some(request.expected_revision), |s| {
@@ -184,7 +204,6 @@ pub(crate) async fn ai_provider_update(
                         let base_url = normalize_base_url(&base_url)?;
                         // A key must never follow a provider to another host.
                         if !same_origin(&p.base_url, &base_url) {
-                            origin_changed = true;
                             p.api_key_set = false;
                         }
                         p.base_url = base_url;
@@ -213,11 +232,7 @@ pub(crate) async fn ai_provider_update(
             })?;
             Ok(settings.clone())
         })?;
-        let out = settings_changed(&app, &out);
-        if origin_changed {
-            delete_key(&app, &request.instance_id)?;
-        }
-        Ok(out)
+        Ok(settings_changed(&app, &out))
     })
     .await
 }
