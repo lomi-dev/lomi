@@ -466,6 +466,18 @@ export default function Workbench() {
   // Read at click time from the latest session so the target is the panel
   // that was active when dictation started.
   const dictationTarget = (): DictationTarget | null => {
+    // A remote workspace dictates locally into its shown chat or Host terminal pane.
+    if (remoteSelectedRow) {
+      const side = remotePanels.active;
+      if (side?.type === "thread") return { kind: "thread", id: side.id };
+      if (side) return null;
+      const tab = remote.workspace?.tabs.find(
+        (candidate) => candidate.id === remote.workspace?.activeTabId,
+      );
+      return tab?.type === "terminal" && tab.activePaneId
+        ? { kind: "terminal", id: tab.activePaneId }
+        : null;
+    }
     const current = currentSelection();
     const panel = current && activePanel(current.tab);
     if (panel?.type === "thread") return { kind: "thread", id: panel.id };
@@ -3845,6 +3857,12 @@ export default function Workbench() {
               data-settings-hidden={settings.active || undefined}
             >
               {workspaceToggle}
+              {remoteSelectedRow && (
+                <MicStatusButton
+                  target={dictationTarget}
+                  side={session.sidebarSides.git}
+                />
+              )}
               {remoteSidebars.map((panel) => (
                 <div
                   key={panel}
