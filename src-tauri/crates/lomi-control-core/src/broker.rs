@@ -597,7 +597,7 @@ impl Broker {
     }
 
     fn lock_state(&self) -> io::Result<MutexGuard<'_, State>> {
-        let state = self.state.lock().map_err(|_| failure())?;
+        let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         self.check_policy(&state)?;
         Ok(state)
     }
@@ -884,7 +884,7 @@ impl Broker {
         // context. Revocation uses the runtime that owns this broker's workers.
         tasks.push(self.cleanup_runtime.spawn_blocking(move || loop {
             let requested = broker.cleanup_revision.load(Ordering::SeqCst);
-            let settled = if let Ok(mut state) = broker.state.lock() {
+            let settled = if let Ok(mut state) = broker.state.lock().or_else(|e| Ok::<_, ()>(e.into_inner())) {
                 if state.policy_revision != broker.authorization.load(Ordering::SeqCst) {
                     broker.end_work(&mut state, None);
                     state.sessions.clear();
@@ -945,7 +945,7 @@ impl Broker {
             *current = epoch.clone();
             self.authorization.load(Ordering::SeqCst)
         };
-        let mut state = self.state.lock().map_err(|_| failure())?;
+        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if *self.ui_epoch.lock().map_err(|_| failure())? != epoch {
             return Err(failure());
         }
@@ -1124,7 +1124,7 @@ impl Broker {
         Ok(())
     }
     pub fn overview(&self) -> io::Result<Overview> {
-        let mut state = self.state.lock().map_err(|_| failure())?;
+        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let authorized = self.check_policy(&state).is_ok();
         let ui_current =
             self.ui_epoch.lock().map_err(|_| failure())?.as_str() == state.projection.ui_epoch;
@@ -2031,11 +2031,13 @@ impl Broker {
         let Ok(cursor) = new_id() else {
             return error(ErrorCode::ResourceExhausted);
         };
-        let session = state
+        let Some(session) = state
             .sessions
             .get_mut(id)
             .filter(|s| s.alive.load(Ordering::SeqCst))
-            .unwrap();
+        else {
+            return error(ErrorCode::ControlRevoked);
+        };
         if session.cursors.len() >= 64 {
             session.cursors.clear();
         }
@@ -2173,11 +2175,13 @@ impl Broker {
             let Ok(cursor) = new_id() else {
                 return error(ErrorCode::ResourceExhausted);
             };
-            let session = state
+            let Some(session) = state
                 .sessions
                 .get_mut(id)
                 .filter(|s| s.alive.load(Ordering::SeqCst))
-                .unwrap();
+            else {
+                return error(ErrorCode::ControlRevoked);
+            };
             if session.cursors.len() >= 64 {
                 session.cursors.clear();
             }
@@ -2280,4 +2284,26 @@ fn needs_project_write_admission(request: &Request) -> bool {
             | Request::ReadTerminal(_)
             | Request::InterruptTerminal(_)
     )
+}
+
+#[cfg(test)]
+mod poison_tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_under_the_state_lock_does_not_disable_agent_control() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let temporary = tempfile::tempdir().unwrap();
+        // The store requires a 0700 root, which it creates itself.
+        let root = temporary.path().join("store");
+        let broker = runtime.block_on(async { Broker::start(&root).unwrap() });
+        let poisoner = broker.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoner.state.lock().unwrap();
+            panic!("worker panicked while holding the broker state");
+        })
+        .join();
+        assert!(broker.state.is_poisoned());
+        assert!(broker.overview().is_ok());
+    }
 }

@@ -130,7 +130,13 @@ impl Broker {
         let Ok(mut state) = self.lock_state() else {
             return error(ErrorCode::ControlRevoked);
         };
-        let session = &state.sessions[owner];
+        let Some(session) = state
+            .sessions
+            .get(owner)
+            .filter(|s| s.alive.load(Ordering::SeqCst))
+        else {
+            return error(ErrorCode::ControlRevoked);
+        };
         let Some(root) = session.grant.workspace(&input.workspace_id) else {
             return error(ErrorCode::TargetNotFound);
         };
