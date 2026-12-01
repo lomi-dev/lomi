@@ -1530,7 +1530,7 @@ impl Broker {
             || hello.certificate.len() > 8192
             || hello.client_label.is_empty()
             || hello.client_label.len() > 80
-            || hello.client_label.chars().any(char::is_control)
+            || hello.client_label.chars().any(lomi_control_protocol::unsafe_display_char)
         {
             return Err(failure());
         }

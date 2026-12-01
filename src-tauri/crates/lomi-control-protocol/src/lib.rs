@@ -81,3 +81,39 @@ impl ToolError {
         }
     }
 }
+
+/// Characters that must not appear in text shown in approval dialogs: control
+/// characters plus invisible/bidi formatting (Unicode Cf and line separators)
+/// that can reorder or hide what the human reads. Audit 2026-12: X2-7.
+pub fn unsafe_display_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{600}'..='\u{605}'
+                | '\u{61c}'
+                | '\u{6dd}'
+                | '\u{70f}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{e0001}'
+                | '\u{e0020}'..='\u{e007f}'
+        )
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::unsafe_display_char as bad;
+
+    #[test]
+    fn bidi_and_format_characters_are_unsafe() {
+        for c in ['\u{202e}', '\u{2066}', '\u{200b}', '\u{2028}', '\u{feff}', '\n'] {
+            assert!(bad(c), "{c:?}");
+        }
+        assert!(!bad('a') && !bad('\u{105}'));
+    }
+}
