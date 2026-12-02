@@ -766,6 +766,7 @@ export default function Workbench() {
     relocateAuthoritativeWorkspaceRoot,
     workspaceBackend,
     remoteSignedIn,
+    remoteAuth?.user?.id,
     openHostTerminals,
   );
   const applySharedHostWorkspaceState = useCallback(

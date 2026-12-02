@@ -3454,10 +3454,15 @@ fn automatic_host_auth_configuration() -> Result<LocalAuthConfiguration, String>
 pub async fn shared_host_sign_in(
     window: Window,
     webview: Webview,
+    app: tauri::AppHandle,
     state: State<'_, SharedHost>,
+    account: String,
 ) -> Result<Option<LocalLoginPresentation>, String> {
     use lomi_remote_protocol::ipc::LocalAuthPhase as Phase;
     trusted_full_window(&window, &webview)?;
+    if account.is_empty() || account.len() > 256 {
+        return Err("Sign in to use remote sharing.".into());
+    }
     let host = state.inner().clone();
     let view = webview.label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
@@ -3465,6 +3470,28 @@ pub async fn shared_host_sign_in(
             LocalResult::LoginStatus(status) => Ok(status),
             _ => Err::<_, String>("Local host returned an invalid login status response.".into()),
         };
+        // The Host stays signed in to the account that approved it. Another desktop account
+        // must never share through it: sign the Host out first and ask for a new approval.
+        let owner_path = app
+            .path()
+            .app_data_dir()
+            .map_err(|_| "App data is unavailable.")?
+            .join("host-account.json");
+        let owner: Option<String> = fs::read(&owner_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        if owner.as_deref().is_some_and(|owner| owner != account) {
+            host.request(
+                &view,
+                LocalCall::Logout(LocalOperatorIntent {
+                    operator_intent: Confirmed::Confirmed,
+                }),
+            )?;
+        }
+        if owner.as_deref() != Some(account.as_str()) {
+            let bytes = serde_json::to_vec(&account).map_err(|error| error.to_string())?;
+            crate::storage_guard::atomic(&owner_path, &bytes)?;
+        }
         // Walk the Host's sign-in states until there is a code to confirm (or nothing to do).
         // Right after storage is set up the Host passes through transitional states.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);

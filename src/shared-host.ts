@@ -252,8 +252,10 @@ export function sharedHostWorkspaceBindings(
 }
 
 /** Signs the embedded Host in like the CLI; the code to confirm in the browser, if any. */
-export function sharedHostSignIn() {
-  return api<SharedHostLoginPresentation | null>("shared_host_sign_in");
+export function sharedHostSignIn(account: string) {
+  return api<SharedHostLoginPresentation | null>("shared_host_sign_in", {
+    account,
+  });
 }
 
 /** Whether the embedded Host runs (something is shared); never starts it. */

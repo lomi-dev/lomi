@@ -41,6 +41,8 @@ export function useRemoteWorkspaces(
   workspaceBackend: AppInfo["workspaceBackend"] | undefined,
   /** The build can share local workspaces through the Host embedded in the app. */
   embeddedSharing = false,
+  /** The signed-in desktop account the embedded Host must belong to. */
+  accountId: string | undefined = undefined,
   openHostTerminals: (
     workspaceId: string,
     terminals: UnshownHostTerminal[],
@@ -324,10 +326,14 @@ export function useRemoteWorkspaces(
       }
       // Running terminals keep their sessions and output when the workspace is shared.
       const terminals = workspaceTerminals(workspace.id);
+      // Like the CLI: no setup step, only the approval in the browser the owner is signed in.
+      // Checked before sharing, so nothing is published under another account's Host.
+      const presentation =
+        shared && !legacyHost && accountId
+          ? await sharedHostSignIn(accountId)
+          : null;
       await setSharedHostWorkspaceSharing(workspace.id, shared, terminals);
       if (shared && !legacyHost) {
-        // Like the CLI: no setup step, only the approval in the browser the owner is signed in.
-        const presentation = await sharedHostSignIn();
         if (presentation) {
           signInCode = presentation.userCode;
           const url = new URL(presentation.verificationUrl);
