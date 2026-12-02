@@ -2742,6 +2742,15 @@ impl SharedHost {
         ) {
             return Err("Invalid local device request.".into());
         }
+        // Device requests never start the embedded Host: nothing to approve while not sharing.
+        if !crate::desktop_runtime::shared_host_enabled()
+            && !self
+                .app
+                .get()
+                .is_some_and(|app| app.state::<crate::embedded_host::EmbeddedHost>().running())
+        {
+            return Err("Nothing is shared from this device.".into());
+        }
         self.request_with_local_error(view, call)
     }
 

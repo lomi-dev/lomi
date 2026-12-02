@@ -7,6 +7,7 @@ import {
   sharedHostAuthSetup,
   sharedHostLoginPresentation,
   sharedHostLoginStatus,
+  sharedHostRunning,
   sharedHostStatus,
   startSharedHostLogin,
 } from "./shared-host";
@@ -63,6 +64,23 @@ export default function RemoteSettingsPage({
   const [authRevision, setAuthRevision] = useState(0);
   const [presentationBusy, setPresentationBusy] = useState(false);
   const loginOperationId = useRef<string | null>(null);
+  // The Host embedded in this app runs only while something is shared; device requests to it
+  // are approved here, without starting it just because this page is open.
+  const [embeddedHostRunning, setEmbeddedHostRunning] = useState(false);
+  useEffect(() => {
+    if (!native || hostAvailable || !available) return;
+    let alive = true;
+    const check = () =>
+      void sharedHostRunning()
+        .then((running) => alive && setEmbeddedHostRunning(running))
+        .catch(() => {});
+    check();
+    const timer = setInterval(check, 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [available, hostAvailable]);
 
   useEffect(() => {
     if (!native || !hostAvailable) {
@@ -270,6 +288,7 @@ export default function RemoteSettingsPage({
         <>
           {state?.message && <SettingsNotice>{state.message}</SettingsNotice>}
           <RemoteAccessSettings available={available} />
+          {!hostAvailable && embeddedHostRunning && <DeviceApprovals />}
           {hostAvailable && (
             <>
               <SettingsSection
