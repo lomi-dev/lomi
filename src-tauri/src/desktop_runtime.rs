@@ -155,8 +155,12 @@ mod tests {
     fn one_build_keeps_workspaces_local_and_gates_commands_by_capability() {
         if !cfg!(feature = "remote-host") {
             assert_eq!(workspace_backend(), "local");
-            assert!(command_allowed("shared_host_rpc").is_err());
         }
+        // Sharing local workspaces through the embedded Host needs the Remote pins.
+        assert_eq!(
+            command_allowed("shared_host_rpc").is_ok(),
+            sharing_enabled()
+        );
         assert_eq!(
             command_allowed("remote_client_open").is_ok(),
             remote_client_enabled()
