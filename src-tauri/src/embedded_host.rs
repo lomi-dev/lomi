@@ -76,6 +76,15 @@ impl EmbeddedHost {
     }
 }
 
+/// This app's own Host id, read from its profile without starting it, so the Remote list can
+/// leave out the workspaces this app itself shares (they are already local here).
+#[tauri::command]
+pub(crate) fn embedded_host_id(app: AppHandle) -> Option<String> {
+    let path = app.path().app_data_dir().ok()?.join("host/host-init.json");
+    let receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    receipt["hostId"].as_str().map(str::to_owned)
+}
+
 /// `<app data>/host`, private to this account like any Host profile.
 fn profile(app: &AppHandle) -> Result<PathBuf, String> {
     let profile = app

@@ -343,9 +343,21 @@ export default function Workbench() {
   useEffect(() => {
     if (remoteSignedIn && remoteSessionKey) void remoteCore.connect();
   }, [remoteCore, remoteSignedIn, remoteSessionKey]);
+  // This app's own Host: its shared workspaces are already listed locally, so the Remote list
+  // must not show them a second time.
+  const [ownHostId, setOwnHostId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!remoteSignedIn) return;
+    void api<string | null>("embedded_host_id")
+      .then(setOwnHostId)
+      .catch(() => {});
+  }, [remoteSignedIn, remoteHosts]);
   const remoteWorkspaceRows = useMemo(
-    () => (remoteSignedIn ? remoteRows(remoteHosts) : []),
-    [remoteSignedIn, remoteHosts],
+    () =>
+      remoteSignedIn
+        ? remoteRows(remoteHosts.filter((host) => host.id !== ownHostId))
+        : [],
+    [remoteSignedIn, remoteHosts, ownHostId],
   );
   // Not persisted: remote workspaces live on the account, not in the session.
   const [remoteSelection, setRemoteSelection] = useState<{
