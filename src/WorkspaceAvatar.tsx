@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Folder } from "./icons";
+import { Folder, Globe } from "./icons";
 import { api } from "./api";
 import { githubOwner } from "./workspace-logo";
 import type { WorkspaceAppearance } from "./workspace-appearance";
@@ -60,21 +60,34 @@ export default function WorkspaceAvatar({
   appearance,
   project,
   className = "",
+  shared = false,
 }: {
   appearance?: WorkspaceAppearance;
   /** Project folder used to find an automatic logo. */
   project?: string;
   className?: string;
+  /** Shared from this app: without a logo the globe replaces the folder, as for remote rows. */
+  shared?: boolean;
 }) {
   const picked = useLogo(pickedLogos, appearance?.logo, loadPicked);
   const explicit = !!(appearance?.logo || appearance?.image);
   const auto = useLogo(autoLogos, explicit ? undefined : project, loadAuto);
   const src = picked ?? appearance?.image ?? auto;
   const [failed, setFailed] = useState<string>();
+  const image = !!src && src !== failed;
   return (
-    <span className={`workspace-avatar ${className}`} aria-hidden="true">
-      {src && src !== failed ? (
+    <span
+      className={`workspace-avatar ${className}`}
+      aria-hidden="true"
+      data-shared-globe={shared && !image ? "" : undefined}
+    >
+      {image ? (
         <img src={src} alt="" onError={() => setFailed(src)} />
+      ) : shared ? (
+        <>
+          <Globe size={19} />
+          <span className="workspace-shared-dot" />
+        </>
       ) : (
         <Folder size={19} />
       )}

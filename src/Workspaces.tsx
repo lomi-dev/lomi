@@ -401,6 +401,7 @@ export default function Workspaces({
                       <WorkspaceAvatar
                         appearance={workspace.appearance}
                         project={project.path}
+                        shared={!!shared}
                       />
                       <span className="workspace-name">{workspace.name}</span>
                       {shared && (
@@ -409,6 +410,10 @@ export default function Workspaces({
                           title={t("Shared remotely")}
                         >
                           <Globe size={12} aria-hidden="true" />
+                          <span
+                            className="workspace-shared-dot"
+                            aria-hidden="true"
+                          />
                           <span className="workspace-visually-hidden">
                             {t("Shared remotely")}
                           </span>

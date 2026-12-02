@@ -1564,6 +1564,40 @@ svg {
 .workspace-name-row > .workspace-remote-status {
   margin-right: auto;
 }
+/* Shared from this app: a blue dot on the globe. With no logo the globe is the avatar, so the
+   one after the name is not repeated. */
+.workspace-avatar[data-shared-globe],
+.workspace-remote-status {
+  position: relative;
+}
+.workspace-shared-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 5px;
+  height: 5px;
+  border: 1px solid var(--color-surface);
+  border-radius: 50%;
+  background: var(--color-info);
+  box-sizing: content-box;
+}
+.workspace-remote-status > .workspace-shared-dot {
+  right: -2px;
+  bottom: -1px;
+}
+/* Hidden visually only: screen readers still hear "Shared remotely". */
+.workspace-name-row:has(> .workspace-avatar[data-shared-globe])
+  > .workspace-remote-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.workspace-name-row:has(> .workspace-avatar[data-shared-globe])
+  > .workspace-name {
+  flex: 1;
+}
 .workspace-visually-hidden {
   position: absolute;
   width: 1px;
