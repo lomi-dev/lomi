@@ -1,0 +1,421 @@
+/* =========================================================
+   VoiceBarOverlay – Lomi Brand Guidelines 4.0 visual style
+   ========================================================= */
+
+/* Transparent root – the compositor sees through the padding area */
+html[data-window="stt-overlay"],
+html[data-window="stt-overlay"] body,
+html[data-window="stt-overlay"] #root {
+  background: transparent !important;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* Shared overlay CSS variables */
+html[data-window="stt-overlay"] {
+  --wavebar-border: color-mix(
+    in srgb,
+    var(--lomi-control-border, var(--color-outline)) 82%,
+    var(--color-surface-text) 8%
+  );
+  --wavebar-shadow: var(--shadow-menu);
+}
+
+/* =========================================================
+   Root flex container – positions wavebar + bubble for all 4 edges
+   ========================================================= */
+.stt-voicebar-root {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  display: flex;
+  gap: 9px;
+  direction: ltr;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Wavebar at top → column; bubble grows downward */
+.stt-voicebar-root[data-position="top"] {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+/* Wavebar at bottom → column-reverse; bubble grows upward */
+.stt-voicebar-root[data-position="bottom"] {
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+/* Wavebar at left → row; bubble grows rightward */
+.stt-voicebar-root[data-position="left"] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+/* Wavebar at right → row-reverse; bubble grows leftward */
+.stt-voicebar-root[data-position="right"] {
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+/* =========================================================
+   Wavebar surface
+   ========================================================= */
+.stt-wavebar {
+  box-sizing: border-box;
+  background: var(--menu-background);
+  border: 1px solid var(--wavebar-border);
+  box-shadow: var(--wavebar-shadow);
+  border-radius: 10px;
+  flex: none;
+}
+
+/* Horizontal variant: top / bottom */
+.stt-wavebar[data-orientation="horizontal"] {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  height: 36px;
+  padding: 0 11px 0 6px;
+  gap: 8px;
+}
+
+/* Vertical variant: left / right */
+.stt-wavebar[data-orientation="vertical"] {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  width: 40px;
+  padding: 6px 0 9px;
+  gap: 8px;
+}
+
+/* =========================================================
+   Status badge
+   ========================================================= */
+.stt-wavebar-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 6px;
+  background: var(--color-surface-container);
+  color: var(--color-muted-text);
+  transition:
+    background 180ms,
+    color 180ms;
+}
+
+.stt-wavebar[data-orientation="horizontal"] .stt-wavebar-badge {
+  width: 24px;
+  height: 24px;
+}
+
+.stt-wavebar[data-orientation="vertical"] .stt-wavebar-badge {
+  width: 26px;
+  height: 26px;
+}
+
+/* Recording: Signal Lime (dark) / Agent Violet (light) */
+.stt-wavebar-badge[data-phase="recording"] {
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 16%,
+    var(--color-surface-container)
+  );
+  color: var(--color-primary);
+}
+
+/* Transcribing: accent tint */
+.stt-wavebar-badge[data-phase="transcribing"] {
+  background: color-mix(
+    in srgb,
+    var(--color-accent-text) 16%,
+    var(--color-surface-container)
+  );
+  color: var(--color-accent-text);
+}
+
+/* =========================================================
+   Waveform canvas
+   ========================================================= */
+.stt-wavebar-canvas {
+  display: block;
+  flex: none;
+}
+
+/* =========================================================
+   Separator line + elapsed time
+   ========================================================= */
+.stt-wavebar-sep {
+  flex: none;
+  background: var(--color-outline);
+}
+
+.stt-wavebar[data-orientation="horizontal"] .stt-wavebar-sep {
+  width: 1px;
+  height: 14px;
+}
+
+.stt-wavebar[data-orientation="vertical"] .stt-wavebar-sep {
+  width: 16px;
+  height: 1px;
+}
+
+.stt-wavebar-time {
+  font-family: var(
+    --font-family-mono,
+    "Geist Mono",
+    "JetBrains Mono",
+    "SFMono-Regular",
+    ui-monospace,
+    monospace
+  );
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--color-surface-variant-text);
+  flex: none;
+}
+
+.stt-wavebar[data-phase="transcribing"] .stt-wavebar-time {
+  color: var(--color-muted-text);
+}
+
+.stt-wavebar[data-orientation="horizontal"] .stt-wavebar-time {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.stt-wavebar[data-orientation="vertical"] .stt-wavebar-time {
+  font-size: 10.5px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+/* =========================================================
+   Badge spinner
+   ========================================================= */
+.stt-wavebar-spin {
+  animation: stt-wavebar-spin-anim 1s linear infinite;
+}
+
+@keyframes stt-wavebar-spin-anim {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* =========================================================
+   Speech bubble
+   ========================================================= */
+.stt-wavebar-bubble {
+  box-sizing: border-box;
+  position: relative;
+  width: max-content;
+  min-width: 72px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: var(--menu-background);
+  border: 1px solid var(--wavebar-border);
+  box-shadow: var(--wavebar-shadow);
+  flex: 0 1 auto;
+}
+
+.stt-voicebar-root[data-position="top"] .stt-wavebar-bubble,
+.stt-voicebar-root[data-position="bottom"] .stt-wavebar-bubble {
+  max-width: 392px;
+}
+
+.stt-voicebar-root[data-position="left"] .stt-wavebar-bubble,
+.stt-voicebar-root[data-position="right"] .stt-wavebar-bubble {
+  max-width: 316px;
+}
+
+/* Directional tip (rotated square, same background as bubble surface) */
+.stt-wavebar-bubble::before {
+  content: "";
+  box-sizing: border-box;
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: var(--menu-background);
+  transform: rotate(45deg);
+}
+
+/* Top: tip points upward toward the wavebar */
+.stt-voicebar-root[data-position="top"] .stt-wavebar-bubble::before {
+  top: -5px;
+  left: calc(50% - 4.5px);
+  border-top: 1px solid var(--wavebar-border);
+  border-left: 1px solid var(--wavebar-border);
+}
+
+/* Bottom: tip points downward toward the wavebar */
+.stt-voicebar-root[data-position="bottom"] .stt-wavebar-bubble::before {
+  bottom: -5px;
+  left: calc(50% - 4.5px);
+  border-bottom: 1px solid var(--wavebar-border);
+  border-right: 1px solid var(--wavebar-border);
+}
+
+/* Left: tip points leftward toward the wavebar */
+.stt-voicebar-root[data-position="left"] .stt-wavebar-bubble::before {
+  left: -5px;
+  top: calc(50% - 4.5px);
+  border-bottom: 1px solid var(--wavebar-border);
+  border-left: 1px solid var(--wavebar-border);
+}
+
+/* Right: tip points rightward toward the wavebar */
+.stt-voicebar-root[data-position="right"] .stt-wavebar-bubble::before {
+  right: -5px;
+  top: calc(50% - 4.5px);
+  border-top: 1px solid var(--wavebar-border);
+  border-right: 1px solid var(--wavebar-border);
+}
+
+/* =========================================================
+   Bubble body text
+   ========================================================= */
+.stt-wavebar-bubble-body {
+  position: relative;
+  z-index: 1;
+  font-family: var(
+    --font-family,
+    "Mona Sans",
+    ui-sans-serif,
+    system-ui,
+    sans-serif
+  );
+  font-size: var(--font-size-13, 13px);
+  line-height: 1.46;
+  color: var(--color-surface-text);
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+
+.stt-wavebar-tentative {
+  color: var(--color-muted-text);
+}
+
+.stt-wavebar-truncated-prefix {
+  color: var(--color-muted-text);
+}
+
+/* =========================================================
+   Streaming caret (mirrors .thread-msg-assistant[data-streaming])
+   ========================================================= */
+.stt-wavebar-caret {
+  display: inline-block;
+  width: 6px;
+  height: 1.02em;
+  margin-left: 3px;
+  border-radius: 2px;
+  vertical-align: text-bottom;
+  background: var(--color-primary);
+  animation: stt-wavebar-caret 1s steps(2, start) infinite;
+}
+
+.stt-wavebar-bubble[data-phase="transcribing"] .stt-wavebar-caret {
+  background: var(--color-accent-text);
+}
+
+@keyframes stt-wavebar-caret {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* =========================================================
+   Bubble entrance animations (180ms, Lomi motion curve)
+   ========================================================= */
+@keyframes stt-bubble-enter-top {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stt-bubble-enter-bottom {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stt-bubble-enter-left {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes stt-bubble-enter-right {
+  from {
+    opacity: 0;
+    transform: translateX(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.stt-voicebar-root[data-position="top"] .stt-wavebar-bubble {
+  animation: stt-bubble-enter-top 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.stt-voicebar-root[data-position="bottom"] .stt-wavebar-bubble {
+  animation: stt-bubble-enter-bottom 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.stt-voicebar-root[data-position="left"] .stt-wavebar-bubble {
+  animation: stt-bubble-enter-left 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.stt-voicebar-root[data-position="right"] .stt-wavebar-bubble {
+  animation: stt-bubble-enter-right 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* =========================================================
+   Reduced motion: disable all animations
+   ========================================================= */
+@media (prefers-reduced-motion: reduce) {
+  .stt-wavebar-bubble {
+    animation: none !important;
+  }
+
+  .stt-wavebar-caret {
+    animation: none !important;
+  }
+
+  .stt-wavebar-spin {
+    animation: none !important;
+  }
+}

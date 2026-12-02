@@ -246,6 +246,10 @@ pub fn run() {
             }
             ai_chat::record_drop(window, event);
             android::commands::window_event(window, event);
+            #[cfg(feature = "stt")]
+            if let Some(overlay) = window.try_state::<stt::overlay::Overlay>() {
+                overlay.window_event(window, event);
+            }
         })
         .on_page_load(|_view, _payload| {
             agent_control::page_load(_view, _payload);
@@ -270,6 +274,16 @@ pub fn run() {
             app.manage(stt::MicTest::default());
             #[cfg(feature = "stt")]
             app.manage(stt::models::Downloads::default());
+            #[cfg(feature = "stt")]
+            {
+                app.manage(stt::overlay::Overlay::default());
+                let overlay_app = app.handle().clone();
+                tauri::Listener::listen(app, stt::overlay::READY_EVENT, move |_| {
+                    overlay_app
+                        .state::<stt::overlay::Overlay>()
+                        .sync_webview(&overlay_app);
+                });
+            }
             external_files::enqueue(
                 app.handle(),
                 external_files::arguments(
@@ -641,6 +655,8 @@ pub fn run() {
                 #[cfg(feature = "stt")]
                 stt::stt_cue,
                 #[cfg(feature = "stt")]
+                stt::stt_configure_voicebar,
+                #[cfg(feature = "stt")]
                 stt::stt_list_microphones,
                 #[cfg(feature = "stt")]
                 stt::stt_open_privacy_settings,
@@ -712,6 +728,10 @@ pub fn run() {
 
             app.state::<terminal::Terminals>().stop_all();
             app.state::<ai_chat::AiChat>().kill_cli_groups();
+            #[cfg(feature = "stt")]
+            if let Some(overlay) = app.try_state::<stt::overlay::Overlay>() {
+                overlay.close(app);
+            }
             #[cfg(windows)]
             app.state::<windows_instance::Instance>().release();
             #[cfg(target_os = "linux")]

@@ -14,6 +14,8 @@ import {
   microphoneOrder,
   pauseMedia,
   vocabularyLines,
+  voiceBarEnabled,
+  voiceBarPosition,
 } from "./stt-preferences";
 
 export type DictationTarget =
@@ -197,6 +199,12 @@ async function run(
     }
   };
   try {
+    if (command === "stt_retry") {
+      void api("stt_configure_voicebar", {
+        enabled: voiceBarEnabled(),
+        position: voiceBarPosition(),
+      }).catch(() => {});
+    }
     const id = await api<number>(command, {
       events,
       ...(command === "stt_start" && {
@@ -207,6 +215,8 @@ async function run(
           vocabulary: vocabularyLines().slice(0, MAX_VOCABULARY),
           preview: livePreview(),
           pauseMedia: pauseMedia(),
+          voiceBar: voiceBarEnabled(),
+          voiceBarPosition: voiceBarPosition(),
         },
       }),
     });

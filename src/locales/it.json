@@ -2621,5 +2621,13 @@
   "The Host offers no reference of {remote} for this action.": "L’Host non offre alcun riferimento di {remote} per questa azione.",
   "The Host did not confirm the result. Refresh to see the current state before trying again.": "L’Host non ha confermato il risultato. Aggiorna per vedere lo stato attuale prima di riprovare.",
   "No chat provider is available on the Host.": "Nessun provider di chat disponibile sull'Host.",
-  "Attach the files again to send them to the Host.": "Allega di nuovo i file per inviarli all'Host."
+  "Attach the files again to send them to the Host.": "Allega di nuovo i file per inviarli all'Host.",
+  "Floating voice bar": "Barra vocale flottante",
+  "Shows a compact recording and transcription indicator on screen while Lomi is in the background.": "Mostra un indicatore compatto di registrazione e trascrizione sullo schermo mentre Lomi è in background.",
+  "Voice bar position": "Posizione della barra vocale",
+  "Where the floating voice bar appears on screen.": "Dove appare sullo schermo la barra vocale flottante.",
+  "Top center": "In alto al centro",
+  "Bottom center": "In basso al centro",
+  "Left center": "A sinistra al centro",
+  "Right center": "A destra al centro"
 }

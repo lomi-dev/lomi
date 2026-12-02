@@ -812,7 +812,7 @@ const chatDefaults = build(
 
 const speech = build(
   "speech",
-  "dictation, speech recognition, voice, microphone, speech to text",
+  "dictation, speech recognition, voice, microphone, speech to text, wavebar, voice bar",
   [
     [
       msg("Speech model"),
@@ -820,6 +820,38 @@ const speech = build(
       [],
     ],
     [msg("Vocabulary"), "words, terms, names, misheard, spelling", []],
+    [
+      msg("Dictation"),
+      "recording, transcription, overlay, wavebar, voice bar",
+      [
+        [
+          msg("Show text while speaking"),
+          msg(
+            "Recognizes speech as you talk and shows it above the microphone. The final text is recognized again when you stop.",
+          ),
+          "live preview, transcript",
+        ],
+        [
+          msg("Pause media while dictating"),
+          msg(
+            "Pauses music and videos playing in other apps while recording and resumes them when it ends.",
+          ),
+          "music, video, audio, mute",
+        ],
+        [
+          msg("Floating voice bar"),
+          msg(
+            "Shows a compact recording and transcription indicator on screen while Lomi is in the background.",
+          ),
+          "wavebar, overlay, indicator, background, pill",
+        ],
+        [
+          msg("Voice bar position"),
+          msg("Where the floating voice bar appears on screen."),
+          "wavebar, overlay, placement, top, bottom, left, right",
+        ],
+      ],
+    ],
   ],
 );
 

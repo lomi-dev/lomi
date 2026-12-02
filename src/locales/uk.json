@@ -2656,5 +2656,13 @@
   "The Host offers no reference of {remote} for this action.": "Host не пропонує посилання {remote} для цієї дії.",
   "The Host did not confirm the result. Refresh to see the current state before trying again.": "Host не підтвердив результат. Оновіть, щоб побачити поточний стан, перш ніж спробувати знову.",
   "No chat provider is available on the Host.": "На Хості немає доступного провайдера чату.",
-  "Attach the files again to send them to the Host.": "Прикріпіть файли знову, щоб надіслати їх на Хост."
+  "Attach the files again to send them to the Host.": "Прикріпіть файли знову, щоб надіслати їх на Хост.",
+  "Floating voice bar": "Плаваюча голосова панель",
+  "Shows a compact recording and transcription indicator on screen while Lomi is in the background.": "Показує компактний індикатор запису й розпізнавання на екрані, поки Lomi працює у фоні.",
+  "Voice bar position": "Розташування голосової панелі",
+  "Where the floating voice bar appears on screen.": "Де на екрані з’являється плаваюча голосова панель.",
+  "Top center": "Згори по центру",
+  "Bottom center": "Знизу по центру",
+  "Left center": "Ліворуч по центру",
+  "Right center": "Праворуч по центру"
 }

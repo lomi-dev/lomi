@@ -316,7 +316,10 @@ or acronym.
   terminal panel active at start. Inserted text is stripped of all C0/C1
   controls; terminals get a bracketed paste without Enter, the composer a text
   node. Escape cancels only during a session. Silence stops a session after
-  30 s and every session after 5 min.
+  30 s and every session after 5 min. While main is inactive, a click-through,
+  non-activating `stt-overlay` window (`stt/overlay.rs`, events only) shows the
+  voice bar; on Wayland it is a layer-shell surface when libgtk-layer-shell
+  is installed (loaded at run time), otherwise a regular floating window.
 - MCP tools use the shared `lomi-mcp` catalog and native authenticated
   connection; preserve Agent control pairing, grants, cancellation and
   revocation. Browser child views remain excluded by the global trusted-app

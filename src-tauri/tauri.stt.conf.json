@@ -7,10 +7,12 @@
     },
     "linux": {
       "deb": {
-        "depends": ["libasound2"]
+        "depends": ["libasound2"],
+        "recommends": ["libgtk-layer-shell0"]
       },
       "rpm": {
-        "depends": ["alsa-lib"]
+        "depends": ["alsa-lib"],
+        "recommends": ["gtk-layer-shell"]
       }
     }
   }

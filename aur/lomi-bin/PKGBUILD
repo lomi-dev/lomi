@@ -10,6 +10,7 @@ depends=('gtk3' 'webkit2gtk-4.1' 'hicolor-icon-theme' 'alsa-lib')
 optdepends=(
   'git: source control and repository history'
   'org.freedesktop.secrets: remember account sessions and securely store AI API keys'
+  'gtk-layer-shell: show the dictation voice bar as an overlay on Wayland'
 )
 provides=('lomi')
 conflicts=('lomi')

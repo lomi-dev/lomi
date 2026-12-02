@@ -8,6 +8,7 @@ mod capture;
 mod cues;
 mod media;
 pub mod models;
+pub mod overlay;
 mod permission;
 mod worker;
 
@@ -214,8 +215,12 @@ fn unload_when_idle(shared: Arc<Mutex<Inner>>, id: u64) {
         });
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Per-device dictation preferences from Settings → Speech.
-#[derive(serde::Deserialize, Default)]
+#[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
     microphones: Option<Vec<String>>,
@@ -225,6 +230,38 @@ pub struct Preferences {
     preview: bool,
     /// Pause playing media (music, videos) while recording.
     pause_media: bool,
+    /// Show the floating voice bar when the main window is inactive.
+    #[serde(default = "default_true")]
+    voice_bar: bool,
+    /// Screen edge for the floating voice bar.
+    voice_bar_position: overlay::Position,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            microphones: None,
+            gain_db: None,
+            vocabulary: Vec::new(),
+            preview: false,
+            pause_media: false,
+            voice_bar: true,
+            voice_bar_position: overlay::Position::Top,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn stt_configure_voicebar(
+    window: Window,
+    app: tauri::AppHandle,
+    overlay: State<'_, overlay::Overlay>,
+    enabled: bool,
+    position: overlay::Position,
+) -> Result<(), String> {
+    main_window(&window)?;
+    overlay.configure(&app, enabled, position);
+    Ok(())
 }
 
 #[tauri::command]
@@ -240,6 +277,8 @@ pub fn stt_start(
     let preferences = preferences.unwrap_or_default();
     let preview = preferences.preview;
     let pause_media = preferences.pause_media;
+    let voice_bar = preferences.voice_bar;
+    let voice_bar_position = preferences.voice_bar_position;
     let microphones = microphone_list(preferences.microphones)?;
     let gain_db = capture::gain_db(preferences.gain_db)?;
     if preferences.vocabulary.len() > 4 * vocab::MAX_ENTRIES {
@@ -269,10 +308,14 @@ pub fn stt_start(
     let acceleration = inner.acceleration();
     inner.retry = None;
     drop(inner);
+    app.state::<overlay::Overlay>()
+        .configure(&app, voice_bar, voice_bar_position);
     let shared = state.0.clone();
+    let session_app = app.clone();
     std::thread::Builder::new()
         .name("stt-session".into())
         .spawn(move || {
+            let _overlay = overlay::PhaseGuard::start(&session_app, overlay::Phase::Starting);
             let worker = shared.lock().ok().and_then(|mut i| i.worker.take());
             let worker = run_session(
                 worker,
@@ -289,6 +332,7 @@ pub fn stt_start(
                 controls,
                 &events,
                 &shared,
+                &session_app,
             );
             if let Ok(mut inner) = shared.lock() {
                 inner.worker = worker;
@@ -457,6 +501,7 @@ fn run_session(
     controls: mpsc::Receiver<Control>,
     events: &Channel<Event>,
     shared: &Mutex<Inner>,
+    app: &tauri::AppHandle,
 ) -> Option<Worker> {
     let Setup {
         model,
@@ -587,9 +632,12 @@ fn run_session(
                 heard |= !is_digital_silence(&pcm);
                 if !announced && (heard || Instant::now() >= warmup_until) {
                     announced = true;
+                    app.state::<overlay::Overlay>()
+                        .set_phase(app, overlay::Phase::Recording);
                     emit(Event::Recording);
                 }
                 if let Some(value) = meter.push(&pcm) {
+                    app.state::<overlay::Overlay>().emit_level(app, value);
                     emit(Event::Level { value });
                 }
                 total += pcm.len();
@@ -610,10 +658,11 @@ fn run_session(
                 quiet_since = (!speaking).then(Instant::now);
             }
             if let Some((text, tentative)) = w.take_preview() {
-                emit(Event::Preview {
-                    text: vocabulary.correct(&text),
-                    tentative: vocabulary.correct(&tentative),
-                });
+                let text = vocabulary.correct(&text);
+                let tentative = vocabulary.correct(&tentative);
+                app.state::<overlay::Overlay>()
+                    .set_preview(app, text.clone(), tentative.clone());
+                emit(Event::Preview { text, tentative });
             }
             if stop_at.is_none() && quiet_since.is_some_and(|q| q.elapsed() >= SILENCE_STOP) {
                 stop_at = Some(Instant::now());
@@ -636,6 +685,8 @@ fn run_session(
         );
         return worker.and_then(cancel);
     }
+    app.state::<overlay::Overlay>()
+        .set_phase(app, overlay::Phase::Transcribing);
     emit(Event::Transcribing);
     let first = match worker {
         // Fed while recording; only the finish is left.
@@ -754,6 +805,7 @@ fn finish(mut worker: Worker) -> Result<(Worker, String), Failure> {
 #[tauri::command]
 pub fn stt_retry(
     window: Window,
+    app: tauri::AppHandle,
     state: State<'_, Stt>,
     events: Channel<Event>,
 ) -> Result<u64, String> {
@@ -777,6 +829,7 @@ pub fn stt_retry(
     std::thread::Builder::new()
         .name("stt-retry".into())
         .spawn(move || {
+            let _overlay = overlay::PhaseGuard::start(&app, overlay::Phase::Transcribing);
             let _ = events.send(Event::Transcribing);
             let vocabulary = retry.vocabulary.clone();
             let outcome = replay(

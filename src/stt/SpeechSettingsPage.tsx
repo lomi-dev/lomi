@@ -13,6 +13,7 @@ import {
   SettingsPage,
   SettingsSection,
 } from "../settings-ui";
+import Select from "../Select";
 import { IconButton, Modal } from "../ui";
 import MicrophoneList from "./MicrophoneList";
 import VocabularyList from "./VocabularyList";
@@ -23,8 +24,13 @@ import {
   setLivePreview,
   pauseMedia,
   setPauseMedia,
+  setVoiceBarEnabled,
+  setVoiceBarPosition,
   subscribeChosenModel,
   vocabulary,
+  voiceBarEnabled,
+  voiceBarPosition,
+  type VoiceBarPosition,
 } from "./stt-preferences";
 
 interface ModelView {
@@ -98,6 +104,16 @@ export default function SpeechSettingsPage() {
   const vocabularyText = useSyncExternalStore(subscribeChosenModel, vocabulary);
   const preview = useSyncExternalStore(subscribeChosenModel, livePreview);
   const pausing = useSyncExternalStore(subscribeChosenModel, pauseMedia);
+  const voiceBar = useSyncExternalStore(subscribeChosenModel, voiceBarEnabled);
+  const voiceBarPos = useSyncExternalStore(
+    subscribeChosenModel,
+    voiceBarPosition,
+  );
+  const updateVoiceBar = (enabled: boolean, position: VoiceBarPosition) => {
+    setVoiceBarEnabled(enabled);
+    setVoiceBarPosition(position);
+    void api("stt_configure_voicebar", { enabled, position }).catch(() => {});
+  };
   const vocabularyCount = vocabularyText
     .split("\n")
     .filter((line) => line.trim()).length;
@@ -427,6 +443,45 @@ export default function SpeechSettingsPage() {
             className="settings-switch"
             checked={pausing}
             onChange={(event) => setPauseMedia(event.target.checked)}
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("Floating voice bar")}
+          htmlFor="speech-voicebar"
+          description={t(
+            "Shows a compact recording and transcription indicator on screen while Lomi is in the background.",
+          )}
+        >
+          <input
+            id="speech-voicebar"
+            type="checkbox"
+            role="switch"
+            className="settings-switch"
+            checked={voiceBar}
+            onChange={(event) =>
+              updateVoiceBar(event.target.checked, voiceBarPos)
+            }
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("Voice bar position")}
+          htmlFor="speech-voicebar-position"
+          description={t("Where the floating voice bar appears on screen.")}
+        >
+          <Select
+            id="speech-voicebar-position"
+            aria-label={t("Voice bar position")}
+            disabled={!voiceBar}
+            value={voiceBarPos}
+            onChange={(value) =>
+              updateVoiceBar(voiceBar, value as VoiceBarPosition)
+            }
+            options={[
+              { value: "top", label: t("Top center") },
+              { value: "bottom", label: t("Bottom center") },
+              { value: "left", label: t("Left center") },
+              { value: "right", label: t("Right center") },
+            ]}
           />
         </SettingRow>
       </SettingsSection>

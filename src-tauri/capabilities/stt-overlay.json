@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "stt-overlay",
+  "description": "Receive speech status updates in the floating voice bar overlay.",
+  "webviews": ["stt-overlay"],
+  "permissions": ["core:event:default"]
+}

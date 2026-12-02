@@ -3,6 +3,10 @@ use tauri::{Manager, Window};
 #[tauri::command]
 pub fn hide_main_window(window: Window) -> Result<(), String> {
     crate::files::main_window(&window)?;
+    #[cfg(feature = "stt")]
+    if let Some(overlay) = window.try_state::<crate::stt::overlay::Overlay>() {
+        overlay.set_main_active(window.app_handle(), false);
+    }
     window
         .hide()
         .map_err(|_| "Could not hide the workspace.".into())

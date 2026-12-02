@@ -119,6 +119,19 @@ function publish() {
   );
   for (const listener of listeners) listener();
   window.dispatchEvent(new Event(themeAppliedEvent));
+  // Push resolved theme snapshot to stt-overlay via shared localStorage.
+  try {
+    localStorage.setItem(
+      OVERLAY_THEME_STORAGE_KEY,
+      JSON.stringify({
+        appearance: snapshot.appearance,
+        theme: document.documentElement.dataset.theme ?? "lomi",
+        tokens: snapshot.tokens,
+      }),
+    );
+  } catch {
+    // localStorage unavailable (e.g. private browsing mode)
+  }
 }
 let terminalPreferences = defaultTerminalPreferences;
 export function applyTerminalPreferences(next: TerminalPreferences) {
@@ -148,6 +161,8 @@ export function terminalPalette() {
 }
 
 export const themeAppliedEvent = "lomi-theme-applied";
+/** localStorage key used to push resolved theme tokens to the stt-overlay window. */
+export const OVERLAY_THEME_STORAGE_KEY = "lomi.theme.overlay.v1";
 type ThemeLayer = HTMLStyleElement | HTMLLinkElement;
 let controlThemeHolds = 0;
 const requestedMedia = new WeakMap<ThemeLayer, string>();
@@ -197,6 +212,68 @@ export function initializeAppearance(
       ? "dark"
       : "light",
   );
+}
+
+/**
+ * Applies the theme snapshot written by the main window and keeps it in sync.
+ * Call this once in the stt-overlay window before the first React render.
+ * Returns a cleanup function (call on unmount / window close).
+ */
+export function syncOverlayTheme(): () => void {
+  let prevCustomKeys: string[] = [];
+
+  function apply() {
+    try {
+      const raw = localStorage.getItem(OVERLAY_THEME_STORAGE_KEY);
+      if (!raw) {
+        initializeAppearance();
+        window.dispatchEvent(new Event(themeAppliedEvent));
+        return;
+      }
+      const { appearance, theme, tokens } = JSON.parse(raw) as {
+        appearance: string;
+        theme: string;
+        tokens: Record<string, string>;
+      };
+      const style = document.documentElement.style;
+      for (const key of prevCustomKeys) {
+        if (!Object.prototype.hasOwnProperty.call(tokens, key))
+          style.removeProperty(key);
+      }
+      document.documentElement.dataset.appearance = appearance;
+      document.documentElement.dataset.theme = theme;
+      const nextKeys: string[] = [];
+      for (const [key, value] of Object.entries(tokens)) {
+        if (key.startsWith("--")) {
+          style.setProperty(key, value);
+          nextKeys.push(key);
+        }
+      }
+      prevCustomKeys = nextKeys;
+    } catch {
+      initializeAppearance();
+    }
+    window.dispatchEvent(new Event(themeAppliedEvent));
+  }
+
+  apply();
+
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === OVERLAY_THEME_STORAGE_KEY || e.key === null) apply();
+  };
+  const onSyncRequest = () => apply();
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  const onColorScheme = () => apply();
+
+  window.addEventListener("storage", onStorage);
+  window.addEventListener("lomi-overlay-resync-theme", onSyncRequest);
+  mq.addEventListener("change", onColorScheme);
+
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener("lomi-overlay-resync-theme", onSyncRequest);
+    mq.removeEventListener("change", onColorScheme);
+  };
 }
 
 export function applyAppearance(preference: AppearancePreference) {

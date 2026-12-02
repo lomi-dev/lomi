@@ -182,3 +182,63 @@ export function setPauseMedia(on: boolean) {
   }
   listeners.forEach((listener) => listener());
 }
+
+/** Screen edge where the floating voice bar appears when Lomi is inactive. */
+export type VoiceBarPosition = "top" | "bottom" | "left" | "right";
+
+export const VOICE_BAR_POSITIONS: readonly VoiceBarPosition[] = [
+  "top",
+  "bottom",
+  "left",
+  "right",
+];
+
+const VOICE_BAR_KEY = "lomi.stt.voiceBar";
+const VOICE_BAR_POSITION_KEY = "lomi.stt.voiceBarPosition";
+let voiceBarOn: boolean | undefined;
+let voiceBarPos: VoiceBarPosition | undefined;
+
+export function voiceBarEnabled(): boolean {
+  if (voiceBarOn === undefined) {
+    try {
+      voiceBarOn = localStorage.getItem(VOICE_BAR_KEY) !== "off";
+    } catch {
+      voiceBarOn = true;
+    }
+  }
+  return voiceBarOn;
+}
+
+export function setVoiceBarEnabled(on: boolean) {
+  voiceBarOn = on;
+  try {
+    localStorage.setItem(VOICE_BAR_KEY, on ? "on" : "off");
+  } catch {
+    // The choice still applies for this run.
+  }
+  listeners.forEach((listener) => listener());
+}
+
+export function voiceBarPosition(): VoiceBarPosition {
+  if (voiceBarPos === undefined) {
+    try {
+      const stored = localStorage.getItem(VOICE_BAR_POSITION_KEY);
+      voiceBarPos = VOICE_BAR_POSITIONS.includes(stored as VoiceBarPosition)
+        ? (stored as VoiceBarPosition)
+        : "top";
+    } catch {
+      voiceBarPos = "top";
+    }
+  }
+  return voiceBarPos;
+}
+
+export function setVoiceBarPosition(position: VoiceBarPosition) {
+  voiceBarPos = position;
+  try {
+    localStorage.setItem(VOICE_BAR_POSITION_KEY, position);
+  } catch {
+    // The choice still applies for this run.
+  }
+  listeners.forEach((listener) => listener());
+}
