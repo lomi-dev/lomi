@@ -29,7 +29,18 @@ or acronym.
   true when the five `LOMI_HOST_*` pins were set at build time; `remote_core_*`
   and `remote_client_*` are rejected otherwise. The opt-in
   `remote-host` Cargo feature (used by no build) retains the shared Host
-  workspace backend and its `shared_host_*` commands.
+  workspace backend.
+- Share remotely (signed in, Remote pins) runs the same Host as the CLI inside
+  this process (`embedded_host.rs`, `lomi_host::start_embedded`) over the
+  app's own `lomi-terminal` service and chat engine, with its profile in
+  `app_data/host`; `shared_host_*` commands reach it over the same local IPC.
+  It starts on the first share and stops after the last unshare; terminals
+  and chats stay. Sharing adopts the workspace's running terminals; terminals
+  other devices open become tabs attached to the existing session
+  (`start_terminal` `attach`). Sign-in needs no setup step: the first share
+  configures the storage the CLI picks and opens the device page with its
+  code. The app's own Host is left out of the Remote list, and idle sleep is
+  prevented while it runs. Signed out, sharing and Settings → Remote are off.
   Never switch backends after an operation has started or replay an uncertain
   Host effect locally. Preserve pending Host journals and writer participants
   for explicit recovery in a Host-enabled build.
