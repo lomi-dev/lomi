@@ -137,7 +137,7 @@ export const actions = [
       "Dictate into the active chat or terminal. Tap to start and stop, or hold to talk.",
     ),
     group: msg("Workspace"),
-    shortcut: "Ctrl+Shift+KeyM",
+    shortcut: "Ctrl+Shift+Space",
   },
   {
     id: "focusChat",
@@ -449,6 +449,7 @@ export function restoreKeybindings(
           "terminalOverview",
           "nextTab",
           "previousTab",
+          "toggleDictation",
         ].includes(id) ||
         isZoomAction(id)) &&
         !Object.hasOwn(value.bindings, id)) ||
