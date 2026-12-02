@@ -39,8 +39,14 @@ or acronym.
   other devices open become tabs attached to the existing session
   (`start_terminal` `attach`). Sign-in needs no setup step: the first share
   configures the storage the CLI picks and opens the device page with its
-  code. The app's own Host is left out of the Remote list, and idle sleep is
-  prevented while it runs. Signed out, sharing and Settings → Remote are off.
+  code; the Host is bound to the desktop account that approved it
+  (`host-account.json`), and another account must approve it again. Sharing
+  sets the workspace's Host chat level to Send. The app's own Host is left out
+  of the Remote list, and idle sleep is prevented while it runs. Closing the
+  app stops sharing; `shared-workspaces.json` lets the next launch offer to
+  resume it, and the Host unshares anything not on that list. Signing out
+  stops all sharing; signed out, sharing and Settings → Remote are off.
+  Deleting a shared workspace unshares it first.
   Never switch backends after an operation has started or replay an uncertain
   Host effect locally. Preserve pending Host journals and writer participants
   for explicit recovery in a Host-enabled build.
