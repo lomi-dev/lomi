@@ -218,7 +218,11 @@ struct WorkspaceBindingApplyRecord {
 }
 
 #[derive(Clone, serde::Serialize)]
-#[serde(tag = "state", rename_all = "camelCase")]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum DesktopWorkspaceHostBinding {
     Missing {
         workspace_id: String,
@@ -4593,4 +4597,23 @@ pub fn canonical_host_entry(args: &[std::ffi::OsString]) -> Option<i32> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod binding_wire_tests {
+    /// The sharing UI looks bindings up by `workspaceId` (src/shared-host.ts).
+    #[test]
+    fn bindings_reach_the_webview_with_camel_case_fields() {
+        let json = serde_json::to_value(super::DesktopWorkspaceHostBinding::Active {
+            workspace_id: "w".into(),
+            canonical_workspace_id: "c".into(),
+            root_path: "/r".into(),
+            previous_root_path: None,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"state":"active","workspaceId":"w","canonicalWorkspaceId":"c","rootPath":"/r"})
+        );
+    }
 }
