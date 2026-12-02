@@ -2550,6 +2550,7 @@
   "Vocabulary": "Vocabulario",
   "The microphone stopped. Check the connection and try again.": "El micrófono dejó de funcionar. Comprueba la conexión e inténtalo de nuevo.",
   "Show text while speaking": "Mostrar texto mientras hablas",
+  "Copy last transcription": "Copiar la última transcripción",
   "Pause media while dictating": "Pausar multimedia al dictar",
   "Pauses music and videos playing in other apps while recording and resumes them when it ends.": "Pausa la música y los vídeos de otras aplicaciones mientras se graba y los reanuda al terminar.",
   "Recognizes speech as you talk and shows it above the microphone. The final text is recognized again when you stop.": "Reconoce el habla mientras hablas y la muestra sobre el micrófono. El texto final se reconoce de nuevo al detener.",

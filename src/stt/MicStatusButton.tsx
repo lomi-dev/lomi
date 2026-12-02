@@ -2,18 +2,13 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import ContextMenu, { type ContextAction } from "../ContextMenu";
 import { useT } from "../i18n";
-import { Check, LoaderCircle, Mic, MicOff, Settings } from "../icons";
+import { Check, Copy, LoaderCircle, Mic, MicOff, Settings } from "../icons";
 import { IconButton } from "../ui";
+import { chooseModel, chosenModel } from "./stt-preferences";
 import {
-  chooseModel,
-  chosenModel,
-  DEFAULT_MICROPHONE,
-  microphoneOrder,
-  setMicrophoneOrder,
-  type MicrophoneEntry,
-} from "./stt-preferences";
-import {
+  copyTranscript,
   copyUnsent,
+  recentTranscripts,
   dictationState,
   retryDictation,
   startDictation,
@@ -31,7 +26,6 @@ type Menu = {
   x: number;
   y: number;
   models: { id: string; name: string; state: string }[];
-  microphones: MicrophoneEntry[];
 };
 
 export default function MicStatusButton({
@@ -106,44 +100,41 @@ export default function MicStatusButton({
   }
 
   async function openMenu(x: number, y: number) {
-    const [models, devices] = await Promise.all([
-      api<Menu["models"]>("stt_list_models").catch(() => []),
-      api<MicrophoneEntry[]>("stt_list_microphones").catch(() => []),
-    ]);
-    const connected = new Set(devices.map((device) => device.id));
+    const models = await api<Menu["models"]>("stt_list_models").catch(() => []);
     setMenu({
       x,
       y,
       models: models.filter((model) => model.state === "ready"),
-      microphones: microphoneOrder().filter(
-        (entry) => entry.id === DEFAULT_MICROPHONE || connected.has(entry.id),
-      ),
     });
   }
 
   const actions = (open: Menu): (ContextAction | null)[] => {
     const chosen =
       open.models.find((model) => model.id === chosenModel()) ?? open.models[0];
-    const inUse = open.microphones[0]?.id;
     const mark = (on: boolean) =>
       on ? <Check size={14} /> : <span className="stt-menu-spacer" />;
+    const recent = recentTranscripts();
     const groups: ContextAction[][] = [
       open.models.map((model) => ({
         label: model.name,
         icon: mark(model.id === chosen?.id),
         run: () => chooseModel(model.id),
       })),
-      open.microphones.map((entry) => ({
-        label:
-          entry.id === DEFAULT_MICROPHONE ? t("System default") : entry.name,
-        icon: mark(entry.id === inUse),
-        // Picking a microphone moves it to the top of the priority list.
-        run: () =>
-          setMicrophoneOrder([
-            entry,
-            ...microphoneOrder().filter((other) => other.id !== entry.id),
-          ]),
-      })),
+      [
+        {
+          label: t("Copy last transcription"),
+          icon: <Copy size={14} />,
+          disabled: !recent.length,
+          run: () => void copyTranscript(recent[0]).catch(() => {}),
+        },
+        // Older transcripts; clicking one copies it.
+        ...recent.slice(1).map((text) => ({
+          label: text.length > 48 ? `${text.slice(0, 47)}…` : text,
+          icon: <span className="stt-menu-spacer" />,
+          description: text,
+          run: () => void copyTranscript(text).catch(() => {}),
+        })),
+      ],
       [
         {
           label: t("Speech settings"),

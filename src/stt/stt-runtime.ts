@@ -51,6 +51,10 @@ const cue = (name: "start" | "stop" | "done") =>
   void api("stt_cue", { cue: name }).catch(() => {});
 
 let state: DictationState = { phase: "idle", level: 0, startedAt: 0 };
+/** Recent transcripts, newest first. Memory only: transcripts never reach disk. */
+const HISTORY = 5;
+let history: string[] = [];
+export const recentTranscripts = () => history;
 // `id` arrives after stt_start resolves; earlier Stop/Cancel requests wait in `pending`.
 let session:
   { id?: number; target: DictationTarget; pending?: "stop" } | undefined;
@@ -163,6 +167,7 @@ async function run(
         break;
       case "result": {
         const text = sanitizeDictation(event.text);
+        if (text) history = [text, ...history].slice(0, HISTORY);
         if (!text) end({ phase: "idle" });
         else if (deliver(current.target, text)) {
           cue("done");
@@ -233,6 +238,8 @@ export function cancelDictation() {
 
 const threadElement = (id: string) =>
   document.querySelector(`[data-thread-tab-id="${CSS.escape(id)}"]`);
+
+export const copyTranscript = (text: string) => writeText(text);
 
 /** Copies text whose target was closed, then clears the error. */
 export async function copyUnsent() {
