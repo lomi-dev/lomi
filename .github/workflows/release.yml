@@ -213,6 +213,8 @@ jobs:
           LOMI_HOST_CLIENT_ID: ${{ vars.LOMI_HOST_CLIENT_ID }}
           LOMI_HOST_REMOTE_WEB_ORIGIN: ${{ vars.LOMI_HOST_REMOTE_WEB_ORIGIN }}
           LOMI_REMOTE_CONTRACT_HASH: ${{ vars.LOMI_REMOTE_CONTRACT_HASH }}
+          # The embedded sharing Host pins the same relay contract as the Remote client.
+          LOMI_HOST_RELAY_CONTRACT_HASH: ${{ vars.LOMI_REMOTE_CONTRACT_HASH }}
         with:
           tauriScript: pnpm tauri
           tagName: v__VERSION__
