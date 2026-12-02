@@ -6,6 +6,7 @@ import { runningTerminal } from "./terminal-runtime";
 import {
   importSharedWorkspace,
   setSharedHostWorkspaceSharing,
+  sharedHostRunning,
   sharedHostStatus,
   sharedHostUnshownTerminals,
   sharedHostWorkspaceBindings,
@@ -31,6 +32,8 @@ export function useRemoteWorkspaces(
     rootPath: string,
   ) => void | Promise<void>,
   workspaceBackend: AppInfo["workspaceBackend"] | undefined,
+  /** The build can share local workspaces through the Host embedded in the app. */
+  embeddedSharing = false,
   openHostTerminals: (
     workspaceId: string,
     terminals: UnshownHostTerminal[],
@@ -43,10 +46,11 @@ export function useRemoteWorkspaces(
     SharedHostDesktopUncertaintyWarning[]
   >([]);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
-  const available = native && workspaceBackend === "shared-host";
+  const legacyHost = workspaceBackend === "shared-host";
+  const available = native && (legacyHost || embeddedSharing);
   const disabledReason = !native
     ? "Remote sharing requires the Lomi desktop app."
-    : workspaceBackend !== "shared-host"
+    : !available
       ? "Remote is disabled in this version of Lomi."
       : "Remote sharing status is unavailable.";
 
@@ -65,6 +69,17 @@ export function useRemoteWorkspaces(
       if (refreshing) return;
       refreshing = true;
       try {
+        // The embedded Host runs only while something is shared; polling must not start it.
+        if (!legacyHost && !(await sharedHostRunning())) {
+          if (alive)
+            setState({
+              qualified: true,
+              enabled: false,
+              message: null,
+              workspaces: [],
+            });
+          return;
+        }
         const workspaceIds =
           current.current?.projects.flatMap((project) =>
             project.workspaces.map((workspace) => workspace.id),
@@ -199,7 +214,14 @@ export function useRemoteWorkspaces(
       clearInterval(timer);
       if (refreshRef.current === refresh) refreshRef.current = async () => {};
     };
-  }, [available, current, _session, relocateWorkspaceRoot, openHostTerminals]);
+  }, [
+    available,
+    legacyHost,
+    current,
+    _session,
+    relocateWorkspaceRoot,
+    openHostTerminals,
+  ]);
 
   const share = async (workspaceId: string, shared: boolean) => {
     if (!available) return;

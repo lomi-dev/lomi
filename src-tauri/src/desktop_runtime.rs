@@ -13,6 +13,20 @@ pub(crate) const fn remote_client_enabled() -> bool {
     matches!(option_env!("LOMI_HOST_AUTH_BOOTSTRAP_CONFIGURED"), Some(v) if v.len() == 1 && v.as_bytes()[0] == b'1')
 }
 
+/// Local workspaces can be shared through the embedded Host when the build carries the Remote
+/// pins; the legacy shared-host backend always could.
+pub(crate) const fn sharing_enabled() -> bool {
+    shared_host_enabled() || remote_client_enabled()
+}
+
+pub(crate) fn require_sharing() -> Result<(), String> {
+    if sharing_enabled() {
+        Ok(())
+    } else {
+        Err(REMOTE_DISABLED.into())
+    }
+}
+
 pub(crate) const fn workspace_backend() -> &'static str {
     if shared_host_enabled() {
         "shared-host"
@@ -67,7 +81,7 @@ pub(crate) fn remote_client_command(command: &str) -> bool {
 /// `Err` when the command belongs to a capability this build does not have.
 pub(crate) fn command_allowed(command: &str) -> Result<(), String> {
     if shared_host_command(command) {
-        require_shared_host()
+        require_sharing()
     } else if remote_client_command(command) {
         require_remote_client()
     } else {

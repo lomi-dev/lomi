@@ -251,6 +251,11 @@ export function sharedHostWorkspaceBindings(
   );
 }
 
+/** Whether the embedded Host runs (something is shared); never starts it. */
+export function sharedHostRunning() {
+  return api<boolean>("shared_host_running");
+}
+
 export type UnshownHostTerminal = {
   sessionId: string;
   sessionEpoch: string;

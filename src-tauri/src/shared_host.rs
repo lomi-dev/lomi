@@ -2613,13 +2613,19 @@ impl SharedHost {
         Self::write_bindings(&path, &mut bindings)
     }
 
+    fn clear_clients(&self) {
+        if let Ok(mut clients) = self.clients.lock() {
+            clients.clear();
+        }
+    }
+
     /// Gives Host connections access to this app's sessions (set once at startup).
     pub(crate) fn attach(&self, app: tauri::AppHandle) {
         let _ = self.app.set(app);
     }
 
     fn client(&self, view: &str) -> Result<Arc<Mutex<HostClient>>, String> {
-        crate::desktop_runtime::require_shared_host()?;
+        crate::desktop_runtime::require_sharing()?;
         let mut clients = self
             .clients
             .lock()
@@ -3771,11 +3777,34 @@ pub async fn shared_host_set_workspace_sharing(
         };
         if shared {
             adopt_host_terminals(&host, &app, &view, workspace_id, &terminals)?;
+        } else {
+            let any_shared = match host.request(&view, LocalCall::Workspaces {})? {
+                LocalResult::Workspaces(all) => {
+                    all.0.iter().any(|w| w.sharing == LocalSharing::Enabled)
+                }
+                _ => true,
+            };
+            if !any_shared {
+                // Nothing is shared any more: stop serving. Terminals and chats stay here.
+                host.clear_clients();
+                app.state::<crate::embedded_host::EmbeddedHost>().stop();
+            }
         }
         Ok(workspace)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// Whether the embedded Host runs, i.e. something is shared; never starts it.
+#[tauri::command]
+pub fn shared_host_running(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+) -> Result<bool, String> {
+    trusted_full_window(&window, &webview)?;
+    Ok(app.state::<crate::embedded_host::EmbeddedHost>().running())
 }
 
 #[derive(serde::Serialize)]

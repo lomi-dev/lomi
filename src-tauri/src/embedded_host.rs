@@ -6,9 +6,23 @@ use std::{path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager};
 
 #[derive(Default)]
-pub(crate) struct EmbeddedHost(Mutex<Option<lomi_host::EmbeddedHost>>);
+pub(crate) struct EmbeddedHost(Mutex<Option<(lomi_host::EmbeddedHost, KeepAwake)>>);
 
 impl EmbeddedHost {
+    pub(crate) fn running(&self) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|slot| slot.as_ref().is_some_and(|(host, _)| !host.is_finished()))
+    }
+
+    /// Stops serving remotely; this app's terminals and chats keep running.
+    pub(crate) fn stop(&self) {
+        let host = self.0.lock().ok().and_then(|mut slot| slot.take());
+        if let Some((host, _awake)) = host {
+            let _ = host.shutdown();
+        }
+    }
+
     /// Starts the Host on first use (or after it failed) and returns its profile.
     pub(crate) fn ensure(&self, app: &AppHandle) -> Result<PathBuf, String> {
         let profile = profile(app)?;
@@ -16,10 +30,10 @@ impl EmbeddedHost {
             .0
             .lock()
             .map_err(|_| "The local Host is unavailable.")?;
-        if slot.as_ref().is_some_and(|host| !host.is_finished()) {
+        if slot.as_ref().is_some_and(|(host, _)| !host.is_finished()) {
             return Ok(profile);
         }
-        if let Some(failed) = slot.take() {
+        if let Some((failed, _)) = slot.take() {
             let _ = failed.shutdown();
         }
         let chat = app.state::<AiChat>().engine(app)?.clone();
@@ -29,7 +43,7 @@ impl EmbeddedHost {
             chat,
         })
         .map_err(|error| format!("The local Host did not start ({error:?})."))?;
-        *slot = Some(host);
+        *slot = Some((host, KeepAwake::start()));
         Ok(profile)
     }
 
@@ -46,6 +60,7 @@ impl EmbeddedHost {
             .map_err(|_| "The local Host is unavailable.")?;
         slot.as_ref()
             .ok_or("The local Host is not running.")?
+            .0
             .adopt(operation, session, epoch);
         Ok(())
     }
@@ -68,4 +83,75 @@ fn profile(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|error| error.to_string())?;
     }
     Ok(profile)
+}
+
+/// Keeps the computer from idle sleep while something is shared, so remote devices stay
+/// connected. Best effort; ends with the Host or this app.
+pub(crate) struct KeepAwake {
+    #[cfg(unix)]
+    child: Option<std::process::Child>,
+    #[cfg(windows)]
+    _stop: Option<std::sync::mpsc::Sender<()>>,
+}
+
+impl KeepAwake {
+    #[cfg(target_os = "macos")]
+    fn start() -> Self {
+        // `-w`: caffeinate also ends if this app dies.
+        let child = std::process::Command::new("/usr/bin/caffeinate")
+            .args(["-i", "-w", &std::process::id().to_string()])
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .ok();
+        Self { child }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn start() -> Self {
+        // The inhibitor lasts while `cat` reads our pipe, which closes when we stop or die.
+        let child = std::process::Command::new("systemd-inhibit")
+            .args([
+                "--what=idle:sleep",
+                "--who=Lomi",
+                "--why=Sharing a workspace remotely",
+                "--mode=block",
+                "cat",
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok();
+        Self { child }
+    }
+
+    #[cfg(windows)]
+    fn start() -> Self {
+        use windows_sys::Win32::System::Power::{
+            SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
+        };
+        // The request belongs to the thread that made it, so a thread holds it until stopped.
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let spawned = std::thread::Builder::new()
+            .name("lomi-keep-awake".into())
+            .spawn(move || unsafe {
+                SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+                let _ = stopped.recv();
+                SetThreadExecutionState(ES_CONTINUOUS);
+            });
+        Self {
+            _stop: spawned.ok().map(|_| stop),
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for KeepAwake {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            drop(child.stdin.take());
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
 }

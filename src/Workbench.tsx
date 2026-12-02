@@ -753,6 +753,7 @@ export default function Workbench() {
     info?.profiles,
     relocateAuthoritativeWorkspaceRoot,
     workspaceBackend,
+    remoteClient,
     openHostTerminals,
   );
   const applySharedHostWorkspaceState = useCallback(
@@ -3273,7 +3274,7 @@ export default function Workbench() {
           requestRevision={settings.requestRevision}
           onClose={closeSettings}
           remoteAvailable={sharedHostBackend || remoteClient}
-          remoteHostAvailable={sharedHostBackend}
+          remoteHostAvailable={sharedHostBackend || remoteClient}
           remoteDisabledReason={
             sharedHostBackend || remoteClient
               ? undefined
