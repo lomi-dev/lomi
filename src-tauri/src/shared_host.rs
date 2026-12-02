@@ -3429,41 +3429,49 @@ pub async fn shared_host_sign_in(
             LocalResult::LoginStatus(status) => Ok(status),
             _ => Err::<_, String>("Local host returned an invalid login status response.".into()),
         };
-        if status(&host)?.phase == Phase::Unconfigured {
-            match host.request(
-                &view,
-                LocalCall::AuthConfigure(lomi_remote_protocol::ipc::LocalAuthConfigure {
-                    configuration: automatic_host_auth_configuration()?,
-                    operator_intent: Confirmed::Confirmed,
-                }),
-            )? {
-                LocalResult::AuthConfigured {} => {}
-                _ => return Err("The Host sign-in storage could not be set up.".into()),
-            }
-        }
-        if status(&host)?.phase == Phase::Idle {
-            let operation_id = OperationId::from_bytes(random_16())
-                .map_err(|_| "The host login operation ID is invalid.")?;
-            host.request(
-                &view,
-                LocalCall::LoginStart(LocalLoginStart { operation_id }),
-            )?;
-        }
-        // The code exists once the Host has asked the server for it.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        // Walk the Host's sign-in states until there is a code to confirm (or nothing to do).
+        // Right after storage is set up the Host passes through transitional states.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let (mut configured, mut started) = (false, false);
         loop {
-            match status(&host)?.phase {
+            let phase = status(&host)?.phase;
+            match phase {
+                Phase::Unconfigured if !configured => {
+                    configured = true;
+                    match host.request(
+                        &view,
+                        LocalCall::AuthConfigure(lomi_remote_protocol::ipc::LocalAuthConfigure {
+                            configuration: automatic_host_auth_configuration()?,
+                            operator_intent: Confirmed::Confirmed,
+                        }),
+                    )? {
+                        LocalResult::AuthConfigured {} => continue,
+                        _ => return Err("The Host sign-in storage could not be set up.".into()),
+                    }
+                }
+                Phase::Idle if !started => {
+                    started = true;
+                    let operation_id = OperationId::from_bytes(random_16())
+                        .map_err(|_| "The host login operation ID is invalid.")?;
+                    host.request(
+                        &view,
+                        LocalCall::LoginStart(LocalLoginStart { operation_id }),
+                    )?;
+                    continue;
+                }
                 Phase::AwaitingApproval => {
                     return match host.request(&view, LocalCall::LoginPresentation {})? {
                         LocalResult::LoginPresentation(presentation) => Ok(Some(presentation)),
                         _ => Err("Local host returned an invalid login presentation.".into()),
                     };
                 }
-                Phase::Initializing if std::time::Instant::now() < deadline => {
-                    std::thread::sleep(std::time::Duration::from_millis(250));
+                Phase::Ready | Phase::Refreshing | Phase::Exchanging | Phase::Registering => {
+                    return Ok(None);
                 }
-                Phase::Initializing => return Err("The Host sign-in did not start in time.".into()),
-                _ => return Ok(None),
+                _ if std::time::Instant::now() >= deadline => {
+                    return Err(format!("The Host sign-in did not start ({phase:?})."));
+                }
+                _ => std::thread::sleep(std::time::Duration::from_millis(250)),
             }
         }
     })

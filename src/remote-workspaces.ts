@@ -8,6 +8,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   importSharedWorkspace,
   setSharedHostWorkspaceSharing,
+  sharedHostLoginPresentation,
   sharedHostLoginStatus,
   sharedHostRunning,
   sharedHostSignIn,
@@ -194,6 +195,8 @@ export function useRemoteWorkspaces(
           hostWorkspaces.some((workspace) => workspace.sharing === "enabled")
             ? await sharedHostLoginStatus()
             : null;
+        if (login?.phase === "awaitingApproval" && !signInCode)
+          signInCode = (await sharedHostLoginPresentation()).userCode;
         if (!alive) return;
         setError(
           !login || login.phase === "ready"
