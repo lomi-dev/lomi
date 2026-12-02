@@ -199,7 +199,8 @@ const NOTICE_POLL: std::time::Duration = std::time::Duration::from_secs(4);
 /// Moves the Host's device notices into the notification inbox. Polls only while some view
 /// already talks to the Host, so it never starts one.
 pub(crate) fn start_notices(app: tauri::AppHandle) {
-    if !crate::desktop_runtime::shared_host_enabled() {
+    // Also for the embedded sharing Host; polling only runs while a Host connection exists.
+    if !crate::desktop_runtime::sharing_enabled() {
         return;
     }
     tauri::async_runtime::spawn(async move {
