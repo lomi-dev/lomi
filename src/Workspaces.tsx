@@ -659,7 +659,8 @@ export default function Workspaces({
           label={t("Workspace actions")}
           actions={[
             { label: t("Rename workspace"), run: () => onRename(workspace) },
-            remote
+            // Signed out, sharing does not exist; a workspace still shared can be stopped.
+            remote && (menuShared || remote.available)
               ? {
                   label: menuShared
                     ? t("Stop sharing remotely")

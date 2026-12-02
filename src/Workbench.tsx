@@ -753,7 +753,7 @@ export default function Workbench() {
     info?.profiles,
     relocateAuthoritativeWorkspaceRoot,
     workspaceBackend,
-    remoteClient,
+    remoteSignedIn,
     openHostTerminals,
   );
   const applySharedHostWorkspaceState = useCallback(
@@ -3273,14 +3273,16 @@ export default function Workbench() {
           requestedPage={settings.page}
           requestRevision={settings.requestRevision}
           onClose={closeSettings}
-          remoteAvailable={sharedHostBackend || remoteClient}
+          remoteAvailable={sharedHostBackend || remoteSignedIn}
           remoteHostAvailable={sharedHostBackend}
           remoteDisabledReason={
-            sharedHostBackend || remoteClient
+            sharedHostBackend || remoteSignedIn
               ? undefined
-              : native
-                ? t("Remote sharing requires the shared-host build.")
-                : t("Remote sharing requires the Lomi desktop app.")
+              : remoteClient
+                ? t("Sign in to use remote sharing.")
+                : native
+                  ? t("Remote sharing requires the shared-host build.")
+                  : t("Remote sharing requires the Lomi desktop app.")
           }
         />
       </Suspense>
