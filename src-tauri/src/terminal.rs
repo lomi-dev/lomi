@@ -292,6 +292,17 @@ pub struct StartRequest {
     agent_ticket: Option<AgentTicket>,
     #[serde(default)]
     cli_launch: Option<crate::cli_catalog::TitleCli>,
+    /// A session already running in the shared service (opened from another device through
+    /// the embedded Host): the tab shows it instead of starting a shell.
+    #[serde(default)]
+    attach: Option<AttachSession>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AttachSession {
+    session_id: TerminalSessionId,
+    session_epoch: SessionEpoch,
 }
 
 #[derive(Deserialize)]
@@ -304,6 +315,10 @@ struct AgentTicket {
 fn validate_start_request(request: &StartRequest) -> Result<(), String> {
     if request.agent_ticket.is_some() && request.cli_launch.is_some() {
         return Err("Agent control terminals cannot launch a separate CLI.".into());
+    }
+    if request.attach.is_some() && (request.agent_ticket.is_some() || request.cli_launch.is_some())
+    {
+        return Err("An attached terminal runs no new program.".into());
     }
     Ok(())
 }
@@ -357,6 +372,13 @@ impl Terminals {
     /// The service the embedded Host serves remotely; it shares every session with this app.
     pub(crate) fn service(&self) -> Arc<TerminalService> {
         self.service.clone()
+    }
+
+    /// Whether a tab of this app shows `session` (Host terminals opened elsewhere do not).
+    pub(crate) fn shows(&self, session: TerminalSessionId) -> bool {
+        self.sessions
+            .lock()
+            .is_ok_and(|sessions| sessions.values().any(|s| s.id == session))
     }
 
     /// Native identity of a live terminal by its frontend id (Host adoption on sharing).
@@ -531,18 +553,22 @@ impl Terminals {
             .find(|profile| profile.id == request.profile_id)
             .cloned()
             .ok_or("The selected shell is no longer installed. Choose another shell.")?;
-        let (command, cwd) = if let Some(cli) = request.cli_launch {
+        let (command, cwd) = if request.attach.is_some() {
+            (None, request.cwd.clone())
+        } else if let Some(cli) = request.cli_launch {
             let resolved =
                 crate::cli_launch::resolve_cli(&profile, &request.cwd, &shells.integration, cli)?;
-            shell::build_with_cli(
+            let (command, cwd) = shell::build_with_cli(
                 &profile,
                 &request.cwd,
                 &shells.integration,
                 &resolved.program,
                 resolved.argument,
-            )?
+            )?;
+            (Some(command), cwd)
         } else {
-            shell::build(&profile, &request.cwd, &shells.integration)?
+            let (command, cwd) = shell::build(&profile, &request.cwd, &shells.integration)?;
+            (Some(command), cwd)
         };
         #[cfg(unix)]
         if let Some(control) = &control {
@@ -555,18 +581,32 @@ impl Terminals {
             }
         }
         let (rows, cols) = size(request.cols, request.rows)?;
-        let spawn = spawn_profile(&command, rows, cols)?;
-        let (id, epoch) = fresh_ids();
-        self.service
-            .spawn(id, epoch, &spawn)
-            .map_err(|error| format!("Cannot start {}: {error:?}", profile.name))?;
+        let (id, epoch) = match (&request.attach, &command) {
+            (Some(attach), _) => (attach.session_id, attach.session_epoch),
+            (None, Some(command)) => {
+                let spawn = spawn_profile(command, rows, cols)?;
+                let (id, epoch) = fresh_ids();
+                self.service
+                    .spawn(id, epoch, &spawn)
+                    .map_err(|error| format!("Cannot start {}: {error:?}", profile.name))?;
+                (id, epoch)
+            }
+            (None, None) => return Err("Invalid terminal request.".into()),
+        };
         let tap = match self.service.owner_output(id, epoch) {
             Ok(tap) => tap,
+            // The Host's session stays; it only cannot be shown here (closed or shown already).
+            Err(_) if request.attach.is_some() => {
+                return Err("The shared terminal is no longer available.".into());
+            }
             Err(error) => {
                 let _ = self.service.stop(id);
                 return Err(format!("Cannot start {}: {error:?}", profile.name));
             }
         };
+        if request.attach.is_some() {
+            let _ = self.service.owner_resize(id, epoch, rows, cols);
+        }
         let session = Arc::new(Session {
             pid: self.service.child_pid(id).ok().flatten(),
             service: self.service.clone(),
@@ -1337,6 +1377,10 @@ mod local_runtime_tests {
     }
 
     fn start_local_shell() -> LocalTerminal {
+        start_shell(Terminals::default(), None)
+    }
+
+    fn start_shell(terminals: Terminals, attach: Option<AttachSession>) -> LocalTerminal {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         let cwd = root.to_str().unwrap().to_owned();
@@ -1370,7 +1414,6 @@ mod local_runtime_tests {
             let _ = sender.send(Event::Exited(code));
             Ok(())
         });
-        let terminals = Terminals::default();
         let started = terminals
             .start_control(
                 &shells,
@@ -1382,6 +1425,7 @@ mod local_runtime_tests {
                     rows: 24,
                     agent_ticket: None,
                     cli_launch: None,
+                    attach,
                 },
                 output,
                 exited,
@@ -1468,5 +1512,39 @@ mod local_runtime_tests {
         let _ = drain(&terminal);
         assert!(terminal.terminals.get("local-terminal").is_err());
         assert!(terminal.terminals.sessions.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_tab_attaches_to_a_session_another_device_opened() {
+        // The embedded Host spawned this session in the shared service; no tab shows it yet.
+        let terminals = Terminals::default();
+        let (id, epoch) = fresh_ids();
+        let spawn = lomi_terminal::SpawnProfile {
+            executable: "/bin/sh".into(),
+            args: vec![],
+            cwd: std::env::temp_dir().canonicalize().unwrap(),
+            environment: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            shell_integration: None,
+            rows: 24,
+            cols: 80,
+            history: 0,
+        };
+        terminals.service().spawn(id, epoch, &spawn).unwrap();
+        assert!(!terminals.shows(id));
+        let terminal = start_shell(
+            terminals.clone(),
+            Some(AttachSession {
+                session_id: id,
+                session_epoch: epoch,
+            }),
+        );
+        assert!(terminals.shows(id));
+        terminal
+            .terminals
+            .write("local-terminal", "echo ATTACHED-OK; exit 3\n")
+            .unwrap();
+        let (bytes, code) = drain(&terminal);
+        assert!(String::from_utf8_lossy(&bytes).contains("ATTACHED-OK"));
+        assert_eq!(code, Some(3));
     }
 }

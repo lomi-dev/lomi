@@ -251,6 +251,18 @@ export function sharedHostWorkspaceBindings(
   );
 }
 
+export type UnshownHostTerminal = {
+  sessionId: string;
+  sessionEpoch: string;
+  name: string;
+};
+/** Terminals of a shared workspace that another device opened and no tab here shows. */
+export function sharedHostUnshownTerminals(workspaceId: string) {
+  return api<UnshownHostTerminal[]>("shared_host_unshown_terminals", {
+    workspaceId,
+  });
+}
+
 export function setSharedHostWorkspaceSharing(
   workspaceId: string,
   shared: boolean,

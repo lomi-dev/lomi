@@ -3778,6 +3778,70 @@ pub async fn shared_host_set_workspace_sharing(
     .map_err(|error| error.to_string())?
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnshownHostTerminal {
+    session_id: lomi_remote_protocol::TerminalSessionId,
+    session_epoch: lomi_remote_protocol::SessionEpoch,
+    name: lomi_remote_protocol::rpc::DisplayText,
+}
+
+/// Terminals of a shared workspace that run in this app's service but no tab shows: the ones
+/// another device opened through the embedded Host.
+#[tauri::command]
+pub async fn shared_host_unshown_terminals(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+    state: State<'_, SharedHost>,
+    workspace_id: String,
+) -> Result<Vec<UnshownHostTerminal>, String> {
+    use lomi_remote_protocol::rpc::TerminalLayout;
+    fn sessions(layout: &TerminalLayout, out: &mut Vec<lomi_remote_protocol::TerminalContext>) {
+        match layout {
+            TerminalLayout::Pane { pane } => out.extend(pane.session.clone()),
+            TerminalLayout::Split { first, second, .. } => {
+                sessions(first, out);
+                sessions(second, out);
+            }
+        }
+    }
+    trusted_full_window(&window, &webview)?;
+    let workspace_id = lomi_remote_protocol::WorkspaceId::try_from(workspace_id)
+        .map_err(|_| "The desktop workspace ID is invalid.")?;
+    let host = state.inner().clone();
+    let view = webview.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let workspace_id = host.canonical_workspace_id(&app, &workspace_id)?;
+        let state = match host.request(
+            &view,
+            LocalCall::WorkspaceInspect(LocalWorkspaceRead { workspace_id }),
+        )? {
+            LocalResult::WorkspaceState(state) => *state,
+            _ => return Err("Local host returned an invalid workspace.".into()),
+        };
+        let local = app.state::<crate::terminal::Terminals>();
+        let mut unshown = Vec::new();
+        for tab in &state.tabs.0 {
+            let mut found = Vec::new();
+            sessions(&tab.layout, &mut found);
+            unshown.extend(
+                found
+                    .into_iter()
+                    .filter(|context| !local.shows(context.session_id))
+                    .map(|context| UnshownHostTerminal {
+                        session_id: context.session_id,
+                        session_epoch: context.session_epoch,
+                        name: tab.name.clone(),
+                    }),
+            );
+        }
+        Ok(unshown)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub async fn shared_host_detach_view(
     window: Window,

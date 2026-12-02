@@ -42,6 +42,7 @@ import type {
   SharedHostEvent,
   SharedHostTerminalAlias,
   SharedHostWorkspaceState,
+  UnshownHostTerminal,
 } from "./shared-host";
 import { useAgentControlBridge } from "./agent-control";
 import AgentControlStartup from "./AgentControlStartup";
@@ -160,6 +161,7 @@ import {
   observeTerminalContexts,
   isAgentTerminal,
   runningTerminal,
+  stageAttachedTerminal,
 } from "./terminal-runtime";
 import type { TerminalContext } from "./terminal-runtime";
 import { dropPaths, nativePositionToClient, terminalAt } from "./file-drag";
@@ -723,12 +725,35 @@ export default function Workbench() {
     },
     [defaultProfileId, setSession],
   );
+  // Shows terminals another device opened in a shared workspace, without switching tabs.
+  const openHostTerminals = useCallback(
+    (workspaceId: string, terminals: UnshownHostTerminal[]) =>
+      setSession((state) => {
+        const project = state?.projects.find((candidate) =>
+          candidate.workspaces.some(
+            (workspace) => workspace.id === workspaceId,
+          ),
+        );
+        if (!state || !project) return state;
+        const added = terminals.map((terminal) => {
+          const tab = newTab(project.path, defaultProfileId, terminal.name);
+          stageAttachedTerminal(panes(tab.layout)[0].id, terminal);
+          return tab;
+        });
+        return updateWorkspace(state, workspaceId, (workspace) => ({
+          ...workspace,
+          tabs: [...workspace.tabs, ...added],
+        }));
+      }),
+    [defaultProfileId, setSession],
+  );
   const remoteWorkspaces = useRemoteWorkspaces(
     session,
     currentSession,
     info?.profiles,
     relocateAuthoritativeWorkspaceRoot,
     workspaceBackend,
+    openHostTerminals,
   );
   const applySharedHostWorkspaceState = useCallback(
     async (

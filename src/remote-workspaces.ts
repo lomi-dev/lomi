@@ -7,12 +7,19 @@ import {
   importSharedWorkspace,
   setSharedHostWorkspaceSharing,
   sharedHostStatus,
+  sharedHostUnshownTerminals,
   sharedHostWorkspaceBindings,
   sharedHostWorkspaces,
 } from "./shared-host";
-import type { SharedHostDesktopUncertaintyWarning } from "./shared-host";
+import type {
+  SharedHostDesktopUncertaintyWarning,
+  UnshownHostTerminal,
+} from "./shared-host";
 import type { RemoteState } from "./remote-workspace-domain";
 export type { RemoteState } from "./remote-workspace-domain";
+
+// Host sessions already given a tab; its runtime starts lazily, so the Host may still list them.
+const openedHostSessions = new Set<string>();
 
 export function useRemoteWorkspaces(
   _session: Session | undefined,
@@ -24,6 +31,10 @@ export function useRemoteWorkspaces(
     rootPath: string,
   ) => void | Promise<void>,
   workspaceBackend: AppInfo["workspaceBackend"] | undefined,
+  openHostTerminals: (
+    workspaceId: string,
+    terminals: UnshownHostTerminal[],
+  ) => void = () => {},
 ) {
   const [state, setState] = useState<RemoteState>();
   const [error, setError] = useState("");
@@ -157,6 +168,20 @@ export function useRemoteWorkspaces(
           })),
         });
         setError("");
+        // Terminals another device opened in a shared workspace become tabs here.
+        for (const workspace of hostWorkspaces) {
+          if (workspace.sharing !== "enabled") continue;
+          const id =
+            localByCanonical.get(workspace.workspaceId) ??
+            workspace.workspaceId;
+          const unshown = (await sharedHostUnshownTerminals(id)).filter(
+            (terminal) => !openedHostSessions.has(terminal.sessionId),
+          );
+          if (!alive || unshown.length === 0) continue;
+          for (const terminal of unshown)
+            openedHostSessions.add(terminal.sessionId);
+          openHostTerminals(id, unshown);
+        }
       } catch (cause) {
         if (alive) {
           setState(undefined);
@@ -174,7 +199,7 @@ export function useRemoteWorkspaces(
       clearInterval(timer);
       if (refreshRef.current === refresh) refreshRef.current = async () => {};
     };
-  }, [available, current, _session, relocateWorkspaceRoot]);
+  }, [available, current, _session, relocateWorkspaceRoot, openHostTerminals]);
 
   const share = async (workspaceId: string, shared: boolean) => {
     if (!available) return;

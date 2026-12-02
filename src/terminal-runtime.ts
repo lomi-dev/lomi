@@ -177,6 +177,16 @@ export function stageAgentTerminal(panelId: string, start: AgentTerminalStart) {
   agentStarts.set(panelId, start);
   terminalLifecycleChanged();
 }
+/** A Host session another device opened in a shared workspace, shown by a new pane. */
+export type AttachedTerminal = { sessionId: string; sessionEpoch: string };
+const attachedStarts = new Map<string, AttachedTerminal>();
+export function stageAttachedTerminal(
+  panelId: string,
+  attach: AttachedTerminal,
+) {
+  if (runtimes.has(panelId)) throw new Error("Terminal already exists.");
+  attachedStarts.set(panelId, attach);
+}
 export const clearAgentTerminal = (panelId: string) =>
   (() => {
     const cleared = agentStarts.delete(panelId);
@@ -204,6 +214,7 @@ export class TerminalRuntime {
   sessionId: string;
   readonly agentStarted: boolean;
   private readonly agentStart?: AgentTerminalStart;
+  private readonly attachedSession?: AttachedTerminal;
   readonly terminal: Terminal;
   readonly fitAddon = new FitAddon();
   readonly searchAddon = new SearchAddon();
@@ -274,6 +285,8 @@ export class TerminalRuntime {
   ) {
     this.agentStart = agentStarts.get(paneId);
     agentStarts.delete(paneId);
+    this.attachedSession = attachedStarts.get(paneId);
+    attachedStarts.delete(paneId);
     this.agentStarted = Boolean(this.agentStart);
     this.hostBinding =
       this.agentStarted || cliLaunch || accountId ? undefined : hostBinding;
@@ -1045,6 +1058,7 @@ export class TerminalRuntime {
                 }
               : null,
             cliLaunch: this.cliLaunch ?? null,
+            attach: this.attachedSession ?? null,
           },
           output,
           exited,
