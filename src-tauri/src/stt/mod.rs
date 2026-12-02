@@ -5,6 +5,7 @@
 //! reports progress through a `Channel`.
 
 mod capture;
+mod cues;
 pub mod models;
 mod permission;
 mod worker;
@@ -170,6 +171,14 @@ pub fn stt_status(window: Window, app: tauri::AppHandle) -> Result<Status, Strin
         model_ready: ready_model(&models_dir(&app)?).is_some(),
         permission: permission::state(),
     })
+}
+
+/// Plays a dictation cue (start, stop, done) on the default output device.
+#[tauri::command]
+pub fn stt_cue(window: Window, cue: cues::Cue) -> Result<(), String> {
+    main_window(&window)?;
+    cues::play(cue);
+    Ok(())
 }
 
 /// Opens the system's microphone privacy settings (fixed URLs only).

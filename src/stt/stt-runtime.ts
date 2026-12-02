@@ -6,7 +6,6 @@ import { t } from "../i18n";
 import { runningTerminal } from "../terminal-runtime";
 import { getDraft, setDraft } from "../ai-chat/thread-runtime";
 import { sanitizeDictation, spaceForInsert } from "./stt-insert";
-import { playDictationSound, primeDictationSounds } from "./stt-sounds";
 import {
   chosenModel,
   microphoneGain,
@@ -45,6 +44,10 @@ type NativeEvent =
   | { type: "result"; text: string; deviceLost: boolean }
   | { type: "error"; code: string; message: string }
   | { type: "cancelled" };
+
+// Cues play natively; a missing output device only skips the sound.
+const cue = (name: "start" | "stop" | "done") =>
+  void api("stt_cue", { cue: name }).catch(() => {});
 
 let state: DictationState = { phase: "idle", level: 0, startedAt: 0 };
 // `id` arrives after stt_start resolves; earlier Stop/Cancel requests wait in `pending`.
@@ -123,7 +126,6 @@ async function run(
 ) {
   if (session) return;
   session = { target };
-  primeDictationSounds();
   window.addEventListener("keydown", onEscape, true);
   set({
     phase: command === "stt_retry" ? "transcribing" : "starting",
@@ -144,7 +146,7 @@ async function run(
     if (session !== current) return;
     switch (event.type) {
       case "recording":
-        playDictationSound("start");
+        cue("start");
         set({ phase: "recording", startedAt: Date.now() });
         break;
       case "level":
@@ -155,14 +157,14 @@ async function run(
         break;
       case "transcribing":
         // A retry transcribes kept audio without a recording to end.
-        if (state.phase === "recording") playDictationSound("stop");
+        if (state.phase === "recording") cue("stop");
         set({ phase: "transcribing", level: 0 });
         break;
       case "result": {
         const text = sanitizeDictation(event.text);
         if (!text) end({ phase: "idle" });
         else if (deliver(current.target, text)) {
-          playDictationSound("done");
+          cue("done");
           end({ phase: "idle" });
         } else
           end({
@@ -183,7 +185,7 @@ async function run(
         });
         break;
       case "cancelled":
-        if (state.phase === "recording") playDictationSound("stop");
+        if (state.phase === "recording") cue("stop");
         end({ phase: "idle" });
         break;
     }

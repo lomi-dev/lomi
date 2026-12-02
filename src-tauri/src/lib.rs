@@ -639,6 +639,8 @@ pub fn run() {
                 #[cfg(feature = "stt")]
                 stt::stt_retry,
                 #[cfg(feature = "stt")]
+                stt::stt_cue,
+                #[cfg(feature = "stt")]
                 stt::stt_list_microphones,
                 #[cfg(feature = "stt")]
                 stt::stt_open_privacy_settings,
