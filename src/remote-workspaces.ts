@@ -3,9 +3,11 @@ import { native } from "./api";
 import { panes } from "./model";
 import type { AppInfo, Session, ShellProfile } from "./model";
 import { runningTerminal } from "./terminal-runtime";
+import { t } from "./i18n";
 import {
   importSharedWorkspace,
   setSharedHostWorkspaceSharing,
+  sharedHostLoginStatus,
   sharedHostRunning,
   sharedHostStatus,
   sharedHostUnshownTerminals,
@@ -182,7 +184,20 @@ export function useRemoteWorkspaces(
             message: null,
           })),
         });
-        setError("");
+        // Sharing is recorded locally; other devices see it once the Host is signed in.
+        const login =
+          !legacyHost &&
+          hostWorkspaces.some((workspace) => workspace.sharing === "enabled")
+            ? await sharedHostLoginStatus()
+            : null;
+        if (!alive) return;
+        setError(
+          login && login.phase !== "ready"
+            ? t(
+                "Sign in the Host in Settings → Remote so other devices can open shared workspaces.",
+              )
+            : "",
+        );
         // Terminals another device opened in a shared workspace become tabs here.
         for (const workspace of hostWorkspaces) {
           if (workspace.sharing !== "enabled") continue;
