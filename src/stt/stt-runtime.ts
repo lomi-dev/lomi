@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import { runningTerminal } from "../terminal-runtime";
 import { getDraft, setDraft } from "../ai-chat/thread-runtime";
 import { sanitizeDictation, spaceForInsert } from "./stt-insert";
+import { playDictationSound, primeDictationSounds } from "./stt-sounds";
 import {
   chosenModel,
   microphoneGain,
@@ -122,6 +123,7 @@ async function run(
 ) {
   if (session) return;
   session = { target };
+  primeDictationSounds();
   window.addEventListener("keydown", onEscape, true);
   set({
     phase: command === "stt_retry" ? "transcribing" : "starting",
@@ -142,6 +144,7 @@ async function run(
     if (session !== current) return;
     switch (event.type) {
       case "recording":
+        playDictationSound("start");
         set({ phase: "recording", startedAt: Date.now() });
         break;
       case "level":
@@ -151,12 +154,17 @@ async function run(
         set({ preview: { text: event.text, tentative: event.tentative } });
         break;
       case "transcribing":
+        // A retry transcribes kept audio without a recording to end.
+        if (state.phase === "recording") playDictationSound("stop");
         set({ phase: "transcribing", level: 0 });
         break;
       case "result": {
         const text = sanitizeDictation(event.text);
-        if (!text || deliver(current.target, text)) end({ phase: "idle" });
-        else
+        if (!text) end({ phase: "idle" });
+        else if (deliver(current.target, text)) {
+          playDictationSound("done");
+          end({ phase: "idle" });
+        } else
           end({
             phase: "error",
             message: t(
@@ -175,6 +183,7 @@ async function run(
         });
         break;
       case "cancelled":
+        if (state.phase === "recording") playDictationSound("stop");
         end({ phase: "idle" });
         break;
     }
