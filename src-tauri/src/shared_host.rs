@@ -3745,10 +3745,12 @@ pub async fn shared_host_set_workspace_sharing(
     state: State<'_, SharedHost>,
     workspace_id: String,
     shared: bool,
+    terminals: Option<Vec<String>>,
 ) -> Result<LocalWorkspaceSummary, String> {
     trusted_full_window(&window, &webview)?;
     let workspace_id = lomi_remote_protocol::WorkspaceId::try_from(workspace_id)
         .map_err(|_| "The desktop workspace ID is invalid.")?;
+    let terminals = terminals.unwrap_or_default();
     let host = state.inner().clone();
     let app = app.clone();
     let view = webview.label().to_owned();
@@ -3763,10 +3765,14 @@ pub async fn shared_host_set_workspace_sharing(
         } else {
             LocalCall::Unshare(target)
         };
-        match host.request(&view, call)? {
-            LocalResult::Workspace(workspace) => Ok(workspace),
-            _ => Err("Local host returned an invalid sharing response.".into()),
+        let workspace = match host.request(&view, call)? {
+            LocalResult::Workspace(workspace) => workspace,
+            _ => return Err("Local host returned an invalid sharing response.".into()),
+        };
+        if shared {
+            adopt_host_terminals(&host, &app, &view, workspace_id, &terminals)?;
         }
+        Ok(workspace)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -4033,6 +4039,78 @@ fn host_rpc_request(request_id: String, call: RpcCall) -> Result<RpcRequest, Str
             .map_err(|_| "The local host request timeout is invalid.")?,
         call,
     })
+}
+
+fn random_16() -> [u8; 16] {
+    let mut bytes = [0_u8; 16];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
+        .expect("system randomness");
+    bytes[0] |= 1; // never the rejected nil identifier
+    bytes
+}
+
+/// Records this app's running terminals (frontend ids) in the shared Host workspace, keeping
+/// their sessions and output; terminals the Host already shows are skipped.
+fn adopt_host_terminals(
+    host: &SharedHost,
+    app: &tauri::AppHandle,
+    view: &str,
+    workspace_id: lomi_remote_protocol::WorkspaceId,
+    terminals: &[String],
+) -> Result<(), String> {
+    use lomi_remote_protocol::rpc::{TerminalCreateParams, TerminalLayout};
+    fn shows(layout: &TerminalLayout, id: lomi_remote_protocol::TerminalSessionId) -> bool {
+        match layout {
+            TerminalLayout::Pane { pane } => {
+                pane.session.as_ref().is_some_and(|s| s.session_id == id)
+            }
+            TerminalLayout::Split { first, second, .. } => shows(first, id) || shows(second, id),
+        }
+    }
+    let local = app.state::<crate::terminal::Terminals>();
+    for terminal in terminals {
+        let Some((session, epoch)) = local.session_ids(terminal) else {
+            continue; // closed meanwhile
+        };
+        let state = match host.request(
+            view,
+            LocalCall::WorkspaceInspect(LocalWorkspaceRead { workspace_id }),
+        )? {
+            LocalResult::WorkspaceState(state) => *state,
+            _ => return Err("Local host returned an invalid workspace.".into()),
+        };
+        if state.tabs.0.iter().any(|tab| shows(&tab.layout, session)) {
+            continue;
+        }
+        let operation_id = OperationId::from_bytes(random_16())
+            .map_err(|_| "The terminal operation ID is invalid.")?;
+        app.state::<crate::embedded_host::EmbeddedHost>()
+            .adopt(operation_id, session, epoch)?;
+        let call = RpcCall::TerminalCreate(TerminalCreateParams {
+            mutation: lomi_remote_protocol::MutationContext {
+                operation_id,
+                context: state.context.clone(),
+                expected_revision: state.domain_revision,
+            },
+            tab_name: lomi_remote_protocol::rpc::DisplayText::try_from("Terminal".to_owned())
+                .map_err(|_| "The terminal name is invalid.")?,
+            profile_id: lomi_remote_protocol::rpc::HostProfileId::try_from("default".to_owned())
+                .map_err(|_| "The terminal profile is invalid.")?,
+        });
+        let request_id = random_16().iter().map(|b| format!("{b:02x}")).collect();
+        match host.request(
+            view,
+            LocalCall::Rpc(Box::new(host_rpc_request(request_id, call)?)),
+        )? {
+            LocalResult::Rpc(reply) => {
+                if let RpcResponse::Error { error, .. } = *reply {
+                    return Err(format!("The terminal was not shared ({:?}).", error.code()));
+                }
+            }
+            _ => return Err("Local host returned an invalid terminal response.".into()),
+        }
+    }
+    Ok(())
 }
 
 fn close_host_terminal(

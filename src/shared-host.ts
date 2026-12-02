@@ -254,10 +254,12 @@ export function sharedHostWorkspaceBindings(
 export function setSharedHostWorkspaceSharing(
   workspaceId: string,
   shared: boolean,
+  terminals: string[] = [],
 ) {
   return api<SharedHostWorkspaceSummary>("shared_host_set_workspace_sharing", {
     workspaceId,
     shared,
+    terminals,
   });
 }
 

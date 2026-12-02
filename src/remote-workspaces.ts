@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { native } from "./api";
+import { panes } from "./model";
 import type { AppInfo, Session, ShellProfile } from "./model";
+import { runningTerminal } from "./terminal-runtime";
 import {
   importSharedWorkspace,
   setSharedHostWorkspaceSharing,
@@ -219,7 +221,11 @@ export function useRemoteWorkspaces(
           );
         await importSharedWorkspace(workspace.id, workspace.name, project.path);
       }
-      await setSharedHostWorkspaceSharing(workspace.id, shared);
+      // Running terminals keep their sessions and output when the workspace is shared.
+      const terminals = workspace.tabs
+        .flatMap((tab) => (tab.type === "terminal" ? panes(tab.layout) : []))
+        .flatMap((pane) => runningTerminal(pane.id)?.sessionId ?? []);
+      await setSharedHostWorkspaceSharing(workspace.id, shared, terminals);
       await refreshRef.current();
     } catch (cause) {
       setState(undefined);
