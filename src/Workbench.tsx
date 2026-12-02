@@ -3350,6 +3350,13 @@ export default function Workbench() {
           ),
         );
         if (!(await prepareAndroidRemoval(androidIds))) return;
+        // A deleted workspace must not stay shared from its folder.
+        if (
+          remoteWorkspaces.state?.workspaces.some(
+            (shared) => shared.id === workspace.id && shared.shared,
+          )
+        )
+          await remoteWorkspaces.share(workspace.id, false);
         const remaining = current();
         if (!remaining) return;
         closeWorkspaceTerminals(
