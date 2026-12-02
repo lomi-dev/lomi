@@ -3954,6 +3954,16 @@ pub async fn shared_host_set_workspace_sharing(
         }
         write_shared_list(&app, &list)?;
         if shared {
+            // A new Host workspace has chat Off; sharing from the desktop includes its chats,
+            // at the read-only send level new desktop chats start with.
+            host.request(
+                &view,
+                LocalCall::ChatLevelSet(lomi_remote_protocol::ipc::LocalChatLevelSet {
+                    workspace_id,
+                    level: lomi_remote_protocol::ipc::ChatLevel::Send,
+                    operator_intent: Confirmed::Confirmed,
+                }),
+            )?;
             adopt_host_terminals(&host, &app, &view, workspace_id, &terminals)?;
         } else {
             let any_shared = match host.request(&view, LocalCall::Workspaces {})? {
