@@ -26,30 +26,63 @@ static DOWNLOAD_WRITES: std::sync::OnceLock<
     Mutex<HashMap<std::path::PathBuf, crate::project_write_guard::WriteAdmission>>,
 > = std::sync::OnceLock::new();
 
-// Downloads need no prompt, so a page may not drop launchable files or flood
-// the folder. Audit 2026-12: D1-2.
-const DOWNLOAD_EXTENSIONS_DENIED: &[&str] = &[
-    "app", "appimage", "bat", "cmd", "com", "command", "desktop", "dmg", "exe", "jar", "js", "jse",
-    "lnk", "msi", "pkg", "ps1", "scpt", "scr", "sh", "terminal", "vbs", "workflow",
-];
-const DOWNLOADS_PER_MINUTE: usize = 5;
-
-fn download_allowed(name: &std::ffi::OsStr, recent: &mut Vec<std::time::Instant>) -> bool {
-    let denied = std::path::Path::new(name)
+// Page downloads behave like Chrome/Firefox: any file type lands in Downloads
+// without a prompt, a taken name gets a " (n)" suffix, and the finished file
+// carries the OS "downloaded from the internet" mark, so Gatekeeper/SmartScreen
+// check it before it runs. Audit 2026-12: D1-2 (owner decision).
+fn unique_download_path(
+    folder: &std::path::Path,
+    name: &std::ffi::OsStr,
+) -> Option<std::path::PathBuf> {
+    let name = std::path::Path::new(name);
+    let stem = name.file_stem()?.to_string_lossy().into_owned();
+    let ext = name
         .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| DOWNLOAD_EXTENSIONS_DENIED.contains(&e.to_ascii_lowercase().as_str()));
-    let now = std::time::Instant::now();
-    recent.retain(|t| now.duration_since(*t) < std::time::Duration::from_secs(60));
-    if denied || recent.len() >= DOWNLOADS_PER_MINUTE {
-        return false;
-    }
-    recent.push(now);
-    true
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (0..1000)
+        .map(|n| match n {
+            0 => folder.join(name),
+            n => folder.join(format!("{stem} ({n}){ext}")),
+        })
+        .find(|path| !path.exists() && std::fs::symlink_metadata(path).is_err())
 }
 
-static DOWNLOAD_RATE: std::sync::OnceLock<Mutex<HashMap<String, Vec<std::time::Instant>>>> =
-    std::sync::OnceLock::new();
+fn mark_downloaded(path: &std::path::Path) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        // 0081 = downloaded by an app that is not Gatekeeper-aware: checked on first open.
+        let value = format!("0081;{now:x};Lomi;");
+        let Ok(file) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+            return;
+        };
+        // SAFETY: both strings are NUL-terminated and the value pointer covers `len` bytes.
+        unsafe {
+            libc::setxattr(
+                file.as_ptr(),
+                c"com.apple.quarantine".as_ptr(),
+                value.as_ptr().cast(),
+                value.len(),
+                0,
+                libc::XATTR_NOFOLLOW,
+            );
+        }
+    }
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        // ZoneId 3 = Internet, the Mark of the Web SmartScreen and Office check.
+        let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = path;
+}
 
 #[derive(Default)]
 pub struct Browsers {
@@ -462,22 +495,6 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
                     let Some(name) = destination.file_name().map(|name| name.to_owned()) else {
                         return false;
                     };
-                    let allowed =
-                        DOWNLOAD_RATE
-                            .get_or_init(Mutex::default)
-                            .lock()
-                            .is_ok_and(|mut rate| {
-                                download_allowed(
-                                    &name,
-                                    rate.entry(download_id.clone()).or_default(),
-                                )
-                            });
-                    if !allowed {
-                        update(webview.app_handle(), &download_id, |page| {
-                            page.download = "Download blocked.".into()
-                        });
-                        return false;
-                    }
                     let raw_target = folder.join(&name);
                     let admission = match crate::project_write_guard::admit(&[&raw_target]) {
                         Ok(guard) => guard,
@@ -501,7 +518,10 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
                     let Ok(folder) = folder.canonicalize() else {
                         return false;
                     };
-                    *destination = folder.join(name);
+                    let Some(target) = unique_download_path(&folder, &name) else {
+                        return false;
+                    };
+                    *destination = target;
                     let Ok(mut pending) = DOWNLOAD_WRITES.get_or_init(Mutex::default).lock() else {
                         return false;
                     };
@@ -519,6 +539,9 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
                 }
                 DownloadEvent::Finished { path, success, .. } => {
                     if let Some(path) = &path {
+                        if success {
+                            mark_downloaded(path);
+                        }
                         if let Ok(mut pending) = DOWNLOAD_WRITES.get_or_init(Mutex::default).lock()
                         {
                             pending.remove(path);
@@ -1147,17 +1170,41 @@ mod tests {
     use std::ffi::OsStr;
 
     #[test]
-    fn page_downloads_are_filtered_and_rate_limited() {
-        let mut recent = Vec::new();
-        assert!(!download_allowed(OsStr::new("run.COMMAND"), &mut recent));
-        assert!(!download_allowed(OsStr::new("a.desktop"), &mut recent));
-        for i in 0..DOWNLOADS_PER_MINUTE {
-            assert!(download_allowed(
-                OsStr::new(&format!("{i}.txt")),
-                &mut recent
-            ));
-        }
-        assert!(!download_allowed(OsStr::new("more.txt"), &mut recent));
+    fn page_downloads_get_a_free_name_like_browsers() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = OsStr::new("run.command");
+        assert_eq!(
+            unique_download_path(dir.path(), name).unwrap(),
+            dir.path().join("run.command")
+        );
+        std::fs::write(dir.path().join("run.command"), "").unwrap();
+        std::fs::write(dir.path().join("run (1).command"), "").unwrap();
+        assert_eq!(
+            unique_download_path(dir.path(), name).unwrap(),
+            dir.path().join("run (2).command")
+        );
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/nonexistent", dir.path().join("x")).unwrap();
+        #[cfg(unix)]
+        assert_eq!(
+            unique_download_path(dir.path(), OsStr::new("x")).unwrap(),
+            dir.path().join("x (1)")
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finished_downloads_are_quarantined() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.sh");
+        std::fs::write(&file, "").unwrap();
+        mark_downloaded(&file);
+        let out = std::process::Command::new("/usr/bin/xattr")
+            .args(["-p", "com.apple.quarantine"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).starts_with("0081;"));
     }
 
     #[test]
