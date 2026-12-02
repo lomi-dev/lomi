@@ -2665,5 +2665,6 @@
   "Bottom center": "Dół, środek",
   "Left center": "Lewo, środek",
   "Right center": "Prawo, środek",
-  "Sign in the Host in Settings → Remote so other devices can open shared workspaces.": "Zaloguj Hosta w Ustawienia → Zdalny dostęp, aby inne urządzenia mogły otwierać udostępnione workspace'y."
+  "Confirm the code {code} in your browser to finish sharing.": "Potwierdź kod {code} w przeglądarce, aby dokończyć udostępnianie.",
+  "Connecting the shared workspace. If your browser did not open, share it again.": "Łączenie udostępnionego obszaru roboczego. Jeśli przeglądarka się nie otworzyła, udostępnij go ponownie."
 }

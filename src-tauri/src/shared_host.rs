@@ -3385,6 +3385,92 @@ pub async fn shared_host_auth_configure(
     .map_err(|error| error.to_string())?
 }
 
+/// The sign-in storage the CLI also picks without asking: the login Keychain on macOS,
+/// Secret Service on Linux, DPAPI on Windows.
+fn automatic_host_auth_configuration() -> Result<LocalAuthConfiguration, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let keychain = std::env::var_os("HOME")
+            .map(|home| Path::new(&home).join("Library/Keychains/login.keychain-db"))
+            .and_then(|path| path.canonicalize().ok())
+            .and_then(|path| path.to_str().map(str::to_owned))
+            .ok_or("The login keychain is unavailable.")?;
+        host_auth_configuration(LocalAuthProvider::MacOsKeychain, Some(keychain), false)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        host_auth_configuration(LocalAuthProvider::WindowsDpapi, None, false)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        host_auth_configuration(LocalAuthProvider::LinuxSecretService, None, false)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        Err("Host sign-in is not supported on this system.".into())
+    }
+}
+
+/// Signs the embedded Host in the way the CLI does, without a setup step: configures the
+/// default storage on a fresh Host, starts the device sign-in and returns the code the owner
+/// confirms in the browser. `None` when the Host is signed in or a sign-in is already running.
+#[tauri::command]
+pub async fn shared_host_sign_in(
+    window: Window,
+    webview: Webview,
+    state: State<'_, SharedHost>,
+) -> Result<Option<LocalLoginPresentation>, String> {
+    use lomi_remote_protocol::ipc::LocalAuthPhase as Phase;
+    trusted_full_window(&window, &webview)?;
+    let host = state.inner().clone();
+    let view = webview.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let status = |host: &SharedHost| match host.request(&view, LocalCall::LoginStatus {})? {
+            LocalResult::LoginStatus(status) => Ok(status),
+            _ => Err::<_, String>("Local host returned an invalid login status response.".into()),
+        };
+        if status(&host)?.phase == Phase::Unconfigured {
+            match host.request(
+                &view,
+                LocalCall::AuthConfigure(lomi_remote_protocol::ipc::LocalAuthConfigure {
+                    configuration: automatic_host_auth_configuration()?,
+                    operator_intent: Confirmed::Confirmed,
+                }),
+            )? {
+                LocalResult::AuthConfigured {} => {}
+                _ => return Err("The Host sign-in storage could not be set up.".into()),
+            }
+        }
+        if status(&host)?.phase == Phase::Idle {
+            let operation_id = OperationId::from_bytes(random_16())
+                .map_err(|_| "The host login operation ID is invalid.")?;
+            host.request(
+                &view,
+                LocalCall::LoginStart(LocalLoginStart { operation_id }),
+            )?;
+        }
+        // The code exists once the Host has asked the server for it.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            match status(&host)?.phase {
+                Phase::AwaitingApproval => {
+                    return match host.request(&view, LocalCall::LoginPresentation {})? {
+                        LocalResult::LoginPresentation(presentation) => Ok(Some(presentation)),
+                        _ => Err("Local host returned an invalid login presentation.".into()),
+                    };
+                }
+                Phase::Initializing if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+                Phase::Initializing => return Err("The Host sign-in did not start in time.".into()),
+                _ => return Ok(None),
+            }
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub async fn shared_host_login_status(
     window: Window,

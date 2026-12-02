@@ -2597,5 +2597,6 @@
   "Bottom center": "Unten mittig",
   "Left center": "Links mittig",
   "Right center": "Rechts mittig",
-  "Sign in the Host in Settings → Remote so other devices can open shared workspaces.": "Melde den Host unter Einstellungen → Remote an, damit andere Geräte freigegebene Workspaces öffnen können."
+  "Confirm the code {code} in your browser to finish sharing.": "Bestätige den Code {code} im Browser, um die Freigabe abzuschließen.",
+  "Connecting the shared workspace. If your browser did not open, share it again.": "Der freigegebene Workspace wird verbunden. Falls sich der Browser nicht geöffnet hat, gib ihn erneut frei."
 }

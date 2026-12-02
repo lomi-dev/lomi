@@ -4,11 +4,13 @@ import { panes } from "./model";
 import type { AppInfo, Session, ShellProfile } from "./model";
 import { runningTerminal } from "./terminal-runtime";
 import { t } from "./i18n";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   importSharedWorkspace,
   setSharedHostWorkspaceSharing,
   sharedHostLoginStatus,
   sharedHostRunning,
+  sharedHostSignIn,
   sharedHostStatus,
   sharedHostUnshownTerminals,
   sharedHostWorkspaceBindings,
@@ -21,6 +23,8 @@ import type {
 import type { RemoteState } from "./remote-workspace-domain";
 export type { RemoteState } from "./remote-workspace-domain";
 
+// The device code of the embedded Host's running sign-in, shown until it is approved.
+let signInCode: string | undefined;
 // Host sessions already given a tab; its runtime starts lazily, so the Host may still list them.
 const openedHostSessions = new Set<string>();
 
@@ -192,11 +196,16 @@ export function useRemoteWorkspaces(
             : null;
         if (!alive) return;
         setError(
-          login && login.phase !== "ready"
-            ? t(
-                "Sign in the Host in Settings → Remote so other devices can open shared workspaces.",
-              )
-            : "",
+          !login || login.phase === "ready"
+            ? ""
+            : login.phase === "awaitingApproval" && signInCode
+              ? t(
+                  "Confirm the code {code} in your browser to finish sharing.",
+                  { code: signInCode },
+                )
+              : t(
+                  "Connecting the shared workspace. If your browser did not open, share it again.",
+                ),
         );
         // Terminals another device opened in a shared workspace become tabs here.
         for (const workspace of hostWorkspaces) {
@@ -288,6 +297,16 @@ export function useRemoteWorkspaces(
         .flatMap((tab) => (tab.type === "terminal" ? panes(tab.layout) : []))
         .flatMap((pane) => runningTerminal(pane.id)?.sessionId ?? []);
       await setSharedHostWorkspaceSharing(workspace.id, shared, terminals);
+      if (shared && !legacyHost) {
+        // Like the CLI: no setup step, only the approval in the browser the owner is signed in.
+        const presentation = await sharedHostSignIn();
+        if (presentation) {
+          signInCode = presentation.userCode;
+          const url = new URL(presentation.verificationUrl);
+          url.searchParams.set("user_code", presentation.userCode);
+          await openUrl(url.toString());
+        }
+      }
       await refreshRef.current();
     } catch (cause) {
       setState(undefined);

@@ -2665,5 +2665,6 @@
   "Bottom center": "Знизу по центру",
   "Left center": "Ліворуч по центру",
   "Right center": "Праворуч по центру",
-  "Sign in the Host in Settings → Remote so other devices can open shared workspaces.": "Увійдіть у Host у розділі «Налаштування → Віддалений доступ», щоб інші пристрої могли відкривати спільні робочі простори."
+  "Confirm the code {code} in your browser to finish sharing.": "Підтвердьте код {code} у браузері, щоб завершити надання доступу.",
+  "Connecting the shared workspace. If your browser did not open, share it again.": "Підключення спільного робочого простору. Якщо браузер не відкрився, поділіться ним ще раз."
 }

@@ -3274,7 +3274,7 @@ export default function Workbench() {
           requestRevision={settings.requestRevision}
           onClose={closeSettings}
           remoteAvailable={sharedHostBackend || remoteClient}
-          remoteHostAvailable={sharedHostBackend || remoteClient}
+          remoteHostAvailable={sharedHostBackend}
           remoteDisabledReason={
             sharedHostBackend || remoteClient
               ? undefined
