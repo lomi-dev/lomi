@@ -381,6 +381,12 @@ impl Terminals {
             .is_ok_and(|sessions| sessions.values().any(|s| s.id == session))
     }
 
+    /// Whether the shared service still runs this session (any device may show it).
+    pub(crate) fn live(&self, session: TerminalSessionId, epoch: SessionEpoch) -> bool {
+        self.service.state(session, epoch).is_ok()
+            && matches!(self.service.child_pid(session), Ok(Some(_)))
+    }
+
     /// Native identity of a live terminal by its frontend id (Host adoption on sharing).
     pub(crate) fn session_ids(&self, id: &str) -> Option<(TerminalSessionId, SessionEpoch)> {
         let sessions = self.sessions.lock().ok()?;

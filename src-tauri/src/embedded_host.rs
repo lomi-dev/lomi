@@ -9,17 +9,27 @@ use tauri::{AppHandle, Manager};
 pub(crate) struct EmbeddedHost(Mutex<Option<(lomi_host::EmbeddedHost, KeepAwake)>>);
 
 impl EmbeddedHost {
+    /// Whether the Host serves; a Host that ended on its own is released (and its sleep
+    /// prevention with it).
     pub(crate) fn running(&self) -> bool {
-        self.0
-            .lock()
-            .is_ok_and(|slot| slot.as_ref().is_some_and(|(host, _)| !host.is_finished()))
+        let Ok(mut slot) = self.0.lock() else {
+            return false;
+        };
+        if slot.as_ref().is_some_and(|(host, _)| host.is_finished()) {
+            if let Some((host, _awake)) = slot.take() {
+                let _ = host.shutdown();
+            }
+        }
+        slot.is_some()
     }
 
-    /// Stops serving remotely; this app's terminals and chats keep running.
+    /// Stops serving remotely; this app's terminals and chats keep running. Holds the slot
+    /// until the profile is released, so a following start cannot race the old Host.
     pub(crate) fn stop(&self) {
-        let host = self.0.lock().ok().and_then(|mut slot| slot.take());
-        if let Some((host, _awake)) = host {
-            let _ = host.shutdown();
+        if let Ok(mut slot) = self.0.lock() {
+            if let Some((host, _awake)) = slot.take() {
+                let _ = host.shutdown();
+            }
         }
     }
 

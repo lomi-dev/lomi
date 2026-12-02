@@ -46,6 +46,8 @@ pub struct SharedHost {
     native_git_exchanges: Arc<Mutex<BTreeSet<NativeIntentId>>>,
     native_git_process_lease: Arc<Mutex<Option<NativeGitProcessLease>>>,
     app: Arc<std::sync::OnceLock<tauri::AppHandle>>,
+    /// Serializes share/unshare, so stopping after the last unshare cannot race a new share.
+    sharing: Arc<Mutex<()>>,
 }
 
 const NATIVE_GIT_OUTBOX_LIMIT: u64 = 8 * 1024 * 1024;
@@ -3761,6 +3763,10 @@ pub async fn shared_host_set_workspace_sharing(
     let app = app.clone();
     let view = webview.label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
+        let _sharing = host
+            .sharing
+            .lock()
+            .map_err(|_| "Local sharing state is unavailable.")?;
         let workspace_id = host.canonical_workspace_id(&app, &workspace_id)?;
         let target = LocalWorkspaceTarget {
             workspace_id,
@@ -3786,8 +3792,8 @@ pub async fn shared_host_set_workspace_sharing(
             };
             if !any_shared {
                 // Nothing is shared any more: stop serving. Terminals and chats stay here.
-                host.clear_clients();
                 app.state::<crate::embedded_host::EmbeddedHost>().stop();
+                host.clear_clients();
             }
         }
         Ok(workspace)
@@ -3798,13 +3804,18 @@ pub async fn shared_host_set_workspace_sharing(
 
 /// Whether the embedded Host runs, i.e. something is shared; never starts it.
 #[tauri::command]
-pub fn shared_host_running(
+pub async fn shared_host_running(
     window: Window,
     webview: Webview,
     app: tauri::AppHandle,
 ) -> Result<bool, String> {
     trusted_full_window(&window, &webview)?;
-    Ok(app.state::<crate::embedded_host::EmbeddedHost>().running())
+    // Off the main thread: a starting Host holds its slot until it is ready.
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<crate::embedded_host::EmbeddedHost>().running()
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -3857,7 +3868,12 @@ pub async fn shared_host_unshown_terminals(
             unshown.extend(
                 found
                     .into_iter()
-                    .filter(|context| !local.shows(context.session_id))
+                    // Only live sessions: the Host keeps stale panes after a restart or a
+                    // tab closed here.
+                    .filter(|context| {
+                        !local.shows(context.session_id)
+                            && local.live(context.session_id, context.session_epoch)
+                    })
                     .map(|context| UnshownHostTerminal {
                         session_id: context.session_id,
                         session_epoch: context.session_epoch,
