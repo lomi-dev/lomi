@@ -359,7 +359,7 @@ or acronym.
   `Window`, not `WebviewWindow`, in commands because main contains multiple webviews;
   preserve the caller webview check in the application invoke handler.
 - xterm.js renders terminals; `src/terminal-runtime.ts` owns their lifecycle and
-  streaming independently of React. Rust `portable-pty` owns native processes.
+  streaming independently of React. Rust `lomi-terminal` (attended mode) owns native processes.
 - `src/CliIntegrations.tsx` offers missing titlebar, MCP, and supported notification
   integrations in the status bar for local macOS/Linux CLI processes. Explicit
   clicks authorize native process-scoped configuration; each suggestion has its own

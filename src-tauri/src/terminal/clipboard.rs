@@ -162,12 +162,17 @@ pub async fn paste_terminal_clipboard(
                 if let Some(process) = native_image_paste_process(&session) {
                     // agy does not attach pasted paths. Its existing Ctrl+V action
                     // imports media without changing configuration or submitting input.
-                    let mut writer = session.writer.lock().map_err(|error| error.to_string())?;
-                    let writer = writer.as_mut().ok_or("The terminal has been closed.")?;
+                    let input = session.input.lock().map_err(|error| error.to_string())?;
+                    if !*input {
+                        return Err("The terminal has been closed.".into());
+                    }
                     if native_image_paste_process(&session) != Some(process) {
                         return Err("The foreground program changed before the image could be pasted. Paste again.".into());
                     }
-                    writer.write_all(b"\x16").and_then(|_| writer.flush()).map_err(|error| error.to_string())?;
+                    session
+                        .service
+                        .owner_input(session.id, session.epoch, b"\x16")
+                        .map_err(|error| format!("Terminal input failed: {error:?}"))?;
                     return Ok(None);
                 }
                 let cache = app
@@ -209,12 +214,7 @@ pub async fn paste_terminal_clipboard(
 fn native_image_paste_process(session: &Session) -> Option<u32> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if session.profile.distro.is_none() && session.foreground_program().as_deref() == Some("agy") {
-        return session
-            .master
-            .lock()
-            .ok()?
-            .process_group_leader()
-            .map(|pid| pid as u32);
+        return session.foreground_group();
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = session;

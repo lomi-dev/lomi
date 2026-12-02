@@ -2,19 +2,18 @@ use crate::{
     files::main_window,
     shell::{self, Profile},
 };
-use portable_pty::{native_pty_system, ChildKiller, MasterPty, PtySize};
+use lomi_remote_protocol::{SessionEpoch, TerminalSessionId};
+use lomi_terminal::{OwnerEvent, SpawnProfile, TerminalService};
+use portable_pty::CommandBuilder;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
-    io::{Read, Write},
     path::PathBuf,
     sync::{
-        atomic::{AtomicU64, AtomicUsize, Ordering},
-        mpsc::{self, Receiver, SyncSender},
-        Arc, Condvar, Mutex,
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, Weak,
     },
     thread,
-    time::Duration,
 };
 use tauri::{
     ipc::{Channel, Response},
@@ -24,9 +23,10 @@ use tauri::{
 #[cfg(unix)]
 use lomi_control_core::{terminal::TerminalControl, terminal_io};
 #[cfg(unix)]
-use std::os::fd::BorrowedFd;
+use std::time::{Duration, Instant};
 
-const HIGH_WATER: usize = 128 * 1024;
+// Local scrollback lives in xterm.js; this model only serves remote viewers.
+const HISTORY_LINES: usize = 1000;
 
 pub mod clipboard;
 
@@ -38,59 +38,40 @@ struct Flow {
     control: Option<Arc<Mutex<TerminalControl>>>,
     #[cfg(unix)]
     sequence: u64,
-    #[cfg(unix)]
-    nonblocking: bool,
 }
 
 struct Session {
-    master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Option<Box<dyn Write + Send>>>,
-    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    service: Arc<TerminalService>,
+    id: TerminalSessionId,
+    epoch: SessionEpoch,
     flow: Mutex<Flow>,
-    // Serializes Remote producers and records the final Exit boundary.
-    remote_events: Arc<Mutex<bool>>,
-    ready: Condvar,
+    // Serializes input writers; false once the session is closed.
+    input: Mutex<bool>,
     pid: Option<u32>,
     profile: Profile,
-    human_generation: AtomicU64,
-    human_waiters: AtomicUsize,
-    remote_lease: Mutex<Option<RemoteLease>>,
 }
 
-struct HumanInputGuard(Arc<Session>);
-impl Drop for HumanInputGuard {
-    fn drop(&mut self) {
-        self.0.human_waiters.fetch_sub(1, Ordering::SeqCst);
-    }
+fn fresh_ids() -> (TerminalSessionId, SessionEpoch) {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let mut bytes = [0_u8; 16];
+    bytes[8..].copy_from_slice(&NEXT.fetch_add(1, Ordering::Relaxed).to_be_bytes());
+    // Only the nil identifier is rejected, and the counter never produces it.
+    (
+        TerminalSessionId::from_bytes(bytes).expect("non-nil identifier"),
+        SessionEpoch::from_bytes(bytes).expect("non-nil identifier"),
+    )
 }
 
 impl Session {
-    fn resize(&self, id: String, size: PtySize, sink: Option<RemoteSink>) -> Result<(), String> {
-        let remote_closed = self
-            .remote_events
-            .lock()
-            .map_err(|error| error.to_string())?;
-        if *remote_closed {
+    fn resize(&self, rows: u16, cols: u16) -> Result<(), String> {
+        let flow = self.flow.lock().map_err(|error| error.to_string())?;
+        if flow.closed {
             return Err("Terminal closed.".into());
         }
-        {
-            let flow = self.flow.lock().map_err(|error| error.to_string())?;
-            if flow.closed {
-                return Err("Terminal closed.".into());
-            }
-            self.master
-                .lock()
-                .map_err(|error| error.to_string())?
-                .resize(size)
-                .map_err(|error| error.to_string())?;
-        }
-        if let Some(sink) = sink {
-            sink.send(RemoteTerminalEvent::Resize {
-                id,
-                cols: size.cols,
-                rows: size.rows,
-            });
-        }
+        self.service
+            .owner_resize(self.id, self.epoch, rows, cols)
+            .map_err(|error| format!("Cannot resize the terminal: {error:?}"))?;
+        drop(flow);
         Ok(())
     }
 
@@ -98,22 +79,37 @@ impl Session {
     fn control(&self) -> Option<Arc<Mutex<TerminalControl>>> {
         self.flow.lock().ok().and_then(|f| f.control.clone())
     }
-    #[cfg(unix)]
-    fn nonblocking(&self) -> bool {
-        self.flow.lock().map(|f| f.nonblocking).unwrap_or(true)
-    }
 
     #[cfg(unix)]
-    fn control_fd(&self) -> Result<BorrowedFd<'_>, String> {
-        let fd = self
-            .master
-            .lock()
-            .map_err(|e| e.to_string())?
-            .as_raw_fd()
-            .ok_or("Terminal closed.")?;
-        // Session owns this immutable master for the whole borrow. Do not hold
-        // its resize/context mutex while polling the duplicated descriptor.
-        Ok(unsafe { BorrowedFd::borrow_raw(fd) })
+    fn foreground_group(&self) -> Option<u32> {
+        self.service
+            .foreground_process_group(self.id)
+            .ok()
+            .flatten()
+    }
+
+    /// Writes within 2 s while `allowed` holds, as the agent control contract requires.
+    #[cfg(unix)]
+    fn write_bounded(
+        &self,
+        bytes: &[u8],
+        allowed: impl Fn() -> bool,
+    ) -> Result<usize, terminal_io::WriteFailure> {
+        use lomi_control_protocol::ErrorCode;
+        let failure = |code, written| terminal_io::WriteFailure { code, written };
+        if bytes.len() > 256 * 1024 {
+            return Err(failure(ErrorCode::ResourceExhausted, 0));
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        match self
+            .service
+            .owner_input_until(self.id, self.epoch, bytes, deadline, &allowed)
+        {
+            Ok(written) if written == bytes.len() => Ok(written),
+            Ok(written) if allowed() => Err(failure(ErrorCode::DeadlineExceeded, written)),
+            Ok(written) => Err(failure(ErrorCode::ControlRevoked, written)),
+            Err(_) => Err(failure(ErrorCode::OutcomeUnknown, 0)),
+        }
     }
 
     #[cfg(unix)]
@@ -177,13 +173,11 @@ impl Session {
 
     fn has_foreground_process(&self) -> bool {
         #[cfg(unix)]
-        if let Ok(master) = self.master.lock() {
-            if master
-                .process_group_leader()
-                .is_some_and(|group| Some(group as u32) != self.pid)
-            {
-                return true;
-            }
+        if self
+            .foreground_group()
+            .is_some_and(|group| Some(group) != self.pid)
+        {
+            return true;
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.foreground_program().is_some() {
@@ -196,7 +190,7 @@ impl Session {
     fn title_process(&self) -> Option<crate::cli_titles::TitleProcess> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.profile.distro.is_none() {
-            let group = self.master.lock().ok()?.process_group_leader()? as u32;
+            let group = self.foreground_group()?;
             return crate::cli_titles::process_in_group(group);
         }
         None
@@ -204,7 +198,7 @@ impl Session {
 
     #[cfg(target_os = "linux")]
     fn foreground_program(&self) -> Option<String> {
-        let pid = self.master.lock().ok()?.process_group_leader()?;
+        let pid = self.foreground_group()? as i32;
         if Some(pid as u32) == self.pid {
             let executable = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
             if executable == std::fs::canonicalize(&self.profile.program).ok()? {
@@ -226,7 +220,7 @@ impl Session {
             fn proc_pidpath(pid: i32, buffer: *mut c_void, size: u32) -> i32;
         }
 
-        let pid = self.master.lock().ok()?.process_group_leader()?;
+        let pid = self.foreground_group()? as i32;
         // libproc requires at most PROC_PIDPATHINFO_MAXSIZE (4 * MAXPATHLEN).
         // Read only the executable path, never the process's arguments or environment.
         let mut buffer = vec![0u8; 4096];
@@ -254,187 +248,29 @@ impl Session {
         if let Ok(mut flow) = self.flow.lock() {
             flow.closed = true;
         }
-        self.ready.notify_all();
-        if let Ok(mut killer) = self.killer.lock() {
-            let _ = killer.kill();
-        }
-        if let Ok(mut writer) = self.writer.lock() {
-            writer.take();
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub(crate) enum RemoteTerminalEvent {
-    Start { id: String, cols: u16, rows: u16 },
-    Output { id: String, data: Vec<u8> },
-    Resize { id: String, cols: u16, rows: u16 },
-    Exit { id: String, code: Option<u32> },
-}
-
-pub(crate) struct RemoteObservedEvent {
-    pub event: RemoteTerminalEvent,
-    pub generation: u64,
-}
-
-#[derive(Default)]
-struct RemoteObservationState {
-    next_generation: u64,
-    sessions: HashMap<String, RemoteObservationSession>,
-}
-struct RemoteObservationSession {
-    generation: u64,
-    lost: bool,
-    exited: bool,
-    dimensions: Option<(u16, u16)>,
-}
-#[derive(Clone, Default)]
-pub(crate) struct RemoteObserver {
-    state: Arc<Mutex<RemoteObservationState>>,
-}
-type RemoteSessionObservation = (String, u64, bool, bool, Option<(u16, u16)>);
-
-impl RemoteObserver {
-    pub(crate) fn sessions(&self) -> Vec<RemoteSessionObservation> {
-        self.state
-            .lock()
-            .map(|state| {
-                state
-                    .sessions
-                    .iter()
-                    .map(|(id, s)| (id.clone(), s.generation, s.lost, s.exited, s.dimensions))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-    pub(crate) fn current(&self, event: &RemoteObservedEvent) -> Option<bool> {
-        self.current_generation(event.event.session_id(), event.generation)
-    }
-    pub(crate) fn current_generation(&self, id: &str, generation: u64) -> Option<bool> {
-        self.state
-            .lock()
-            .ok()?
-            .sessions
-            .get(id)
-            .filter(|s| s.generation == generation)
-            .map(|s| s.lost)
-    }
-    pub(crate) fn retire(&self, id: &str, generation: u64) {
-        if let Ok(mut state) = self.state.lock() {
-            if state
-                .sessions
-                .get(id)
-                .is_some_and(|s| s.generation == generation)
-            {
-                state.sessions.remove(id);
-            }
-        }
-    }
-}
-impl RemoteTerminalEvent {
-    pub(crate) fn session_id(&self) -> &str {
-        match self {
-            Self::Start { id, .. }
-            | Self::Output { id, .. }
-            | Self::Resize { id, .. }
-            | Self::Exit { id, .. } => id,
+        // Already retired after an exit is fine.
+        let _ = self.service.stop(self.id);
+        if let Ok(mut input) = self.input.lock() {
+            *input = false;
         }
     }
 }
 
 #[derive(Clone)]
-struct RemoteSink {
-    sender: SyncSender<RemoteObservedEvent>,
-    healthy: Arc<std::sync::atomic::AtomicBool>,
-    observer: RemoteObserver,
-    activity: crate::activity::Activity,
+pub struct Terminals {
+    service: Arc<TerminalService>,
+    sessions: Arc<Mutex<HashMap<String, Arc<Session>>>>,
+    pub(crate) activity: crate::activity::Activity,
 }
 
-impl RemoteSink {
-    fn send(&self, event: RemoteTerminalEvent) {
-        if !matches!(&event, RemoteTerminalEvent::Output { data, .. } if data.is_empty()) {
-            self.activity.record();
-        }
-        let id = event.session_id().to_owned();
-        let generation = {
-            let Ok(mut state) = self.observer.state.lock() else {
-                self.healthy.store(false, Ordering::SeqCst);
-                return;
-            };
-            if matches!(&event, RemoteTerminalEvent::Start { .. })
-                || !state.sessions.contains_key(&id)
-            {
-                state.next_generation += 1;
-                let generation = state.next_generation;
-                let dimensions = match &event {
-                    RemoteTerminalEvent::Start { cols, rows, .. } => Some((*cols, *rows)),
-                    _ => None,
-                };
-                state.sessions.insert(
-                    id.clone(),
-                    RemoteObservationSession {
-                        generation,
-                        lost: false,
-                        exited: false,
-                        dimensions,
-                    },
-                );
-            }
-            let session = state.sessions.get_mut(&id).unwrap();
-            if session.lost {
-                if matches!(&event, RemoteTerminalEvent::Exit { .. }) {
-                    session.exited = true;
-                }
-                return;
-            }
-            session.generation
-        };
-        let exited = matches!(&event, RemoteTerminalEvent::Exit { .. });
-        // Local PTY readers and resize handlers must never wait for Remote.
-        // A full observer queue fences this generation instead of delaying
-        // local output or silently continuing an incomplete Remote model.
-        let observed = RemoteObservedEvent { event, generation };
-        match self.sender.try_send(observed) {
-            Ok(()) => {}
-            Err(mpsc::TrySendError::Disconnected(_)) => {
-                self.healthy.store(false, Ordering::SeqCst);
-            }
-            Err(mpsc::TrySendError::Full(_)) => {
-                if let Ok(mut state) = self.observer.state.lock() {
-                    if let Some(session) = state
-                        .sessions
-                        .get_mut(&id)
-                        .filter(|s| s.generation == generation)
-                    {
-                        session.lost = true;
-                        session.exited = exited;
-                    }
-                } else {
-                    self.healthy.store(false, Ordering::SeqCst);
-                }
-            }
+impl Default for Terminals {
+    fn default() -> Self {
+        Self {
+            service: Arc::new(TerminalService::attended()),
+            sessions: Arc::default(),
+            activity: crate::activity::Activity::default(),
         }
     }
-}
-
-struct RemoteLease {
-    id: String,
-    owner: String,
-    generation: u64,
-    deadline: std::time::Instant,
-}
-
-#[derive(serde::Serialize)]
-pub(crate) struct RemoteReceipt {
-    pub written: usize,
-    pub status: &'static str,
-}
-
-#[derive(Default, Clone)]
-pub struct Terminals {
-    sessions: Arc<Mutex<HashMap<String, Arc<Session>>>>,
-    remote_sink: Arc<Mutex<Option<RemoteSink>>>,
-    pub(crate) activity: crate::activity::Activity,
 }
 
 #[derive(Clone)]
@@ -483,252 +319,40 @@ pub struct Exit {
     code: Option<u32>,
 }
 
-fn size(cols: u16, rows: u16) -> Result<PtySize, String> {
+fn size(cols: u16, rows: u16) -> Result<(u16, u16), String> {
     if cols == 0 || rows == 0 || cols > 1000 || rows > 1000 {
         return Err("Terminal dimensions must be between 1 and 1000 cells.".into());
     }
-    Ok(PtySize {
+    Ok((rows, cols))
+}
+
+fn spawn_profile(command: &CommandBuilder, rows: u16, cols: u16) -> Result<SpawnProfile, String> {
+    let argv = command.get_argv();
+    let program = argv
+        .first()
+        .ok_or("The selected shell has no executable path.")?;
+    Ok(SpawnProfile {
+        executable: PathBuf::from(program),
+        args: argv[1..]
+            .iter()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect(),
+        // WSL commands carry their directory in the arguments.
+        cwd: command.get_cwd().map_or_else(shell::home, PathBuf::from),
+        // lomi-terminal clears the environment, so pass the inherited one explicitly.
+        environment: command
+            .iter_full_env_as_str()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect(),
+        // The desktop keeps its own shell integration through arguments and variables.
+        shell_integration: None,
         rows,
         cols,
-        pixel_width: 0,
-        pixel_height: 0,
+        history: HISTORY_LINES,
     })
 }
 
 impl Terminals {
-    pub(crate) fn observe_remote(
-        &self,
-    ) -> Result<
-        (
-            Receiver<RemoteObservedEvent>,
-            Arc<std::sync::atomic::AtomicBool>,
-            RemoteObserver,
-        ),
-        String,
-    > {
-        let mut slot = self
-            .remote_sink
-            .lock()
-            .map_err(|_| "Terminal observer unavailable.")?;
-        if slot.is_some()
-            || !self
-                .sessions
-                .lock()
-                .map_err(|_| "Terminal unavailable.")?
-                .is_empty()
-        {
-            return Err("Remote observer must attach before terminal startup.".into());
-        }
-        let (sender, receiver) = mpsc::sync_channel(256);
-        let healthy = Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let observer = RemoteObserver::default();
-        *slot = Some(RemoteSink {
-            sender,
-            observer: observer.clone(),
-            healthy: healthy.clone(),
-            activity: self.activity.clone(),
-        });
-        Ok((receiver, healthy, observer))
-    }
-
-    pub(crate) fn remote_claim(&self, id: &str, owner: &str, lease_id: &str) -> Result<(), String> {
-        let session = self.get(id)?;
-        let _writer = session.writer.lock().map_err(|_| "Terminal unavailable.")?;
-        if session.human_waiters.load(Ordering::SeqCst) > 0 {
-            return Err("Local input has terminal priority.".into());
-        }
-        #[cfg(unix)]
-        {
-            if session
-                .control()
-                .is_some_and(|c| c.lock().map(|c| c.lease().is_some()).unwrap_or(true))
-            {
-                return Err("An agent currently owns terminal control.".into());
-            }
-            let mut flow = session.flow.lock().map_err(|_| "Terminal unavailable.")?;
-            terminal_io::make_nonblocking(session.control_fd()?)
-                .map_err(|_| "Terminal control unavailable.")?;
-            flow.nonblocking = true;
-        }
-        #[cfg(not(unix))]
-        return Err("Remote control is not qualified on this platform.".into());
-        #[cfg(unix)]
-        {
-            let mut lease = session
-                .remote_lease
-                .lock()
-                .map_err(|_| "Terminal unavailable.")?;
-            if lease
-                .as_ref()
-                .is_some_and(|l| l.deadline > std::time::Instant::now() && l.owner != owner)
-            {
-                return Err("Another remote peer owns terminal control.".into());
-            }
-            *lease = Some(RemoteLease {
-                id: lease_id.into(),
-                owner: owner.into(),
-                generation: session.human_generation.load(Ordering::SeqCst),
-                deadline: std::time::Instant::now() + Duration::from_secs(5),
-            });
-            Ok(())
-        }
-    }
-
-    pub(crate) fn remote_renew(&self, id: &str, owner: &str, lease_id: &str) -> Result<(), String> {
-        let session = self.get(id)?;
-        let writer = session.writer.lock().map_err(|_| "Terminal unavailable.")?;
-        if writer.is_none() {
-            return Err("The terminal has been closed.".into());
-        }
-        #[cfg(not(unix))]
-        return Err("Remote control is not qualified on this platform.".into());
-        #[cfg(unix)]
-        {
-            let control = session.control();
-            let control = control
-                .as_ref()
-                .map(|c| c.lock())
-                .transpose()
-                .map_err(|_| "Terminal unavailable.")?;
-            let mut lease = session
-                .remote_lease
-                .lock()
-                .map_err(|_| "Terminal unavailable.")?;
-            let now = std::time::Instant::now();
-            let lease = lease.as_mut().ok_or("Remote lease expired.")?;
-            if session.human_waiters.load(Ordering::SeqCst) > 0
-                || control.as_ref().is_some_and(|c| c.lease().is_some())
-                || lease.id != lease_id
-                || lease.owner != owner
-                || lease.deadline <= now
-                || lease.generation != session.human_generation.load(Ordering::SeqCst)
-            {
-                return Err("Remote lease expired or preempted.".into());
-            }
-            // Renewal never creates a lease or adopts a newer human generation.
-            lease.deadline = now + Duration::from_secs(5);
-            Ok(())
-        }
-    }
-
-    pub(crate) fn remote_lease_live(&self, id: &str, owner: &str, lease_id: &str) -> bool {
-        self.get(id).ok().is_some_and(|session| {
-            session
-                .remote_lease
-                .lock()
-                .map(|lease| {
-                    lease.as_ref().is_some_and(|l| {
-                        l.id == lease_id
-                            && l.owner == owner
-                            && l.deadline > std::time::Instant::now()
-                            && l.generation == session.human_generation.load(Ordering::SeqCst)
-                    })
-                })
-                .unwrap_or(false)
-        })
-    }
-
-    pub(crate) fn remote_revoke_owner(&self, id: &str, owner: &str) {
-        if let Ok(session) = self.get(id) {
-            if let Ok(mut lease) = session.remote_lease.lock() {
-                if lease.as_ref().is_some_and(|l| l.owner == owner) {
-                    session.human_generation.fetch_add(1, Ordering::SeqCst);
-                    lease.take();
-                }
-            }
-        }
-    }
-
-    pub(crate) fn remote_revoke(&self, id: &str) {
-        if let Ok(session) = self.get(id) {
-            session.human_generation.fetch_add(1, Ordering::SeqCst);
-            if let Ok(mut lease) = session.remote_lease.lock() {
-                lease.take();
-            }
-        }
-    }
-
-    #[cfg(unix)]
-    pub(crate) fn remote_input(
-        &self,
-        id: &str,
-        owner: &str,
-        lease_id: &str,
-        data: &[u8],
-        permit: impl Fn() -> bool,
-    ) -> RemoteReceipt {
-        let rejected = || RemoteReceipt {
-            written: 0,
-            status: "rejected",
-        };
-        if data.is_empty() || data.len() > 16 * 1024 {
-            return rejected();
-        }
-        let Ok(session) = self.get(id) else {
-            return rejected();
-        };
-        let Ok(writer) = session.writer.lock() else {
-            return rejected();
-        };
-        if writer.is_none() {
-            return rejected();
-        }
-        let allowed = || {
-            permit()
-                && session
-                    .remote_lease
-                    .lock()
-                    .map(|lease| {
-                        lease.as_ref().is_some_and(|l| {
-                            l.id == lease_id
-                                && l.owner == owner
-                                && l.deadline > std::time::Instant::now()
-                                && l.generation == session.human_generation.load(Ordering::SeqCst)
-                        })
-                    })
-                    .unwrap_or(false)
-        };
-        if !allowed() {
-            return rejected();
-        }
-        let Ok(fd) = session.control_fd() else {
-            return rejected();
-        };
-        let receipt = match terminal_io::write(fd, data, Duration::from_secs(2), allowed) {
-            Ok(written) => RemoteReceipt {
-                written,
-                status: "accepted",
-            },
-            Err(failure) => RemoteReceipt {
-                written: failure.written,
-                status: if failure.written == 0 {
-                    "rejected"
-                } else {
-                    "partial"
-                },
-            },
-        };
-        if receipt.written > 0 {
-            self.activity.record();
-        }
-        receipt
-    }
-
-    #[cfg(not(unix))]
-    pub(crate) fn remote_input(
-        &self,
-        _id: &str,
-        _owner: &str,
-        _lease_id: &str,
-        _data: &[u8],
-        _permit: impl Fn() -> bool,
-    ) -> RemoteReceipt {
-        RemoteReceipt {
-            written: 0,
-            status: "rejected",
-        }
-    }
-
     fn busy(&self, ids: &[String]) -> Result<Vec<String>, String> {
         let sessions: Vec<_> = self
             .sessions
@@ -757,16 +381,11 @@ impl Terminals {
 
     pub(crate) fn validate_notification_session(&self, id: Option<&str>) -> Result<(), String> {
         let session = self.get(id.ok_or("A live terminal session is required.")?)?;
-        let closed = session
-            .remote_events
+        if session
+            .flow
             .lock()
-            .map_err(|_| "Terminal unavailable.")?;
-        if *closed
-            || session
-                .flow
-                .lock()
-                .map_err(|_| "Terminal unavailable.")?
-                .closed
+            .map_err(|_| "Terminal unavailable.")?
+            .closed
         {
             return Err("The terminal session is no longer running.".into());
         }
@@ -862,7 +481,7 @@ impl Terminals {
                 }
                 flow.pending = flow.pending.saturating_sub(bytes);
             }
-            session.ready.notify_one();
+            let _ = session.service.owner_ack(session.id, bytes);
         }
     }
 
@@ -923,175 +542,44 @@ impl Terminals {
                 return Err("Control revoked before terminal start".into());
             }
         }
-        let pair = native_pty_system()
-            .openpty(size(request.cols, request.rows)?)
-            .map_err(|error| error.to_string())?;
-        let child = pair
-            .slave
-            .spawn_command(command)
-            .map_err(|error| format!("Cannot start {}: {error}", profile.name))?;
-        let (master, mut child) = (pair.master, child);
-        #[cfg(unix)]
-        if control.is_some() {
-            let fd = master.as_raw_fd().ok_or("This PTY cannot be controlled.")?;
-            terminal_io::make_nonblocking(unsafe { BorrowedFd::borrow_raw(fd) })
-                .map_err(|e| e.to_string())?;
-        }
-        let mut reader = master
-            .try_clone_reader()
-            .map_err(|error| error.to_string())?;
-        let writer = master.take_writer().map_err(|error| error.to_string())?;
+        let (rows, cols) = size(request.cols, request.rows)?;
+        let spawn = spawn_profile(&command, rows, cols)?;
+        let (id, epoch) = fresh_ids();
+        self.service
+            .spawn(id, epoch, &spawn)
+            .map_err(|error| format!("Cannot start {}: {error:?}", profile.name))?;
+        let tap = match self.service.owner_output(id, epoch) {
+            Ok(tap) => tap,
+            Err(error) => {
+                let _ = self.service.stop(id);
+                return Err(format!("Cannot start {}: {error:?}", profile.name));
+            }
+        };
         let session = Arc::new(Session {
-            pid: child.process_id(),
+            pid: self.service.child_pid(id).ok().flatten(),
+            service: self.service.clone(),
+            id,
+            epoch,
             profile: profile.clone(),
-            master: Mutex::new(master),
-            writer: Mutex::new(Some(writer)),
-            killer: Mutex::new(child.clone_killer()),
             flow: Mutex::new(Flow {
-                #[cfg(unix)]
-                nonblocking: control.is_some(),
                 #[cfg(unix)]
                 control,
                 ..Flow::default()
             }),
-            remote_events: Arc::new(Mutex::new(false)),
-            ready: Condvar::new(),
-            human_generation: AtomicU64::new(0),
-            human_waiters: AtomicUsize::new(0),
-            remote_lease: Mutex::new(None),
+            input: Mutex::new(true),
         });
-        // Remote producers serialize separately from Flow so queue backpressure
-        // cannot block local input, acknowledgements or terminal shutdown.
-        let remote_events = session.remote_events.clone();
-        let remote_order = remote_events.lock().map_err(|error| error.to_string())?;
         {
             let mut sessions = self.sessions.lock().map_err(|error| error.to_string())?;
             if sessions.contains_key(&request.id) {
                 drop(sessions);
                 session.stop();
-                drop(reader);
-                drop(session);
-                let _ = child.wait();
                 return Err("A terminal with this identifier already exists.".into());
             }
             sessions.insert(request.id.clone(), session.clone());
         }
-        let remote_sink = self.remote_sink.lock().ok().and_then(|s| s.clone());
-        if let Some(sink) = &remote_sink {
-            sink.send(RemoteTerminalEvent::Start {
-                id: request.id.clone(),
-                cols: request.cols,
-                rows: request.rows,
-            });
-        }
-        drop(remote_order);
         let sessions = Arc::downgrade(&self.sessions);
         thread::spawn(move || {
-            let mut buffer = [0_u8; 16 * 1024];
-
-            loop {
-                let mut flow = session
-                    .flow
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                while !flow.closed && flow.pending >= HIGH_WATER {
-                    flow = session
-                        .ready
-                        .wait(flow)
-                        .unwrap_or_else(|error| error.into_inner());
-                }
-                if flow.closed {
-                    break;
-                }
-                drop(flow);
-                let length = match reader.read(&mut buffer) {
-                    #[cfg(unix)]
-                    Err(error)
-                        if error.kind() == std::io::ErrorKind::WouldBlock
-                            && session.nonblocking() =>
-                    {
-                        let Ok(fd) = session.control_fd() else {
-                            break;
-                        };
-                        if terminal_io::wait_readable(fd).is_err() {
-                            break;
-                        }
-                        continue;
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Ok(0) => break,
-                    Err(_) => {
-                        break;
-                    }
-                    Ok(length) => length,
-                };
-
-                let remote_order = remote_events
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                {
-                    let mut flow = session
-                        .flow
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
-                    #[cfg(unix)]
-                    {
-                        flow.sequence = flow.sequence.saturating_add(1);
-                        if let Some(control) = &flow.control {
-                            if let Ok(mut control) = control.lock() {
-                                control.observe_sequence(&buffer[..length], flow.sequence);
-                            }
-                        }
-                    }
-                    flow.pending += length;
-                }
-                if let Some(sink) = &remote_sink {
-                    sink.send(RemoteTerminalEvent::Output {
-                        id: request.id.clone(),
-                        data: buffer[..length].to_vec(),
-                    });
-                }
-                drop(remote_order);
-                let local_result = output.send(Response::new(buffer[..length].to_vec()));
-                if local_result.is_err() {
-                    session.stop();
-                    break;
-                }
-            }
-            drop(reader);
-            #[cfg(unix)]
-            let exit_control = session.control();
-            let code = child.wait().ok().map(|status| status.exit_code());
-            let mut remote_closed = remote_events
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            *remote_closed = true;
-            if let Some(sink) = &remote_sink {
-                sink.send(RemoteTerminalEvent::Exit {
-                    id: request.id.clone(),
-                    code,
-                });
-            }
-            drop(remote_closed);
-            #[cfg(unix)]
-            if let Some(control) = exit_control {
-                if let Ok(mut control) = control.lock() {
-                    control.exit(code);
-                }
-            }
-            if let Some(sessions) = sessions.upgrade() {
-                if let Ok(mut sessions) = sessions.lock() {
-                    if sessions
-                        .get(&request.id)
-                        .is_some_and(|current| Arc::ptr_eq(current, &session))
-                    {
-                        sessions.remove(&request.id);
-                    }
-                }
-            }
-            let _ = exited.send(Exit { code });
-            // An ordered EOF marker keeps the exit notice behind all output chunks.
-            let _ = output.send(Response::new(Vec::<u8>::new()));
+            read_output(&tap, &session, &sessions, &request.id, &output, &exited)
         });
         Ok(Started {
             cwd,
@@ -1111,11 +599,11 @@ impl Terminals {
         let session = self
             .get(generation)
             .map_err(|_| ErrorCode::StaleGeneration)?;
-        let writer = session
-            .writer
+        let input = session
+            .input
             .try_lock()
             .map_err(|_| ErrorCode::TargetBusy)?;
-        if writer.is_none() {
+        if !*input {
             return Err(ErrorCode::StaleGeneration);
         }
         if session.profile.id != profile.id
@@ -1140,13 +628,6 @@ impl Terminals {
             return Err(ErrorCode::ControlRevoked);
         }
         // Only attach at an acknowledged producer boundary. No second PTY reader.
-        terminal_io::make_nonblocking(
-            session
-                .control_fd()
-                .map_err(|_| ErrorCode::HostUnqualified)?,
-        )
-        .map_err(|_| ErrorCode::HostUnqualified)?;
-        flow.nonblocking = true;
         observer.set_sequence_base(flow.sequence);
         if let Some(previous) = &flow.control {
             if let Ok(mut previous) = previous.try_lock() {
@@ -1186,8 +667,8 @@ impl Terminals {
             if session.control().is_none_or(|c| !Arc::ptr_eq(&c, control)) {
                 return Err(ErrorCode::StaleGeneration);
             }
-            let mut writer = session
-                .writer
+            let mut input = session
+                .input
                 .try_lock()
                 .map_err(|_| ErrorCode::TargetBusy)?;
             let mut observation = control.try_lock().map_err(|_| ErrorCode::TargetBusy)?;
@@ -1217,19 +698,17 @@ impl Terminals {
             if !commit {
                 return Ok(());
             }
-            let mut killer = session
-                .killer
-                .try_lock()
-                .map_err(|_| ErrorCode::TargetBusy)?;
             if !observation.authorized() {
                 return Err(ErrorCode::ControlRevoked);
             }
             let mut flow = session.flow.try_lock().map_err(|_| ErrorCode::TargetBusy)?;
             observation.revoke();
-            killer.kill().map_err(|_| ErrorCode::OutcomeUnknown)?;
+            session
+                .service
+                .stop(session.id)
+                .map_err(|_| ErrorCode::OutcomeUnknown)?;
             flow.closed = true;
-            session.ready.notify_all();
-            writer.take();
+            *input = false;
             sessions.remove(generation);
             Ok(())
         }
@@ -1239,7 +718,6 @@ impl Terminals {
             Err(ErrorCode::HostUnqualified)
         }
     }
-
     #[cfg(unix)]
     pub(crate) fn agent_run(
         &self,
@@ -1256,23 +734,12 @@ impl Terminals {
         {
             return Err(failure(ErrorCode::StaleGeneration));
         }
-        let writer = session
-            .writer
+        let input = session
+            .input
             .lock()
             .map_err(|_| failure(ErrorCode::AppUnavailable))?;
-        if writer.is_none() {
+        if !*input {
             return Err(failure(ErrorCode::StaleGeneration));
-        }
-        if session
-            .remote_lease
-            .lock()
-            .map(|l| {
-                l.as_ref()
-                    .is_some_and(|l| l.deadline > std::time::Instant::now())
-            })
-            .unwrap_or(true)
-        {
-            return Err(failure(ErrorCode::ControlRevoked));
         }
         let permitted = || {
             let peers = (request.permit)().ok_or(ErrorCode::ControlRevoked)?;
@@ -1299,12 +766,10 @@ impl Terminals {
             }
         }
         .map_err(failure)?;
-        let fd = session
-            .control_fd()
-            .map_err(|_| failure(ErrorCode::StaleGeneration))?;
-        terminal_io::write(fd, &bytes, Duration::from_secs(2), || permitted().is_ok()).map(|_| ())
+        session
+            .write_bounded(&bytes, || permitted().is_ok())
+            .map(|_| ())
     }
-
     #[cfg(unix)]
     pub(crate) fn agent_input(
         &self,
@@ -1321,23 +786,12 @@ impl Terminals {
         {
             return Err(ErrorCode::StaleGeneration);
         }
-        let writer = session
-            .writer
+        let input = session
+            .input
             .lock()
             .map_err(|_| ErrorCode::AppUnavailable)?;
-        if writer.is_none() {
+        if !*input {
             return Err(ErrorCode::StaleGeneration);
-        }
-        if session
-            .remote_lease
-            .lock()
-            .map(|l| {
-                l.as_ref()
-                    .is_some_and(|l| l.deadline > std::time::Instant::now())
-            })
-            .unwrap_or(true)
-        {
-            return Err(ErrorCode::ControlRevoked);
         }
         let permitted = || {
             let peers = (request.permit)().ok_or(ErrorCode::ControlRevoked)?;
@@ -1355,14 +809,7 @@ impl Terminals {
         {
             return Ok(ack);
         }
-        let result = terminal_io::write(
-            session
-                .control_fd()
-                .map_err(|_| ErrorCode::StaleGeneration)?,
-            &request.payload,
-            Duration::from_secs(2),
-            || permitted().is_ok(),
-        );
+        let result = session.write_bounded(&request.payload, || permitted().is_ok());
         request
             .control
             .lock()
@@ -1386,63 +833,104 @@ impl Terminals {
             return Err("A terminal input chunk exceeds 256 KiB.".into());
         }
         let session = self.get(id)?;
-        let _human_guard = if human {
-            if !data.is_empty() {
-                self.activity.record();
-            }
-            session.human_waiters.fetch_add(1, Ordering::SeqCst);
-            Some(HumanInputGuard(session.clone()))
-        } else {
-            None
-        };
-        if human {
-            session.human_generation.fetch_add(1, Ordering::SeqCst);
-        }
-        if human {
-            if let Ok(mut lease) = session.remote_lease.lock() {
-                lease.take();
-            }
+        if human && !data.is_empty() {
+            self.activity.record();
         }
         #[cfg(unix)]
         if let Some(control) = session.control().filter(|_| human) {
             control.lock().map_err(|e| e.to_string())?.manual_input();
         }
-        let mut writer = session.writer.lock().map_err(|error| error.to_string())?;
-        let writer = writer.as_mut().ok_or("The terminal has been closed.")?;
-        // A competing claim may have acquired the writer after the early invalidation.
-        if human {
-            session.human_generation.fetch_add(1, Ordering::SeqCst);
+        let input = session.input.lock().map_err(|error| error.to_string())?;
+        if !*input {
+            return Err("The terminal has been closed.".into());
         }
-        if human {
-            if let Ok(mut lease) = session.remote_lease.lock() {
-                lease.take();
-            }
-        }
+        // An agent may have written while this input waited for the lock.
         #[cfg(unix)]
         if let Some(control) = session.control().filter(|_| human) {
             control.lock().map_err(|e| e.to_string())?.manual_input();
         }
         #[cfg(unix)]
-        if session.nonblocking() {
-            return terminal_io::write(
-                session.control_fd()?,
-                data.as_bytes(),
-                Duration::from_secs(2),
-                || true,
-            )
-            .map(|_| ())
-            .map_err(|e| {
-                format!(
-                    "Terminal input stopped after {} bytes: {:?}",
-                    e.written, e.code
-                )
-            });
+        if session.control().is_some() {
+            return session
+                .write_bounded(data.as_bytes(), || true)
+                .map(|_| ())
+                .map_err(|e| {
+                    format!(
+                        "Terminal input stopped after {} bytes: {:?}",
+                        e.written, e.code
+                    )
+                });
         }
-        writer
-            .write_all(data.as_bytes())
-            .and_then(|_| writer.flush())
-            .map_err(|error| error.to_string())
+        session
+            .service
+            .owner_input(session.id, session.epoch, data.as_bytes())
+            .map_err(|error| format!("Terminal input failed: {error:?}"))
     }
+}
+
+/// Pumps one session's output to the webview and reports its exit after the last chunk.
+fn read_output(
+    tap: &lomi_terminal::OwnerOutput,
+    session: &Arc<Session>,
+    sessions: &Weak<Mutex<HashMap<String, Arc<Session>>>>,
+    id: &str,
+    output: &Channel<Response>,
+    exited: &Channel<Exit>,
+) {
+    let mut code = None;
+    while let Some(event) = tap.recv() {
+        let bytes = match event {
+            OwnerEvent::Data(bytes) => bytes,
+            OwnerEvent::Exit(exit) => {
+                code = exit;
+                break;
+            }
+        };
+        {
+            let mut flow = session
+                .flow
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            #[cfg(unix)]
+            {
+                flow.sequence = flow.sequence.saturating_add(1);
+                if let Some(control) = &flow.control {
+                    if let Ok(mut control) = control.lock() {
+                        control.observe_sequence(&bytes, flow.sequence);
+                    }
+                }
+            }
+            flow.pending += bytes.len();
+        }
+        if output.send(Response::new(bytes)).is_err() {
+            session.stop();
+        }
+    }
+    let code = code.and_then(|code| u32::try_from(code).ok());
+    if let Ok(mut flow) = session.flow.lock() {
+        flow.closed = true;
+    }
+    #[cfg(unix)]
+    if let Some(control) = session.control() {
+        if let Ok(mut control) = control.lock() {
+            control.exit(code);
+        }
+    }
+    if let Some(sessions) = sessions.upgrade() {
+        if let Ok(mut sessions) = sessions.lock() {
+            if sessions
+                .get(id)
+                .is_some_and(|current| Arc::ptr_eq(current, session))
+            {
+                sessions.remove(id);
+            }
+        }
+    }
+    // Retire the finished session in lomi-terminal.
+    let _ = session.service.stop(session.id);
+    let _ = exited.send(Exit { code });
+    // An ordered EOF marker keeps the exit notice behind all output chunks.
+    let _ = output.send(Response::new(Vec::<u8>::new()));
 }
 
 #[cfg(unix)]
@@ -1629,10 +1117,9 @@ pub async fn resize_terminal(
 ) -> Result<(), String> {
     main_window(&window)?;
     let session = state.get(&id)?;
-    let size = size(cols, rows)?;
-    let sink = state.remote_sink.lock().ok().and_then(|s| s.clone());
+    let (rows, cols) = size(cols, rows)?;
     // ConPTY resize is synchronous and must not block the native event loop.
-    tauri::async_runtime::spawn_blocking(move || session.resize(id, size, sink))
+    tauri::async_runtime::spawn_blocking(move || session.resize(rows, cols))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -1710,7 +1197,6 @@ pub async fn take_terminal_control(
     id: String,
 ) -> Result<(), String> {
     main_window(&window)?;
-    state.remote_revoke(&id);
     let session = state.get(&id)?;
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(unix)]
@@ -1812,7 +1298,7 @@ pub async fn terminal_contexts(
 #[cfg(all(test, unix))]
 mod local_runtime_tests {
     use super::*;
-    use std::time::Instant;
+    use std::sync::mpsc::{self, Receiver};
     use tauri::ipc::InvokeResponseBody;
 
     enum Event {
@@ -1867,7 +1353,6 @@ mod local_runtime_tests {
             Ok(())
         });
         let terminals = Terminals::default();
-        assert!(terminals.remote_sink.lock().unwrap().is_none());
         let started = terminals
             .start_control(
                 &shells,
@@ -1935,11 +1420,12 @@ mod local_runtime_tests {
             .contexts_with(Session::context)
             .unwrap()
             .contains_key("local-terminal"));
+        let (rows, cols) = size(101, 41).unwrap();
         terminal
             .terminals
             .get("local-terminal")
             .unwrap()
-            .resize("local-terminal".into(), size(101, 41).unwrap(), None)
+            .resize(rows, cols)
             .unwrap();
         terminal
             .terminals
@@ -1952,10 +1438,9 @@ mod local_runtime_tests {
         let output = String::from_utf8_lossy(&bytes);
         assert!(output.contains("41 101"));
         assert!(output.contains("LOMI-LOCAL-OK"));
-        assert!(bytes.len() > HIGH_WATER);
+        assert!(bytes.len() > lomi_terminal::OWNER_HIGH_WATER);
         assert_eq!(code, Some(7));
         assert!(terminal.terminals.get("local-terminal").is_err());
-        assert!(terminal.terminals.remote_sink.lock().unwrap().is_none());
     }
 
     #[test]
