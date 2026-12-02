@@ -1578,7 +1578,8 @@ svg {
   height: 5px;
   border: 1px solid var(--color-surface);
   border-radius: 50%;
-  background: var(--color-info);
+  /* Blue in every theme; --color-info is violet in the Lomi theme. */
+  background: var(--terminal-blue);
   box-sizing: content-box;
 }
 .workspace-remote-status > .workspace-shared-dot {
