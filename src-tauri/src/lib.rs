@@ -545,6 +545,8 @@ pub fn run() {
                 shared_host::shared_host_unshown_terminals,
                 shared_host::shared_host_running,
                 shared_host::shared_host_sign_in,
+                shared_host::shared_host_stop_all,
+                shared_host::shared_host_adopt_terminals,
                 shared_host::shared_host_resume_candidates,
                 shared_host::shared_host_forget_shared,
                 embedded_host::embedded_host_id,

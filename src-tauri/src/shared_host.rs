@@ -3992,6 +3992,77 @@ pub fn shared_host_forget_shared(
     write_shared_list(&app, &BTreeSet::new())
 }
 
+/// Shares the running terminals of an already shared workspace that the Host does not show
+/// yet (opened here after sharing started); already shown ones are skipped.
+#[tauri::command]
+pub async fn shared_host_adopt_terminals(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+    state: State<'_, SharedHost>,
+    workspace_id: String,
+    terminals: Vec<String>,
+) -> Result<(), String> {
+    trusted_full_window(&window, &webview)?;
+    let workspace_id = lomi_remote_protocol::WorkspaceId::try_from(workspace_id)
+        .map_err(|_| "The desktop workspace ID is invalid.")?;
+    let host = state.inner().clone();
+    let view = webview.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _sharing = host
+            .sharing
+            .lock()
+            .map_err(|_| "Local sharing state is unavailable.")?;
+        let workspace_id = host.canonical_workspace_id(&app, &workspace_id)?;
+        adopt_host_terminals(&host, &app, &view, workspace_id, &terminals)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Signed out: nothing may stay shared. Unshares every workspace, stops the embedded Host and
+/// forgets the resume list; this app's terminals and chats keep running.
+#[tauri::command]
+pub async fn shared_host_stop_all(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+    state: State<'_, SharedHost>,
+) -> Result<(), String> {
+    trusted_full_window(&window, &webview)?;
+    let host = state.inner().clone();
+    let view = webview.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _sharing = host
+            .sharing
+            .lock()
+            .map_err(|_| "Local sharing state is unavailable.")?;
+        write_shared_list(&app, &BTreeSet::new())?;
+        let embedded = app.state::<crate::embedded_host::EmbeddedHost>();
+        if !embedded.running() {
+            return Ok(());
+        }
+        if let LocalResult::Workspaces(all) = host.request(&view, LocalCall::Workspaces {})? {
+            for workspace in all.0 {
+                if workspace.sharing == LocalSharing::Enabled {
+                    host.request(
+                        &view,
+                        LocalCall::Unshare(LocalWorkspaceTarget {
+                            workspace_id: workspace.workspace_id,
+                            operator_intent: Confirmed::Confirmed,
+                        }),
+                    )?;
+                }
+            }
+        }
+        embedded.stop();
+        host.clear_clients();
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// Whether the embedded Host runs, i.e. something is shared; never starts it.
 #[tauri::command]
 pub async fn shared_host_running(

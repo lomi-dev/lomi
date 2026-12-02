@@ -61,6 +61,14 @@ export function useRemoteWorkspaces(
       ? "Remote is disabled in this version of Lomi."
       : "Remote sharing status is unavailable.";
 
+  // Signing out (or losing Remote) ends every share; the Host stops, local work stays.
+  const wasAvailable = useRef(false);
+  useEffect(() => {
+    if (wasAvailable.current && !available && native && !legacyHost)
+      void api("shared_host_stop_all").catch(() => {});
+    wasAvailable.current = available;
+  }, [available, legacyHost]);
+
   useEffect(() => {
     if (!available) {
       setState(undefined);
@@ -216,6 +224,15 @@ export function useRemoteWorkspaces(
           const id =
             localByCanonical.get(workspace.workspaceId) ??
             workspace.workspaceId;
+          // Terminals opened here after sharing started are shared too.
+          if (!legacyHost) {
+            const local = workspaceTerminals(id);
+            if (local.length > 0)
+              await api("shared_host_adopt_terminals", {
+                workspaceId: id,
+                terminals: local,
+              });
+          }
           const unshown = (await sharedHostUnshownTerminals(id)).filter(
             (terminal) => !openedHostSessions.has(terminal.sessionId),
           );
@@ -249,6 +266,16 @@ export function useRemoteWorkspaces(
     relocateWorkspaceRoot,
     openHostTerminals,
   ]);
+
+  /** Native ids of the workspace's running terminal panes. */
+  const workspaceTerminals = (workspaceId: string) =>
+    (
+      current.current?.projects
+        .flatMap((project) => project.workspaces)
+        .find((workspace) => workspace.id === workspaceId)?.tabs ?? []
+    )
+      .flatMap((tab) => (tab.type === "terminal" ? panes(tab.layout) : []))
+      .flatMap((pane) => runningTerminal(pane.id)?.sessionId ?? []);
 
   const share = async (workspaceId: string, shared: boolean) => {
     if (!available) return;
@@ -296,9 +323,7 @@ export function useRemoteWorkspaces(
         await importSharedWorkspace(workspace.id, workspace.name, project.path);
       }
       // Running terminals keep their sessions and output when the workspace is shared.
-      const terminals = workspace.tabs
-        .flatMap((tab) => (tab.type === "terminal" ? panes(tab.layout) : []))
-        .flatMap((pane) => runningTerminal(pane.id)?.sessionId ?? []);
+      const terminals = workspaceTerminals(workspace.id);
       await setSharedHostWorkspaceSharing(workspace.id, shared, terminals);
       if (shared && !legacyHost) {
         // Like the CLI: no setup step, only the approval in the browser the owner is signed in.
