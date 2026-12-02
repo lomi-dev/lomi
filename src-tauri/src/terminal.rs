@@ -9,10 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc, Mutex, Weak,
-    },
+    sync::{Arc, Mutex, Weak},
     thread,
 };
 use tauri::{
@@ -51,14 +48,18 @@ struct Session {
     profile: Profile,
 }
 
+/// Random, so an embedded Host can record these sessions next to its own across restarts.
 fn fresh_ids() -> (TerminalSessionId, SessionEpoch) {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let mut bytes = [0_u8; 16];
-    bytes[8..].copy_from_slice(&NEXT.fetch_add(1, Ordering::Relaxed).to_be_bytes());
-    // Only the nil identifier is rejected, and the counter never produces it.
+    let mut bytes = [0_u8; 32];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
+        .expect("system randomness");
+    // Force a set bit so neither half is the rejected nil identifier.
+    bytes[0] |= 1;
+    bytes[16] |= 1;
+    let (id, epoch) = bytes.split_at(16);
     (
-        TerminalSessionId::from_bytes(bytes).expect("non-nil identifier"),
-        SessionEpoch::from_bytes(bytes).expect("non-nil identifier"),
+        TerminalSessionId::from_bytes(id.try_into().expect("16 bytes")).expect("non-nil"),
+        SessionEpoch::from_bytes(epoch.try_into().expect("16 bytes")).expect("non-nil"),
     )
 }
 
@@ -353,6 +354,17 @@ fn spawn_profile(command: &CommandBuilder, rows: u16, cols: u16) -> Result<Spawn
 }
 
 impl Terminals {
+    /// The service the embedded Host serves remotely; it shares every session with this app.
+    pub(crate) fn service(&self) -> Arc<TerminalService> {
+        self.service.clone()
+    }
+
+    /// Native identity of a live terminal by its frontend id (Host adoption on sharing).
+    pub(crate) fn session_ids(&self, id: &str) -> Option<(TerminalSessionId, SessionEpoch)> {
+        let sessions = self.sessions.lock().ok()?;
+        sessions.get(id).map(|session| (session.id, session.epoch))
+    }
+
     fn busy(&self, ids: &[String]) -> Result<Vec<String>, String> {
         let sessions: Vec<_> = self
             .sessions
