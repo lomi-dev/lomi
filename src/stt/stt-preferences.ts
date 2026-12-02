@@ -157,3 +157,28 @@ export function setLivePreview(on: boolean) {
   }
   listeners.forEach((listener) => listener());
 }
+
+/** Pause playing media while recording (on unless turned off). */
+const PAUSE_MEDIA_KEY = "lomi.stt.pauseMedia";
+let pauseMediaOn: boolean | undefined;
+
+export function pauseMedia(): boolean {
+  if (pauseMediaOn === undefined) {
+    try {
+      pauseMediaOn = localStorage.getItem(PAUSE_MEDIA_KEY) !== "off";
+    } catch {
+      pauseMediaOn = true;
+    }
+  }
+  return pauseMediaOn;
+}
+
+export function setPauseMedia(on: boolean) {
+  pauseMediaOn = on;
+  try {
+    localStorage.setItem(PAUSE_MEDIA_KEY, on ? "on" : "off");
+  } catch {
+    // The choice still applies for this run.
+  }
+  listeners.forEach((listener) => listener());
+}

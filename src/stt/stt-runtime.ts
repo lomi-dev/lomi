@@ -12,6 +12,7 @@ import {
   MAX_VOCABULARY,
   livePreview,
   microphoneOrder,
+  pauseMedia,
   vocabularyLines,
 } from "./stt-preferences";
 
@@ -200,6 +201,7 @@ async function run(
           gainDb: microphoneGain(),
           vocabulary: vocabularyLines().slice(0, MAX_VOCABULARY),
           preview: livePreview(),
+          pauseMedia: pauseMedia(),
         },
       }),
     });

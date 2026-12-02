@@ -6,6 +6,7 @@
 
 mod capture;
 mod cues;
+mod media;
 pub mod models;
 mod permission;
 mod worker;
@@ -222,6 +223,8 @@ pub struct Preferences {
     vocabulary: Vec<String>,
     /// Show the recognized text while speaking.
     preview: bool,
+    /// Pause playing media (music, videos) while recording.
+    pause_media: bool,
 }
 
 #[tauri::command]
@@ -236,6 +239,7 @@ pub fn stt_start(
     main_window(&window)?;
     let preferences = preferences.unwrap_or_default();
     let preview = preferences.preview;
+    let pause_media = preferences.pause_media;
     let microphones = microphone_list(preferences.microphones)?;
     let gain_db = capture::gain_db(preferences.gain_db)?;
     if preferences.vocabulary.len() > 4 * vocab::MAX_ENTRIES {
@@ -280,6 +284,7 @@ pub fn stt_start(
                     acceleration,
                     vocabulary,
                     preview,
+                    pause_media,
                 },
                 controls,
                 &events,
@@ -443,6 +448,7 @@ struct Setup {
     acceleration: Acceleration,
     vocabulary: Arc<Vocabulary>,
     preview: bool,
+    pause_media: bool,
 }
 
 fn run_session(
@@ -460,6 +466,7 @@ fn run_session(
         acceleration,
         vocabulary,
         preview,
+        pause_media,
     } = setup;
     let terms = vocabulary.terms();
     let emit = |event: Event| {
@@ -478,6 +485,9 @@ fn run_session(
         );
         return worker;
     }
+    // Paused before the microphone opens so the music is not recorded;
+    // resumed when recording ends, whichever way it ends.
+    let media = pause_media.then(media::Paused::now);
     let (audio_tx, audio) = mpsc::channel();
     let capture = match Capture::start(microphones, move |mut chunk| {
         if let Chunk::Audio(pcm) = &mut chunk {
@@ -618,6 +628,7 @@ fn run_session(
         }
     }
 
+    drop(media);
     if !heard {
         fail(
             "silent-input",

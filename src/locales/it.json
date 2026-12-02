@@ -2550,6 +2550,8 @@
   "Vocabulary": "Vocabolario",
   "The microphone stopped. Check the connection and try again.": "Il microfono ha smesso di funzionare. Controlla il collegamento e riprova.",
   "Show text while speaking": "Mostra il testo mentre parli",
+  "Pause media while dictating": "Metti in pausa i contenuti multimediali durante la dettatura",
+  "Pauses music and videos playing in other apps while recording and resumes them when it ends.": "Mette in pausa musica e video di altre app durante la registrazione e li riprende al termine.",
   "Recognizes speech as you talk and shows it above the microphone. The final text is recognized again when you stop.": "Riconosce il parlato mentre parli e lo mostra sopra il microfono. Il testo finale viene riconosciuto di nuovo quando ti fermi.",
   "Direct": "Diretto",
   "Via relay": "Tramite relay",

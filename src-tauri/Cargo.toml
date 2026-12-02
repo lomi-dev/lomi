@@ -38,7 +38,7 @@ default = []
 remote-host = ["lomi-control-core/remote-host"]
 experimental-macos-coalition-cleanup = ["lomi-terminal/experimental-macos-coalition-cleanup"]
 # Local dictation (stt/10-plan-budowy.md); needs the lomi-stt-worker sidecar.
-stt = ["dep:lomi-stt", "dep:cpal", "dep:rtrb"]
+stt = ["dep:lomi-stt", "dep:cpal", "dep:rtrb", "dep:zbus"]
 
 [build-dependencies]
 protoc-bin-vendored = { version = "3.2.0" }
@@ -114,6 +114,8 @@ tauri-plugin-single-instance = "=2.4.2"
 keyring = { version = "=3.6.3", features = ["async-secret-service", "async-io", "crypto-rust"] }
 gtk = "0.18"
 webkit2gtk = "2"
+# MPRIS media pause during dictation; already in the tree through notify-rust.
+zbus = { version = "5.19", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "=0.3.103"
@@ -122,7 +124,7 @@ web-sys = "=0.3.103"
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "=3.6.3", features = ["windows-native"] }
 webview2-com = { version = "=0.38.2" }
-windows = { version = "=0.61.3", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
+windows = { version = "=0.61.3", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Foundation", "Foundation_Collections", "Media_Control"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_System_RemoteDesktop", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Globalization", "Win32_System_Registry"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

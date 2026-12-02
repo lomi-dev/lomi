@@ -21,6 +21,8 @@ import {
   chosenModel,
   livePreview,
   setLivePreview,
+  pauseMedia,
+  setPauseMedia,
   subscribeChosenModel,
   vocabulary,
 } from "./stt-preferences";
@@ -95,6 +97,7 @@ export default function SpeechSettingsPage() {
   const chosen = useSyncExternalStore(subscribeChosenModel, chosenModel);
   const vocabularyText = useSyncExternalStore(subscribeChosenModel, vocabulary);
   const preview = useSyncExternalStore(subscribeChosenModel, livePreview);
+  const pausing = useSyncExternalStore(subscribeChosenModel, pauseMedia);
   const vocabularyCount = vocabularyText
     .split("\n")
     .filter((line) => line.trim()).length;
@@ -408,6 +411,22 @@ export default function SpeechSettingsPage() {
             className="settings-switch"
             checked={preview}
             onChange={(event) => setLivePreview(event.target.checked)}
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("Pause media while dictating")}
+          htmlFor="speech-pause-media"
+          description={t(
+            "Pauses music and videos playing in other apps while recording and resumes them when it ends.",
+          )}
+        >
+          <input
+            id="speech-pause-media"
+            type="checkbox"
+            role="switch"
+            className="settings-switch"
+            checked={pausing}
+            onChange={(event) => setPauseMedia(event.target.checked)}
           />
         </SettingRow>
       </SettingsSection>
