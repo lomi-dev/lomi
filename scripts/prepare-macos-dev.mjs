@@ -49,10 +49,14 @@ mkdirSync(path.dirname(executable), { recursive: true });
 if (existsSync(executable)) unlinkSync(executable);
 // A hard link keeps the executable inside the bundle without copying each build.
 linkSync(binary, executable);
-const helper = path.join(path.dirname(binary), "lomi-mcp");
-const bundledHelper = path.join(path.dirname(executable), "lomi-mcp");
-if (existsSync(bundledHelper)) unlinkSync(bundledHelper);
-if (existsSync(helper)) linkSync(helper, bundledHelper);
+// Sidecars are found next to the executable (the dictation worker only in
+// `stt` builds).
+for (const name of ["lomi-mcp", "lomi-stt-worker"]) {
+  const helper = path.join(path.dirname(binary), name);
+  const bundledHelper = path.join(path.dirname(executable), name);
+  if (existsSync(bundledHelper)) unlinkSync(bundledHelper);
+  if (existsSync(helper)) linkSync(helper, bundledHelper);
+}
 copyFileSync(
   path.join(compiledIcons, "Assets.car"),
   path.join(resources, "Assets.car"),
