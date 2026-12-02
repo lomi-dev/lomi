@@ -9,7 +9,7 @@ fn main() {
         eprintln!("{error}");
         std::process::exit(4);
     }
-    #[cfg(feature = "remote-host")]
+    // Workers of the embedded Host (native Git plans) re-enter this executable.
     if let Some(code) = lomi_host::internal_native_entry() {
         std::process::exit(code);
     }
@@ -89,9 +89,6 @@ fn main() {
     }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--internal-git-worker"))
     {
-        #[cfg(not(feature = "remote-host"))]
-        std::process::exit(2);
-        #[cfg(feature = "remote-host")]
         std::process::exit(if std::env::args_os().nth(2).is_none() {
             lomi_host::internal_git_worker()
         } else {

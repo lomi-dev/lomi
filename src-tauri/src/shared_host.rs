@@ -45,6 +45,7 @@ pub struct SharedHost {
     native_git_active: Arc<Mutex<BTreeSet<NativeIntentId>>>,
     native_git_exchanges: Arc<Mutex<BTreeSet<NativeIntentId>>>,
     native_git_process_lease: Arc<Mutex<Option<NativeGitProcessLease>>>,
+    app: Arc<std::sync::OnceLock<tauri::AppHandle>>,
 }
 
 const NATIVE_GIT_OUTBOX_LIMIT: u64 = 8 * 1024 * 1024;
@@ -2612,6 +2613,11 @@ impl SharedHost {
         Self::write_bindings(&path, &mut bindings)
     }
 
+    /// Gives Host connections access to this app's sessions (set once at startup).
+    pub(crate) fn attach(&self, app: tauri::AppHandle) {
+        let _ = self.app.set(app);
+    }
+
     fn client(&self, view: &str) -> Result<Arc<Mutex<HostClient>>, String> {
         crate::desktop_runtime::require_shared_host()?;
         let mut clients = self
@@ -2622,16 +2628,12 @@ impl SharedHost {
             return Ok(client.clone());
         }
 
-        let profile = lomi_platform::default_profile()
-            .ok_or("The canonical local host profile is unavailable.")?;
-        #[cfg(target_os = "macos")]
-        let client = connect_or_start_local_host(&profile)?;
-        #[cfg(not(target_os = "macos"))]
-        let client = {
-            let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-            lomi_host::start(&executable, &profile).map_err(|error| error.to_string())?;
-            HostClient::connect(&profile).map_err(|error| error.to_string())?
-        };
+        // The Host embedded in this app, never a separately installed one.
+        let app = self.app.get().ok_or("The local Host is unavailable.")?;
+        let profile = app
+            .state::<crate::embedded_host::EmbeddedHost>()
+            .ensure(app)?;
+        let client = HostClient::connect(&profile).map_err(|error| error.to_string())?;
         let client = Arc::new(Mutex::new(client));
         clients.insert(view.to_owned(), client.clone());
         Ok(client)

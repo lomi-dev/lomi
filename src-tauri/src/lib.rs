@@ -55,6 +55,7 @@ mod macos;
 mod native_file_effects;
 mod native_git_effects;
 
+mod embedded_host;
 mod onboarding_state;
 mod plugins;
 mod project_sources;
@@ -266,6 +267,9 @@ pub fn run() {
                     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
                     .build()?;
             }
+            app.manage(embedded_host::EmbeddedHost::default());
+            app.state::<shared_host::SharedHost>()
+                .attach(app.handle().clone());
             app.manage(remote_core::RemoteCore::default());
             host_devices::start_notices(app.handle().clone());
             #[cfg(feature = "stt")]
