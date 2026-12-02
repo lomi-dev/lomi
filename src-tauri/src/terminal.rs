@@ -706,7 +706,13 @@ impl Terminals {
             session
                 .service
                 .stop(session.id)
-                .map_err(|_| ErrorCode::OutcomeUnknown)?;
+                // An already exited and retired session is closed, which is what was asked.
+                .or_else(|e| match e {
+                    lomi_terminal::Error::SessionMissing | lomi_terminal::Error::SessionExited => {
+                        Ok(())
+                    }
+                    _ => Err(ErrorCode::OutcomeUnknown),
+                })?;
             flow.closed = true;
             *input = false;
             sessions.remove(generation);
