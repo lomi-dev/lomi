@@ -140,10 +140,11 @@ impl Overlay {
     }
 
     pub fn set_phase(&self, app: &AppHandle, phase: Phase) {
-        let snapshot = {
+        let (snapshot, started) = {
             let Ok(mut state) = self.0.lock() else {
                 return;
             };
+            let started = state.phase == Phase::Idle && phase != Phase::Idle;
             state.phase = phase;
             state.started_at_ms = if phase == Phase::Recording {
                 now_ms()
@@ -154,8 +155,14 @@ impl Overlay {
             if matches!(phase, Phase::Idle | Phase::Starting) {
                 state.preview = None;
             }
-            state.snapshot()
+            (state.snapshot(), started)
         };
+        #[cfg(windows)]
+        if started {
+            watch_foreground(app);
+        }
+        #[cfg(not(windows))]
+        let _ = started;
         emit_snapshot(app, snapshot);
         reconcile(app);
     }
@@ -207,7 +214,7 @@ impl Overlay {
         }
         let next_active = match event {
             tauri::WindowEvent::Focused(focused) => Some(
-                *focused
+                main_has_focus(window, *focused)
                     && window.is_visible().unwrap_or(false)
                     && !window.is_minimized().unwrap_or(false),
             ),
@@ -305,6 +312,61 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Whether `main` is the user's active window. On Windows keyboard focus lives
+/// in the WebView2 child HWND, so tao reports the top-level window unfocused
+/// while the user types in it; the foreground window is authoritative there.
+#[cfg(windows)]
+fn main_has_focus(main: &Window, _reported: bool) -> bool {
+    main.hwnd().is_ok_and(|hwnd| foreground_is(hwnd.0 as isize))
+}
+
+#[cfg(not(windows))]
+fn main_has_focus(_main: &Window, reported: bool) -> bool {
+    reported
+}
+
+#[cfg(windows)]
+fn foreground_is(main: isize) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetAncestor, GetForegroundWindow, GA_ROOTOWNER,
+    };
+
+    // SAFETY: both calls only read window handles; a stale handle yields null.
+    unsafe {
+        let foreground = GetForegroundWindow();
+        !foreground.is_null() && GetAncestor(foreground, GA_ROOTOWNER) as isize == main
+    }
+}
+
+/// Returning to Lomi on Windows often sends no focus event (focus goes straight
+/// to the WebView2 child), so poll the foreground window while a session runs.
+#[cfg(windows)]
+fn watch_foreground(app: &AppHandle) {
+    let app = app.clone();
+    let _ =
+        std::thread::Builder::new()
+            .name("stt-overlay-focus".into())
+            .spawn(move || {
+                let Some(main) = app.get_window("main").and_then(|m| m.hwnd().ok()) else {
+                    return;
+                };
+                let main = main.0 as isize;
+                let overlay = app.state::<Overlay>();
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    let Some(current) = overlay.0.lock().ok().and_then(|state| {
+                        (state.phase != Phase::Idle).then_some(state.main_active)
+                    }) else {
+                        return;
+                    };
+                    let active = foreground_is(main);
+                    if active != current {
+                        overlay.set_main_active(&app, active);
+                    }
+                }
+            });
+}
+
 fn emit_snapshot(app: &AppHandle, snapshot: Snapshot) {
     if app.get_webview_window(LABEL).is_some() {
         let _ = app.emit_to(EventTarget::webview(LABEL), STATE_EVENT, snapshot);
@@ -324,14 +386,14 @@ fn reconcile_main(app: &AppHandle) {
         };
         // Cross-check minimized/hidden state on the main thread in case the OS
         // hid or minimized the window without delivering a focus event.
-        if state.main_active {
-            if let Some(main) = app.get_window("main") {
-                if !main.is_visible().unwrap_or(false)
-                    || main.is_minimized().unwrap_or(false)
-                    || !main.is_focused().unwrap_or(false)
-                {
-                    state.main_active = false;
-                }
+        if let Some(main) = app.get_window("main") {
+            let active = main.is_visible().unwrap_or(false)
+                && !main.is_minimized().unwrap_or(false)
+                && main_has_focus(&main, main.is_focused().unwrap_or(false));
+            // Elsewhere focus events are reliable and this only catches a missed
+            // deactivation; Windows has no reliable focus events (main_has_focus).
+            if !active || cfg!(windows) {
+                state.main_active = active;
             }
         }
         let show = state.should_show();
@@ -606,9 +668,20 @@ fn show_non_activating(window: &WebviewWindow) {
     }
 }
 
+/// Hides through Win32 like `show_non_activating` shows: tao tracks visibility
+/// itself and treats `hide()` as a no-op for a window it never showed.
 #[cfg(windows)]
 fn hide_overlay(window: &WebviewWindow) {
-    let _ = window.hide();
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+
+    if let Ok(hwnd) = window.hwnd() {
+        // SAFETY: `hwnd` is the overlay's live top-level window handle.
+        unsafe {
+            ShowWindow(hwnd.0, SW_HIDE);
+        }
+    } else {
+        let _ = window.hide();
+    }
 }
 
 #[cfg(target_os = "linux")]
