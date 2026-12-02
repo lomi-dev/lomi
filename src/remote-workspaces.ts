@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { native } from "./api";
+import { api, native } from "./api";
 import { panes } from "./model";
 import type { AppInfo, Session, ShellProfile } from "./model";
 import { runningTerminal } from "./terminal-runtime";
@@ -344,11 +344,47 @@ export function useRemoteWorkspaces(
     }
   };
 
+  // Sharing ends with the app; on launch the owner chooses whether to resume it.
+  const [resumeIds, setResumeIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!available || legacyHost) return;
+    let alive = true;
+    void (async () => {
+      const [ids, running] = await Promise.all([
+        api<string[]>("shared_host_resume_candidates"),
+        sharedHostRunning(),
+      ]);
+      const open = new Set(
+        current.current?.projects.flatMap((project) =>
+          project.workspaces.map((workspace) => workspace.id),
+        ) ?? [],
+      );
+      if (alive && !running) setResumeIds(ids.filter((id) => open.has(id)));
+    })().catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // Once per sign-in, not on every session change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [available, legacyHost]);
+  const resume = async () => {
+    const ids = resumeIds;
+    setResumeIds([]);
+    for (const id of ids) await share(id, true);
+  };
+  const declineResume = async () => {
+    setResumeIds([]);
+    await api("shared_host_forget_shared").catch(() => {});
+  };
+
   return {
     state: available ? state : undefined,
     error: available ? error : "",
     busy: available ? busy : undefined,
     share,
+    resumeIds: available ? resumeIds : [],
+    resume,
+    declineResume,
     uncertaintyWarnings: available ? uncertaintyWarnings : [],
     acknowledgeUncertaintyWarning,
     available,

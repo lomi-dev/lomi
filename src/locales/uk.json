@@ -1428,7 +1428,6 @@
   "In tab {title}": "У вкладці {title}",
   "Tab: {title}": "Вкладка: {title}",
   "Share workspace remotely?": "Надати віддалений доступ до робочої області?",
-  "Share “{name}” with approved desktop, browser, and mobile windows signed in to this account? They can request access to this workspace’s shared terminal tree and project files. After you approve a request, they can view files, create files and folders, rename or remove entries, inspect Git status, diffs and history, stage changes, commit, fetch, fast-forward pull, and push. They can also create, control, resize, and close shared terminals. Editor buffers, browser panes, plugins, and AI-controlled terminals stay private. Sharing does not start a shell; choose Create terminal to start one.": "Надати «{name}» схваленим настільним, браузерним і мобільним вікнам, у яких виконано вхід в цей обліковий запис? Вони зможуть запитувати доступ до спільного дерева терміналів і файлів проєкту цієї робочої області. Після того як ви схвалите запит, вони зможуть переглядати файли, створювати файли й папки, перейменовувати або видаляти елементи, переглядати стан Git, diff та історію, індексувати зміни, робити коміти, fetch, fast-forward pull і push. Вони також зможуть створювати, контролювати, змінювати розмір і закривати спільні термінали. Буфери редактора, панелі браузера, плагіни та термінали, якими керує ШІ, залишаються приватними. Надання доступу не запускає оболонку; щоб запустити її, виберіть «Створити термінал».",
   "Sign in to use remote sharing.": "Увійдіть, щоб користуватися віддаленим доступом.",
   "Sharing…": "Надання доступу…",
   "CLI error or usage limit reached": "Помилка CLI або досягнуто ліміту використання",
@@ -2666,5 +2665,10 @@
   "Left center": "Ліворуч по центру",
   "Right center": "Праворуч по центру",
   "Confirm the code {code} in your browser to finish sharing.": "Підтвердьте код {code} у браузері, щоб завершити надання доступу.",
-  "Connecting the shared workspace. If your browser did not open, share it again.": "Підключення спільного робочого простору. Якщо браузер не відкрився, поділіться ним ще раз."
+  "Connecting the shared workspace. If your browser did not open, share it again.": "Підключення спільного робочого простору. Якщо браузер не відкрився, поділіться ним ще раз.",
+  "Share “{name}” with your other devices signed in to this account? They see this workspace’s running terminals with their output, its AI chats, files and Source Control. They can type in terminals and open new ones, chat, edit files, commit and push. Unsaved editor changes, browser panes and plugins stay private. Stop sharing keeps everything on this device.": "Надати доступ до «{name}» іншим вашим пристроям, на яких виконано вхід у цей обліковий запис? Вони бачитимуть запущені термінали цього робочого простору з їхнім виводом, чати ШІ, файли та Source Control. Вони зможуть вводити текст у терміналах і відкривати нові, спілкуватися в чаті, редагувати файли, робити коміти та push. Незбережені зміни в редакторі, панелі браузера та плагіни залишаються приватними. Після припинення доступу все залишається на цьому пристрої.",
+  "Resume sharing?": "Відновити спільний доступ?",
+  "These workspaces were shared when Lomi closed: {names}. Share them again with your other devices?": "Ці робочі простори були спільними, коли Lomi закрили: {names}. Знову надати до них доступ іншим вашим пристроям?",
+  "Keep private": "Залишити приватними",
+  "Resume sharing": "Відновити спільний доступ"
 }

@@ -1394,7 +1394,6 @@
   "In tab {title}": "In Tab {title}",
   "Tab: {title}": "Tab: {title}",
   "Share workspace remotely?": "Arbeitsbereich remote teilen?",
-  "Share “{name}” with approved desktop, browser, and mobile windows signed in to this account? They can request access to this workspace’s shared terminal tree and project files. After you approve a request, they can view files, create files and folders, rename or remove entries, inspect Git status, diffs and history, stage changes, commit, fetch, fast-forward pull, and push. They can also create, control, resize, and close shared terminals. Editor buffers, browser panes, plugins, and AI-controlled terminals stay private. Sharing does not start a shell; choose Create terminal to start one.": "„{name}“ mit genehmigten Desktop-, Browser- und Mobilfenstern teilen, die bei diesem Konto angemeldet sind? Sie können Zugriff auf den gemeinsamen Terminalbaum und die Projektdateien dieses Arbeitsbereichs anfordern. Nachdem du eine Anfrage genehmigt hast, können sie Dateien ansehen, Dateien und Ordner erstellen, Einträge umbenennen oder entfernen, Git-Status, Diffs und Verlauf einsehen, Änderungen stagen, committen, fetchen, per Fast-Forward pullen und pushen. Außerdem können sie gemeinsame Terminals erstellen, steuern, in der Größe ändern und schließen. Editor-Puffer, Browser-Bereiche, Plugins und von KI gesteuerte Terminals bleiben privat. Das Teilen startet keine Shell; wähle „Terminal erstellen“, um eine zu starten.",
   "Sign in to use remote sharing.": "Melde dich an, um die Remote-Freigabe zu nutzen.",
   "Sharing…": "Wird geteilt…",
   "CLI error or usage limit reached": "CLI-Fehler oder Nutzungslimit erreicht",
@@ -2598,5 +2597,10 @@
   "Left center": "Links mittig",
   "Right center": "Rechts mittig",
   "Confirm the code {code} in your browser to finish sharing.": "Bestätige den Code {code} im Browser, um die Freigabe abzuschließen.",
-  "Connecting the shared workspace. If your browser did not open, share it again.": "Der freigegebene Workspace wird verbunden. Falls sich der Browser nicht geöffnet hat, gib ihn erneut frei."
+  "Connecting the shared workspace. If your browser did not open, share it again.": "Der freigegebene Workspace wird verbunden. Falls sich der Browser nicht geöffnet hat, gib ihn erneut frei.",
+  "Share “{name}” with your other devices signed in to this account? They see this workspace’s running terminals with their output, its AI chats, files and Source Control. They can type in terminals and open new ones, chat, edit files, commit and push. Unsaved editor changes, browser panes and plugins stay private. Stop sharing keeps everything on this device.": "„{name}“ für deine anderen Geräte freigeben, die bei diesem Konto angemeldet sind? Sie sehen die laufenden Terminals dieses Workspaces mit ihrer Ausgabe, seine KI-Chats, Dateien und Source Control. Sie können in Terminals tippen und neue öffnen, chatten, Dateien bearbeiten, committen und pushen. Ungespeicherte Editoränderungen, Browserbereiche und Plugins bleiben privat. Beim Beenden der Freigabe bleibt alles auf diesem Gerät.",
+  "Resume sharing?": "Freigabe fortsetzen?",
+  "These workspaces were shared when Lomi closed: {names}. Share them again with your other devices?": "Diese Workspaces waren freigegeben, als Lomi geschlossen wurde: {names}. Für deine anderen Geräte erneut freigeben?",
+  "Keep private": "Privat lassen",
+  "Resume sharing": "Freigabe fortsetzen"
 }

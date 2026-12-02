@@ -2619,6 +2619,42 @@ impl SharedHost {
         Self::write_bindings(&path, &mut bindings)
     }
 
+    /// The Host keeps every share it was given; this app shares only what its owner kept on
+    /// the list (the launch dialog can decline the rest). Others are unshared before a share.
+    fn unshare_declined(
+        &self,
+        app: &tauri::AppHandle,
+        view: &str,
+        sharing: &str,
+    ) -> Result<(), String> {
+        let mut keep = BTreeSet::new();
+        for id in read_shared_list(app)
+            .iter()
+            .map(String::as_str)
+            .chain([sharing])
+        {
+            if let Ok(id) = lomi_remote_protocol::WorkspaceId::try_from(id.to_owned()) {
+                keep.insert(self.canonical_workspace_id(app, &id)?);
+            }
+        }
+        let LocalResult::Workspaces(all) = self.request(view, LocalCall::Workspaces {})? else {
+            return Err("Local host returned an invalid workspace list.".into());
+        };
+        for workspace in all.0 {
+            if workspace.sharing == LocalSharing::Enabled && !keep.contains(&workspace.workspace_id)
+            {
+                self.request(
+                    view,
+                    LocalCall::Unshare(LocalWorkspaceTarget {
+                        workspace_id: workspace.workspace_id,
+                        operator_intent: Confirmed::Confirmed,
+                    }),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn clear_clients(&self) {
         if let Ok(mut clients) = self.clients.lock() {
             clients.clear();
@@ -3854,6 +3890,7 @@ pub async fn shared_host_set_workspace_sharing(
     terminals: Option<Vec<String>>,
 ) -> Result<LocalWorkspaceSummary, String> {
     trusted_full_window(&window, &webview)?;
+    let local_id = workspace_id.clone();
     let workspace_id = lomi_remote_protocol::WorkspaceId::try_from(workspace_id)
         .map_err(|_| "The desktop workspace ID is invalid.")?;
     let terminals = terminals.unwrap_or_default();
@@ -3866,6 +3903,9 @@ pub async fn shared_host_set_workspace_sharing(
             .lock()
             .map_err(|_| "Local sharing state is unavailable.")?;
         let workspace_id = host.canonical_workspace_id(&app, &workspace_id)?;
+        if shared {
+            host.unshare_declined(&app, &view, &local_id)?;
+        }
         let target = LocalWorkspaceTarget {
             workspace_id,
             operator_intent: Confirmed::Confirmed,
@@ -3879,6 +3919,13 @@ pub async fn shared_host_set_workspace_sharing(
             LocalResult::Workspace(workspace) => workspace,
             _ => return Err("Local host returned an invalid sharing response.".into()),
         };
+        let mut list = read_shared_list(&app);
+        if shared {
+            list.insert(local_id);
+        } else {
+            list.remove(&local_id);
+        }
+        write_shared_list(&app, &list)?;
         if shared {
             adopt_host_terminals(&host, &app, &view, workspace_id, &terminals)?;
         } else {
@@ -3898,6 +3945,51 @@ pub async fn shared_host_set_workspace_sharing(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// Local ids of the workspaces this app shares, kept across restarts so the next launch can
+/// offer to resume them (closing the app stops sharing).
+fn shared_list_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "App data is unavailable.")?
+        .join("shared-workspaces.json"))
+}
+
+fn read_shared_list(app: &tauri::AppHandle) -> BTreeSet<String> {
+    shared_list_path(app)
+        .ok()
+        .and_then(|path| fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn write_shared_list(app: &tauri::AppHandle, list: &BTreeSet<String>) -> Result<(), String> {
+    let bytes = serde_json::to_vec(list).map_err(|error| error.to_string())?;
+    crate::storage_guard::atomic(&shared_list_path(app)?, &bytes)
+}
+
+/// Workspaces shared when the app last closed; reading never starts the Host.
+#[tauri::command]
+pub fn shared_host_resume_candidates(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+) -> Result<Vec<String>, String> {
+    trusted_full_window(&window, &webview)?;
+    Ok(read_shared_list(&app).into_iter().collect())
+}
+
+/// The owner declined resuming: forget the list; the Host unshares them on its next start.
+#[tauri::command]
+pub fn shared_host_forget_shared(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    trusted_full_window(&window, &webview)?;
+    write_shared_list(&app, &BTreeSet::new())
 }
 
 /// Whether the embedded Host runs, i.e. something is shared; never starts it.

@@ -1428,7 +1428,6 @@
   "In tab {title}": "На вкладке {title}",
   "Tab: {title}": "Вкладка: {title}",
   "Share workspace remotely?": "Открыть удалённый доступ к рабочей области?",
-  "Share “{name}” with approved desktop, browser, and mobile windows signed in to this account? They can request access to this workspace’s shared terminal tree and project files. After you approve a request, they can view files, create files and folders, rename or remove entries, inspect Git status, diffs and history, stage changes, commit, fetch, fast-forward pull, and push. They can also create, control, resize, and close shared terminals. Editor buffers, browser panes, plugins, and AI-controlled terminals stay private. Sharing does not start a shell; choose Create terminal to start one.": "Открыть доступ к «{name}» одобренным окнам настольного приложения, браузера и мобильного приложения, выполнившим вход в эту учётную запись? Они смогут запросить доступ к дереву общих терминалов и файлам проекта этой рабочей области. После вашего одобрения запроса они смогут просматривать файлы, создавать файлы и папки, переименовывать и удалять элементы, просматривать состояние Git, diff и историю, добавлять изменения в индекс, делать коммиты, fetch, pull только fast-forward и push. Они также смогут создавать общие терминалы, управлять ими, менять их размер и закрывать их. Буферы редактора, панели браузера, плагины и терминалы под управлением ИИ остаются закрытыми. Общий доступ не запускает оболочку; выберите «Создать терминал», чтобы запустить её.",
   "Sign in to use remote sharing.": "Войдите, чтобы использовать удалённый общий доступ.",
   "Sharing…": "Открытие доступа…",
   "CLI error or usage limit reached": "Ошибка CLI или достигнут лимит использования",
@@ -2666,5 +2665,10 @@
   "Left center": "Слева по центру",
   "Right center": "Справа по центру",
   "Confirm the code {code} in your browser to finish sharing.": "Подтвердите код {code} в браузере, чтобы завершить общий доступ.",
-  "Connecting the shared workspace. If your browser did not open, share it again.": "Подключение общего рабочего пространства. Если браузер не открылся, поделитесь им ещё раз."
+  "Connecting the shared workspace. If your browser did not open, share it again.": "Подключение общего рабочего пространства. Если браузер не открылся, поделитесь им ещё раз.",
+  "Share “{name}” with your other devices signed in to this account? They see this workspace’s running terminals with their output, its AI chats, files and Source Control. They can type in terminals and open new ones, chat, edit files, commit and push. Unsaved editor changes, browser panes and plugins stay private. Stop sharing keeps everything on this device.": "Открыть «{name}» для других ваших устройств, вошедших в эту учётную запись? Они увидят запущенные терминалы этого рабочего пространства с их выводом, чаты ИИ, файлы и Source Control. Они смогут вводить текст в терминалах и открывать новые, общаться в чате, редактировать файлы, делать коммиты и push. Несохранённые изменения в редакторе, панели браузера и плагины остаются приватными. После прекращения общего доступа всё остаётся на этом устройстве.",
+  "Resume sharing?": "Возобновить общий доступ?",
+  "These workspaces were shared when Lomi closed: {names}. Share them again with your other devices?": "Эти рабочие пространства были общими при закрытии Lomi: {names}. Снова открыть их для других ваших устройств?",
+  "Keep private": "Оставить приватными",
+  "Resume sharing": "Возобновить общий доступ"
 }

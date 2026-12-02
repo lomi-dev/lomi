@@ -1428,7 +1428,6 @@
   "In tab {title}": "W karcie {title}",
   "Tab: {title}": "Karta: {title}",
   "Share workspace remotely?": "Udostępnić obszar roboczy zdalnie?",
-  "Share “{name}” with approved desktop, browser, and mobile windows signed in to this account? They can request access to this workspace’s shared terminal tree and project files. After you approve a request, they can view files, create files and folders, rename or remove entries, inspect Git status, diffs and history, stage changes, commit, fetch, fast-forward pull, and push. They can also create, control, resize, and close shared terminals. Editor buffers, browser panes, plugins, and AI-controlled terminals stay private. Sharing does not start a shell; choose Create terminal to start one.": "Udostępnić „{name}” zatwierdzonym oknom desktopowym, przeglądarkowym i mobilnym zalogowanym na to konto? Będą mogły prosić o dostęp do współdzielonego drzewa terminali i plików projektu tego obszaru roboczego. Po zatwierdzeniu żądania będą mogły przeglądać pliki, tworzyć pliki i foldery, zmieniać nazwy lub usuwać wpisy, sprawdzać status Git, diffy i historię, dodawać zmiany do indeksu, tworzyć commity, wykonywać fetch, pull typu fast-forward i push. Będą mogły też tworzyć współdzielone terminale, sterować nimi, zmieniać ich rozmiar i je zamykać. Bufory edytora, panele przeglądarki, wtyczki i terminale sterowane przez AI pozostają prywatne. Udostępnianie nie uruchamia powłoki; wybierz Utwórz terminal, aby ją uruchomić.",
   "Sign in to use remote sharing.": "Zaloguj się, aby korzystać z udostępniania zdalnego.",
   "Sharing…": "Udostępnianie…",
   "CLI error or usage limit reached": "Błąd CLI lub osiągnięto limit użycia",
@@ -2666,5 +2665,10 @@
   "Left center": "Lewo, środek",
   "Right center": "Prawo, środek",
   "Confirm the code {code} in your browser to finish sharing.": "Potwierdź kod {code} w przeglądarce, aby dokończyć udostępnianie.",
-  "Connecting the shared workspace. If your browser did not open, share it again.": "Łączenie udostępnionego obszaru roboczego. Jeśli przeglądarka się nie otworzyła, udostępnij go ponownie."
+  "Connecting the shared workspace. If your browser did not open, share it again.": "Łączenie udostępnionego obszaru roboczego. Jeśli przeglądarka się nie otworzyła, udostępnij go ponownie.",
+  "Share “{name}” with your other devices signed in to this account? They see this workspace’s running terminals with their output, its AI chats, files and Source Control. They can type in terminals and open new ones, chat, edit files, commit and push. Unsaved editor changes, browser panes and plugins stay private. Stop sharing keeps everything on this device.": "Udostępnić „{name}” innym Twoim urządzeniom zalogowanym na to konto? Zobaczą działające terminale tego obszaru roboczego z ich zawartością, czaty AI, pliki i Source Control. Będą mogły pisać w terminalach i otwierać nowe, czatować, edytować pliki, tworzyć commity i robić push. Niezapisane zmiany w edytorze, panele przeglądarki i wtyczki pozostają prywatne. Po zatrzymaniu udostępniania wszystko zostaje na tym urządzeniu.",
+  "Resume sharing?": "Wznowić udostępnianie?",
+  "These workspaces were shared when Lomi closed: {names}. Share them again with your other devices?": "Te obszary robocze były udostępnione, gdy Lomi zostało zamknięte: {names}. Udostępnić je ponownie innym Twoim urządzeniom?",
+  "Keep private": "Pozostaw prywatne",
+  "Resume sharing": "Wznów udostępnianie"
 }

@@ -120,6 +120,10 @@ export default function Workspaces({
       warning: SharedHostDesktopUncertaintyWarning,
     ) => Promise<void>;
     share: (id: string, shared: boolean) => Promise<void>;
+    /** Workspaces shared when the app last closed, offered once at launch. */
+    resumeIds?: string[];
+    resume?: () => Promise<void>;
+    declineResume?: () => Promise<void>;
   };
   activeWorkspaceId?: string;
   activeRoot: string;
@@ -724,6 +728,17 @@ export default function Workspaces({
           onClose={() => setCustomizing(undefined)}
         />
       )}
+      {remote?.resume && remote.declineResume && !!remote.resumeIds?.length && (
+        <ResumeSharingDialog
+          names={projects.flatMap((project) =>
+            project.workspaces
+              .filter((workspace) => remote.resumeIds?.includes(workspace.id))
+              .map((workspace) => workspace.name),
+          )}
+          onResume={remote.resume}
+          onDecline={remote.declineResume}
+        />
+      )}
       {sharingWorkspace && remote && !sharingActive && (
         <StartRemoteSharingDialog
           key={sharingWorkspace.id}
@@ -946,6 +961,60 @@ function WorkspaceOpenItem({
   );
 }
 
+/** Sharing ends when the app closes; at the next launch the owner decides whether to resume. */
+function ResumeSharingDialog({
+  names,
+  onResume,
+  onDecline,
+}: {
+  names: string[];
+  onResume: () => Promise<void>;
+  onDecline: () => Promise<void>;
+}) {
+  const { t } = useT();
+  const decline = useRef<HTMLButtonElement>(null);
+  const descriptionId = useId();
+  return (
+    <Modal
+      className="remote-sharing-dialog"
+      title={t("Resume sharing?")}
+      role="alertdialog"
+      protectTheme
+      descriptionId={descriptionId}
+      initialFocus={decline}
+      onClose={() => void onDecline()}
+    >
+      <div className="dialog-form dialog-layout">
+        <div className="dialog-content">
+          <p id={descriptionId}>
+            {t(
+              "These workspaces were shared when Lomi closed: {names}. Share them again with your other devices?",
+              { names: names.join(", ") },
+            )}
+          </p>
+        </div>
+        <div className="dialog-actions">
+          <button
+            ref={decline}
+            type="button"
+            className="button"
+            onClick={() => void onDecline()}
+          >
+            {t("Keep private")}
+          </button>
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={() => void onResume()}
+          >
+            {t("Resume sharing")}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function StartRemoteSharingDialog({
   workspace,
   available,
@@ -983,7 +1052,7 @@ function StartRemoteSharingDialog({
         <div className="dialog-content">
           <p id={descriptionId}>
             {t(
-              "Share “{name}” with approved desktop, browser, and mobile windows signed in to this account? They can request access to this workspace’s shared terminal tree and project files. After you approve a request, they can view files, create files and folders, rename or remove entries, inspect Git status, diffs and history, stage changes, commit, fetch, fast-forward pull, and push. They can also create, control, resize, and close shared terminals. Editor buffers, browser panes, plugins, and AI-controlled terminals stay private. Sharing does not start a shell; choose Create terminal to start one.",
+              "Share “{name}” with your other devices signed in to this account? They see this workspace’s running terminals with their output, its AI chats, files and Source Control. They can type in terminals and open new ones, chat, edit files, commit and push. Unsaved editor changes, browser panes and plugins stay private. Stop sharing keeps everything on this device.",
               { name: workspace.name },
             )}
             {!signedIn && ` ${t("Sign in to use remote sharing.")}`}
