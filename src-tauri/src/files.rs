@@ -124,7 +124,8 @@ pub async fn list_directory(
 pub async fn validate_directory(window: Window, path: String) -> Result<String, String> {
     main_window(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        directory(&path).map(|path| path.to_string_lossy().into_owned())
+        // Shown to the user and stored as the project path: no `\\?\` prefix on Windows.
+        directory(&path).map(|path| dunce::simplified(&path).to_string_lossy().into_owned())
     })
     .await
     .map_err(|error| error.to_string())?

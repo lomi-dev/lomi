@@ -148,6 +148,15 @@ fn failure_message(stderr: &str, fallback: &str) -> String {
 }
 
 /// Runs a command to completion, killing it after `timeout`.
+/// A missing program (no Git on this computer) is named instead of the OS's "program not found".
+fn spawn_error(error: std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        "Git is not installed on this computer.".into()
+    } else {
+        error.to_string()
+    }
+}
+
 fn run_capture(
     mut command: Command,
     timeout: Duration,
@@ -156,7 +165,7 @@ fn run_capture(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| error.to_string())?;
+        .map_err(spawn_error)?;
     let mut stdout = child.stdout.take().ok_or("missing stdout")?;
     let stderr = child.stderr.take().ok_or("missing stderr")?;
     let out = std::thread::spawn(move || {
@@ -269,7 +278,7 @@ fn target_path(parent: &str, name: &str) -> Result<PathBuf, String> {
 
 fn canonical(target: &Path) -> Result<String, String> {
     std::fs::canonicalize(target)
-        .map(|path| path.to_string_lossy().into_owned())
+        .map(|path| dunce::simplified(&path).to_string_lossy().into_owned())
         .map_err(|error| error.to_string())
 }
 
@@ -324,7 +333,7 @@ fn clone(parent: &str, name: &str, source: CloneSource) -> Result<String, String
             return Err("Another clone is already running.".into());
         }
         CANCELLED.store(false, Ordering::SeqCst);
-        let mut child = command.spawn().map_err(|error| error.to_string())?;
+        let mut child = command.spawn().map_err(spawn_error)?;
         let stderr = child.stderr.take();
         *slot = Some(child);
         stderr
