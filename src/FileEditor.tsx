@@ -30,6 +30,7 @@ import { imagePreviewType, isSvgFile } from "./image-preview";
 import SvgPreview from "./SvgPreview";
 import { useAgentPreview } from "./agent-preview";
 import { useT } from "./i18n";
+import { displayPath } from "./file-path";
 
 const MarkdownPreview = lazy(() => import("./MarkdownPreview"));
 
@@ -187,7 +188,7 @@ function DocumentEditor({
     >
       <header className="editor-heading" data-pane-drag-handle>
         <ResourceIcon path={document.path} size={15} />
-        <span className="editor-path" title={document.path}>
+        <span className="editor-path" title={displayPath(document.path)}>
           {tab.untitled ? tab.title : tab.relative}
           {status.dirty ? " •" : ""}
         </span>

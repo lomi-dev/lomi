@@ -12,6 +12,7 @@ import { basename } from "./model";
 import type { Project } from "./model";
 import { Menu } from "./ui";
 import { useT } from "./i18n";
+import { displayPath } from "./file-path";
 
 export default function ProjectSwitcher({
   projects,
@@ -65,7 +66,9 @@ export default function ProjectSwitcher({
         title={
           selectedRemote
             ? t("Remote workspace on {host}", { host: selectedRemote.hostName })
-            : (project?.path ?? t("Open recent project"))
+            : project
+              ? displayPath(project.path)
+              : t("Open recent project")
         }
         onClick={() => {
           focusLast.current = false;
@@ -155,7 +158,7 @@ export default function ProjectSwitcher({
                       tabIndex={-1}
                       className="menu-item"
                       key={candidate.id}
-                      title={candidate.path}
+                      title={displayPath(candidate.path)}
                       aria-current={
                         candidate.id === project?.id ? "true" : undefined
                       }

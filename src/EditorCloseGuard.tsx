@@ -13,6 +13,7 @@ import { errorMessage } from "./api";
 import { basename } from "./model";
 import { Modal } from "./ui";
 import { t, tp, useT } from "./i18n";
+import { displayPath } from "./file-path";
 
 interface Request {
   documents: CloseDocument[];
@@ -156,7 +157,7 @@ export function useEditorCloseGuard() {
               aria-label={t("Files with unsaved changes")}
             >
               {request.documents.map((document) => (
-                <li key={document.path} title={document.path}>
+                <li key={document.path} title={displayPath(document.path)}>
                   <ResourceIcon path={document.path} size={18} />
                   <span className="editor-unsaved-file">
                     <span className="editor-unsaved-name">

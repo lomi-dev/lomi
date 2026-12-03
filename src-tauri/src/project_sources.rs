@@ -278,7 +278,7 @@ fn target_path(parent: &str, name: &str) -> Result<PathBuf, String> {
 
 fn canonical(target: &Path) -> Result<String, String> {
     std::fs::canonicalize(target)
-        .map(|path| dunce::simplified(&path).to_string_lossy().into_owned())
+        .map(|path| path.to_string_lossy().into_owned())
         .map_err(|error| error.to_string())
 }
 

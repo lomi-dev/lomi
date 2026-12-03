@@ -18,7 +18,7 @@ import { errorMessage, windows } from "./api";
 import { useBackend } from "./workspace-backend";
 import type { FileEntry, GitCommitSummary, GitStatus } from "./api";
 import { basename } from "./model";
-import { isWindowsPath, pathBasename } from "./file-path";
+import { displayPath, isWindowsPath, pathBasename } from "./file-path";
 import { beginFileDrag } from "./file-drag";
 import { IconButton } from "./ui";
 
@@ -646,7 +646,7 @@ function Directory(props: DirectoryProps) {
                   data-git-status={props.gitStatuses.get(
                     gitFilePath(entry.path),
                   )}
-                  title={entry.path}
+                  title={displayPath(entry.path)}
                   aria-expanded={entry.isDirectory ? open : undefined}
                   aria-pressed={selected}
                   aria-description={

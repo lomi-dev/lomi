@@ -60,6 +60,7 @@ import {
   subscribeNotificationSnapshot,
   unreadTerminalPaneIds,
 } from "./notifications";
+import { displayPath } from "./file-path";
 
 const tabItems = (tab: Tab): Array<Tab | LayoutPane> =>
   tab.type === "terminal" ? layoutPanes(tab.layout) : [tab];
@@ -358,8 +359,8 @@ export default function Workspaces({
                     aria-current={
                       workspace.id === activeWorkspaceId ? "true" : undefined
                     }
-                    title={`${workspace.name}\n${project.path}`}
-                    aria-label={`${workspace.name} ${project.path} ${metadata}${shared ? ` ${t("Shared remotely")}` : ""}${hasUnread ? ` ${t("Unread terminal notifications")}` : ""}`}
+                    title={`${workspace.name}\n${displayPath(project.path)}`}
+                    aria-label={`${workspace.name} ${displayPath(project.path)} ${metadata}${shared ? ` ${t("Shared remotely")}` : ""}${hasUnread ? ` ${t("Unread terminal notifications")}` : ""}`}
                     aria-description={metadataTitle}
                     onClick={() => onSelect(project.path, workspace.id)}
                     aria-haspopup="menu"
@@ -408,8 +409,11 @@ export default function Workspaces({
                       {hasUnread && <WorkspaceNotificationDot />}
                     </span>
                     <span className="workspace-folder-row">
-                      <span className="workspace-folder" title={project.path}>
-                        <bdi dir="ltr">{project.path}</bdi>
+                      <span
+                        className="workspace-folder"
+                        title={displayPath(project.path)}
+                      >
+                        <bdi dir="ltr">{displayPath(project.path)}</bdi>
                       </span>
                       {metadata && (
                         <span
@@ -980,8 +984,11 @@ function ResumeSharingDialog({
                   <span className="workspace-name">{workspace.name}</span>
                 </span>
                 <span className="workspace-folder-row">
-                  <span className="workspace-folder" title={project}>
-                    <bdi dir="ltr">{project}</bdi>
+                  <span
+                    className="workspace-folder"
+                    title={displayPath(project)}
+                  >
+                    <bdi dir="ltr">{displayPath(project)}</bdi>
                   </span>
                 </span>
               </li>

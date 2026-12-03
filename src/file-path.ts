@@ -12,6 +12,10 @@ export const normalizePath = (path: string, root = path) =>
     : path
   ).replace(/\/$/, "");
 
+/** A path as shown to people: no Windows `\\?\` prefix, which Rust's canonical paths carry. */
+export const displayPath = (path: string) =>
+  path.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\(?=[a-z]:\\)/i, "");
+
 export const parentPath = (path: string, root = path) =>
   normalizePath(path, root).split("/").slice(0, -1).join("/");
 
