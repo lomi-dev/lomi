@@ -16,7 +16,10 @@ export function sanitizePaste(text: string): string {
 }
 
 /** The directory of a `file://localhost/...` OSC 7 report (Lomi's shell integration); anything else is untrusted. */
-export function osc7Directory(value: string, windowsPaths: boolean): string | null {
+export function osc7Directory(
+  value: string,
+  windowsPaths: boolean,
+): string | null {
   try {
     const url = new URL(value);
     // WHATWG URL folds `file://localhost/` to an empty host, so check the raw prefix too.

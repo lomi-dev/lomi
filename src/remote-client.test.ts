@@ -147,7 +147,10 @@ test("tunnel ops map to open stream answers and raw sends", async () => {
     message: { kind: "claim" },
   });
   assert.deepEqual(calls.at(-1), ["send", 5, 3, [], { kind: "claim" }]);
-  assert.equal(await port.request("acceptHostKey", { hostId: "h", fingerprint: "aaaa" }), true);
+  assert.equal(
+    await port.request("acceptHostKey", { hostId: "h", fingerprint: "aaaa" }),
+    true,
+  );
   assert.deepEqual(calls.at(-1), ["accept", "h", "aaaa"]);
   await assert.rejects(port.request("nope"));
 });

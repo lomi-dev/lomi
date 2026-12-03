@@ -174,7 +174,10 @@ export class NativeCoreClient {
   ensureDevice = (): Promise<unknown> =>
     this.deps.tunnel?.ensureDevice() ?? Promise.resolve();
   acceptHostKey(hostId: string, fingerprint: string): Promise<boolean> {
-    return this.tunnelRequest<boolean>("acceptHostKey", { hostId, fingerprint });
+    return this.tunnelRequest<boolean>("acceptHostKey", {
+      hostId,
+      fingerprint,
+    });
   }
 
   private set(next: NativeCoreState) {

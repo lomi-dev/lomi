@@ -27,29 +27,54 @@ test("maps Host reports to the local activity rules", () => {
   });
   // Codex's lifecycle wins over a busy title; other CLIs ignore OSC 7501.
   assert.equal(
-    remoteCliActivity("codex", agent({ status: "state=idle:app=codex", busy: true })),
+    remoteCliActivity(
+      "codex",
+      agent({ status: "state=idle:app=codex", busy: true }),
+    ),
     null,
   );
   assert.equal(
-    remoteCliActivity("claude", agent({ status: "state=error:app=codex", busy: true })),
+    remoteCliActivity(
+      "claude",
+      agent({ status: "state=error:app=codex", busy: true }),
+    ),
     "working",
   );
   assert.equal(
-    remoteCliActivity("claude", agent({ signal: "777;notify;Lomi;claude;attention" })),
+    remoteCliActivity(
+      "claude",
+      agent({ signal: "777;notify;Lomi;claude;attention" }),
+    ),
     "attention",
   );
   assert.equal(
-    remoteCliActivity("claude", agent({ signal: "777;notify;Lomi;claude;finished", busy: true })),
+    remoteCliActivity(
+      "claude",
+      agent({ signal: "777;notify;Lomi;claude;finished", busy: true }),
+    ),
     null,
   );
-  assert.equal(remoteCliActivity("gemini", agent({ signal: "9;4;2;10" })), "error");
-  assert.equal(remoteCliActivity("gemini", agent({ signal: "9;4;0", busy: true })), "working");
+  assert.equal(
+    remoteCliActivity("gemini", agent({ signal: "9;4;2;10" })),
+    "error",
+  );
+  assert.equal(
+    remoteCliActivity("gemini", agent({ signal: "9;4;0", busy: true })),
+    "working",
+  );
   // Malformed values are ignored as a local terminal ignores them.
-  assert.equal(remoteCliActivity("codex", agent({ status: "state=working" })), null);
+  assert.equal(
+    remoteCliActivity("codex", agent({ status: "state=working" })),
+    null,
+  );
 });
 
 test("counter changes become inbox notifications, never on first sight", () => {
-  const first = agent({ notices: 4, signal: "777;notify;Lomi;claude;attention", signalSeq: 2 });
+  const first = agent({
+    notices: 4,
+    signal: "777;notify;Lomi;claude;attention",
+    signalSeq: 2,
+  });
   assert.deepEqual(remoteAgentNotifications(undefined, first), []);
   assert.deepEqual(remoteAgentNotifications(first, first), []);
   assert.deepEqual(
@@ -60,7 +85,11 @@ test("counter changes become inbox notifications, never on first sight", () => {
     ],
   );
   assert.deepEqual(
-    remoteAgentNotifications(first, { ...first, signal: "777;notify;Lomi;claude;working", signalSeq: 3 }),
+    remoteAgentNotifications(first, {
+      ...first,
+      signal: "777;notify;Lomi;claude;working",
+      signalSeq: 3,
+    }),
     [],
   );
 });

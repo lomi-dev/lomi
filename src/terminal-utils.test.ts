@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { osc7Directory, oscLinkAllowed, sanitizePaste } from "./terminal-utils.ts";
+import {
+  osc7Directory,
+  oscLinkAllowed,
+  sanitizePaste,
+} from "./terminal-utils.ts";
 
 test("paste cannot leave bracketed paste or carry control characters", () => {
   const out = sanitizePaste("a\x1b[201~\nrm -rf x\t\x03\x7f\u0085b");
@@ -8,7 +12,10 @@ test("paste cannot leave bracketed paste or carry control characters", () => {
 });
 
 test("OSC 7 accepts only file://localhost directories", () => {
-  assert.equal(osc7Directory("file://localhost/Users/a%20b", false), "/Users/a b");
+  assert.equal(
+    osc7Directory("file://localhost/Users/a%20b", false),
+    "/Users/a b",
+  );
   assert.equal(osc7Directory("file://obcy-host/etc", false), null);
   assert.equal(osc7Directory("file:///etc", false), null);
   assert.equal(osc7Directory("https://localhost/etc", false), null);
@@ -18,6 +25,12 @@ test("OSC 7 accepts only file://localhost directories", () => {
 test("OSC 8 links need a modifier and http(s)", () => {
   const plain = { ctrlKey: false, metaKey: false };
   assert.equal(oscLinkAllowed(plain, "https://example.com"), false);
-  assert.equal(oscLinkAllowed({ ...plain, metaKey: true }, "https://example.com"), true);
-  assert.equal(oscLinkAllowed({ ...plain, ctrlKey: true }, "file:///etc/passwd"), false);
+  assert.equal(
+    oscLinkAllowed({ ...plain, metaKey: true }, "https://example.com"),
+    true,
+  );
+  assert.equal(
+    oscLinkAllowed({ ...plain, ctrlKey: true }, "file:///etc/passwd"),
+    false,
+  );
 });

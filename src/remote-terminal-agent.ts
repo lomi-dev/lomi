@@ -29,7 +29,9 @@ export interface RemoteTerminalAgent {
 export function remoteProgramStatus(
   agent: RemoteTerminalAgent | null | undefined,
 ): TerminalProgramStatus | null {
-  const status = agent?.status ? parseTerminalProgramStatus(agent.status) : null;
+  const status = agent?.status
+    ? parseTerminalProgramStatus(agent.status)
+    : null;
   return status && status.state !== "clear" ? status : null;
 }
 

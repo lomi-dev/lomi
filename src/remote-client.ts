@@ -30,11 +30,15 @@ export function decodeFrame(frame: ArrayBuffer | Uint8Array): TunnelEvent {
       };
     case FRAME_TERMINAL: {
       // The words start at byte 8 of the frame: viewed in place unless the frame is misaligned.
-      const b = bytes.length >= 16 && (bytes.byteOffset + 8) % 4 === 0 ? bytes : bytes.slice();
+      const b =
+        bytes.length >= 16 && (bytes.byteOffset + 8) % 4 === 0
+          ? bytes
+          : bytes.slice();
       const at = b.byteOffset + 8;
       const n = b.length >= 16 ? new Uint32Array(b.buffer, at, 2)[1] + 2 : 0;
       const end = at + n * 4;
-      if (n < 2 || end > b.byteOffset + b.byteLength) throw new Error("BAD_FRAME");
+      if (n < 2 || end > b.byteOffset + b.byteLength)
+        throw new Error("BAD_FRAME");
       const words = new Uint32Array(b.buffer, at, n);
       return {
         type: "terminal",
