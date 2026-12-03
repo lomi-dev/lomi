@@ -35,6 +35,7 @@ export interface RemoteTerminalView {
 /** Input waiting for the Host's acknowledgement of the previous batch. */
 const INPUT_LIMIT = 64 * 1024;
 const ATTACH_RETRIES = 3;
+const STALL_MS = 1000;
 const encoder = new TextEncoder();
 const errorCode = (error: unknown) =>
   error instanceof Error && /^[A-Z][A-Z0-9_]{0,79}$/.test(error.message)
@@ -59,6 +60,9 @@ export class RemoteTerminal {
   private claimRetries = 0;
   private reset = true;
   private frame = 0;
+  /** Since when this view's own size has not reached the Host's grid; past `STALL_MS` it paints anyway. */
+  private stalledSince?: number;
+  private stallTimer?: ReturnType<typeof setTimeout>;
   private writing = false;
   private dirty = false;
   private focused = false;
@@ -158,6 +162,7 @@ export class RemoteTerminal {
     this.disposed = true;
     this.generation++;
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.stallTimer);
     this.unsubscribe();
     this.dropInput();
     const channel = this.channel;
@@ -317,13 +322,20 @@ export class RemoteTerminal {
     if (terminal.cols !== grid.cols || terminal.rows !== grid.rows) {
       // This view's own size is on its way to the Host: keep the last frame rather than
       // squeezing xterm back to the old grid every frame (that flickers). `fitted` paints again.
-      if (!scaled) {
+      // If the size never arrives (the resize was refused), paint the Host's grid after a moment
+      // instead of freezing on the last frame.
+      const now = performance.now();
+      this.stalledSince ??= now;
+      if (!scaled && now - this.stalledSince < STALL_MS) {
         this.dirty = true;
+        clearTimeout(this.stallTimer);
+        this.stallTimer = setTimeout(() => this.schedule(), STALL_MS);
         return;
       }
       terminal.resize(Math.max(2, grid.cols), Math.max(1, grid.rows));
       this.reset = true;
     }
+    this.stalledSince = undefined;
     if (this.reset) {
       terminal.reset();
       this.painter = new GridPainter();
