@@ -1094,9 +1094,11 @@ function RemoteNotifications({
       void reportAppNotification({ title: t("Remote sharing"), body: error });
   }, [error]);
   const warnings = remote?.uncertaintyWarnings;
-  const acknowledge = remote?.acknowledgeUncertaintyWarning;
+  // A new function every render: read through a ref so only new warnings re-show toasts.
+  const acknowledge = useRef(remote?.acknowledgeUncertaintyWarning);
+  acknowledge.current = remote?.acknowledgeUncertaintyWarning;
   useEffect(() => {
-    if (!warnings || !acknowledge) return;
+    if (!warnings) return;
     for (const warning of warnings)
       showToast({
         id: `remote-uncertain-${warning.operationId}:${warning.requestHash}`,
@@ -1108,10 +1110,10 @@ function RemoteNotifications({
           {
             label: t("Acknowledge"),
             primary: true,
-            run: () => acknowledge(warning),
+            run: () => acknowledge.current?.(warning),
           },
         ],
       });
-  }, [warnings, acknowledge]);
+  }, [warnings]);
   return null;
 }

@@ -37,10 +37,16 @@ const publish = () => {
 export function showToast(toast: Toast) {
   clearTimeout(timers.get(toast.id));
   timers.delete(toast.id);
-  toasts = [toast, ...toasts.filter((item) => item.id !== toast.id)].slice(
-    0,
-    MAX_TOASTS,
-  );
+  toasts = [toast, ...toasts.filter((item) => item.id !== toast.id)];
+  // Over the limit the oldest closable toasts go the way a dismissal does; one that waits for
+  // an answer (not dismissible) is never pushed out.
+  const evicted: Toast[] = [];
+  for (let i = toasts.length - 1; toasts.length > MAX_TOASTS && i > 0; i--)
+    if (toasts[i].dismissible !== false) evicted.push(...toasts.splice(i, 1));
+  for (const item of evicted) {
+    clearTimeout(timers.get(item.id));
+    timers.delete(item.id);
+  }
   const timeout = toast.timeout ?? (toast.actions?.length ? 0 : 6000);
   if (timeout > 0)
     timers.set(
@@ -48,6 +54,7 @@ export function showToast(toast: Toast) {
       setTimeout(() => dismissToast(toast.id), timeout),
     );
   publish();
+  for (const item of evicted) item.onClose?.();
 }
 
 export function dismissToast(id: string) {

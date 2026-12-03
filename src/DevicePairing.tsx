@@ -134,12 +134,17 @@ export function DeviceApprovalCenter() {
           shown.delete(circuit);
           dismissToast(toastId(circuit));
         }
+      // While the code dialog is open the request is being answered; a toast would repeat it.
+      if (request) return;
       for (const item of pending) {
         if (shown.has(item.circuit)) continue;
         shown.add(item.circuit);
         showToast({
           id: toastId(item.circuit),
           kind: "attention",
+          // Any way the toast goes (an action, the dialog cancelled, a failed deny) lets the next
+          // poll show it again while the device still waits.
+          onClose: () => shown.delete(item.circuit),
           title:
             item.reason === "control"
               ? t("{name} asks for control", { name: item.deviceName })
