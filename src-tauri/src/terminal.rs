@@ -1196,7 +1196,16 @@ pub async fn close_terminal(
 ) -> Result<(), String> {
     main_window(&window)?;
     let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || state.close(&id))
+    let app = window.app_handle().clone();
+    let view = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some((session, _)) = state.session_ids(&id) {
+            if let Err(error) = crate::shared_host::close_shared_session(&app, &view, session) {
+                eprintln!("lomi: shared terminal close: {error}");
+            }
+        }
+        state.close(&id)
+    })
         .await
         .map_err(|error| error.to_string())?
 }

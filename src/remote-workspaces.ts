@@ -47,6 +47,11 @@ export function useRemoteWorkspaces(
     workspaceId: string,
     terminals: UnshownHostTerminal[],
   ) => void = () => {},
+  /** Closes tabs whose terminals ended: a shared workspace keeps no dead tab. */
+  closeEndedTerminals: (
+    workspaceId: string,
+    paneIds: string[],
+  ) => void = () => {},
 ) {
   const [state, setState] = useState<RemoteState>();
   const [error, setError] = useState("");
@@ -226,14 +231,19 @@ export function useRemoteWorkspaces(
           const id =
             localByCanonical.get(workspace.workspaceId) ??
             workspace.workspaceId;
-          // Terminals opened here after sharing started are shared too.
           if (!legacyHost) {
-            const local = workspaceTerminals(id);
-            if (local.length > 0)
-              await api("shared_host_adopt_terminals", {
-                workspaceId: id,
-                terminals: local,
-              });
+            // A terminal closed on another device ended here too: close its tab.
+            const ended = workspacePanes(id).filter(
+              (pane) =>
+                runningTerminal(pane)?.getSnapshot().status === "exited",
+            );
+            if (ended.length > 0) closeEndedTerminals(id, ended);
+            // Terminals opened here after sharing started are shared too; the Host also
+            // drops panes whose shell ended.
+            await api("shared_host_adopt_terminals", {
+              workspaceId: id,
+              terminals: workspaceTerminals(id),
+            });
           }
           const unshown = (await sharedHostUnshownTerminals(id)).filter(
             (terminal) => !openedHostSessions.has(terminal.sessionId),
@@ -267,17 +277,23 @@ export function useRemoteWorkspaces(
     _session,
     relocateWorkspaceRoot,
     openHostTerminals,
+    closeEndedTerminals,
   ]);
 
-  /** Native ids of the workspace's running terminal panes. */
-  const workspaceTerminals = (workspaceId: string) =>
+  /** Pane ids of the workspace's terminal tabs. */
+  const workspacePanes = (workspaceId: string) =>
     (
       current.current?.projects
         .flatMap((project) => project.workspaces)
         .find((workspace) => workspace.id === workspaceId)?.tabs ?? []
     )
       .flatMap((tab) => (tab.type === "terminal" ? panes(tab.layout) : []))
-      .flatMap((pane) => runningTerminal(pane.id)?.sessionId ?? []);
+      .map((pane) => pane.id);
+  /** Native ids of the workspace's running terminal panes. */
+  const workspaceTerminals = (workspaceId: string) =>
+    workspacePanes(workspaceId).flatMap(
+      (pane) => runningTerminal(pane)?.sessionId ?? [],
+    );
 
   const share = async (workspaceId: string, shared: boolean) => {
     if (!available) return;

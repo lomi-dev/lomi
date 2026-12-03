@@ -4467,6 +4467,96 @@ fn random_16() -> [u8; 16] {
 
 /// Records this app's running terminals (frontend ids) in the shared Host workspace, keeping
 /// their sessions and output; terminals the Host already shows are skipped.
+/// A tab closed here: the embedded Host closes its pane first (that also stops the shared
+/// session), so other devices lose the terminal too instead of keeping a dead pane. A session
+/// the Host does not know, or a Host that is not running, is left to the local close.
+pub(crate) fn close_shared_session(
+    app: &tauri::AppHandle,
+    view: &str,
+    session: lomi_remote_protocol::TerminalSessionId,
+) -> Result<(), String> {
+    use lomi_remote_protocol::rpc::{TerminalLayout, TerminalPane};
+    fn with_session(
+        layout: &TerminalLayout,
+        id: lomi_remote_protocol::TerminalSessionId,
+    ) -> Option<&TerminalPane> {
+        match layout {
+            TerminalLayout::Pane { pane } => pane
+                .session
+                .as_ref()
+                .is_some_and(|s| s.session_id == id)
+                .then_some(pane),
+            TerminalLayout::Split { first, second, .. } => {
+                with_session(first, id).or_else(|| with_session(second, id))
+            }
+        }
+    }
+    let host = app.state::<SharedHost>().inner().clone();
+    let _sharing = host
+        .sharing
+        .lock()
+        .map_err(|_| "Local sharing state is unavailable.")?;
+    if !app.state::<crate::embedded_host::EmbeddedHost>().running() {
+        return Ok(());
+    }
+    let LocalResult::Workspaces(all) = host.request(view, LocalCall::Workspaces {})? else {
+        return Err("Local host returned an invalid workspace list.".into());
+    };
+    for workspace in all.0 {
+        let state = match host.request(
+            view,
+            LocalCall::WorkspaceInspect(LocalWorkspaceRead {
+                workspace_id: workspace.workspace_id,
+            }),
+        )? {
+            LocalResult::WorkspaceState(state) => *state,
+            _ => return Err("Local host returned an invalid workspace.".into()),
+        };
+        let Some(pane) = state
+            .tabs
+            .0
+            .iter()
+            .find_map(|tab| with_session(&tab.layout, session))
+        else {
+            continue;
+        };
+        return close_host_pane(&host, view, &state, pane);
+    }
+    Ok(())
+}
+
+fn close_host_pane(
+    host: &SharedHost,
+    view: &str,
+    state: &lomi_remote_protocol::rpc::WorkspaceState,
+    pane: &lomi_remote_protocol::rpc::TerminalPane,
+) -> Result<(), String> {
+    let call = RpcCall::TerminalClose(lomi_remote_protocol::rpc::TerminalCloseParams {
+        mutation: lomi_remote_protocol::MutationContext {
+            operation_id: OperationId::from_bytes(random_16())
+                .map_err(|_| "The terminal operation ID is invalid.")?,
+            context: state.context.clone(),
+            expected_revision: state.domain_revision,
+        },
+        pane_id: pane.pane_id,
+        expected_session: pane.session.clone(),
+    });
+    let request_id = random_16().iter().map(|b| format!("{b:02x}")).collect();
+    match host.request(
+        view,
+        LocalCall::Rpc(Box::new(host_rpc_request(request_id, call)?)),
+    )? {
+        LocalResult::Rpc(reply) => match *reply {
+            RpcResponse::Error { error, .. } => Err(format!(
+                "The shared terminal was not closed ({:?}).",
+                error.code()
+            )),
+            _ => Ok(()),
+        },
+        _ => Err("Local host returned an invalid terminal response.".into()),
+    }
+}
+
 fn adopt_host_terminals(
     host: &SharedHost,
     app: &tauri::AppHandle,
@@ -4482,6 +4572,32 @@ fn adopt_host_terminals(
             }
             TerminalLayout::Split { first, second, .. } => shows(first, id) || shows(second, id),
         }
+    }
+    fn ended(layout: &TerminalLayout) -> Option<&lomi_remote_protocol::rpc::TerminalPane> {
+        use lomi_remote_protocol::rpc::PaneState;
+        match layout {
+            TerminalLayout::Pane { pane } => matches!(
+                pane.state,
+                PaneState::Exited | PaneState::Stopped | PaneState::Lost
+            )
+            .then_some(pane),
+            TerminalLayout::Split { first, second, .. } => ended(first).or_else(|| ended(second)),
+        }
+    }
+    // Every terminal here is a tab; a pane whose shell ended (or that a restart left behind)
+    // has none, so other devices must not keep showing it. Bounded by the Host's tab limit.
+    for _ in 0..64 {
+        let state = match host.request(
+            view,
+            LocalCall::WorkspaceInspect(LocalWorkspaceRead { workspace_id }),
+        )? {
+            LocalResult::WorkspaceState(state) => *state,
+            _ => return Err("Local host returned an invalid workspace.".into()),
+        };
+        let Some(pane) = state.tabs.0.iter().find_map(|tab| ended(&tab.layout)) else {
+            break;
+        };
+        close_host_pane(host, view, &state, pane)?;
     }
     let local = app.state::<crate::terminal::Terminals>();
     for terminal in terminals {

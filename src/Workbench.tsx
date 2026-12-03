@@ -759,6 +759,41 @@ export default function Workbench() {
       }),
     [defaultProfileId, setSession],
   );
+  const closeEndedTerminals = useCallback(
+    (workspaceId: string, paneIds: string[]) => {
+      const ended = new Set(paneIds);
+      const state = currentSession.current;
+      const project = state?.projects.find((candidate) =>
+        candidate.workspaces.some((workspace) => workspace.id === workspaceId),
+      );
+      const workspace = project?.workspaces.find(
+        (candidate) => candidate.id === workspaceId,
+      );
+      if (!project || !workspace) return;
+      const tabs = workspace.tabs.filter(
+        (tab) =>
+          tab.type === "terminal" &&
+          panes(tab.layout).every((pane) => ended.has(pane.id)),
+      );
+      if (tabs.length === 0) return;
+      closeTerminals(
+        tabs.flatMap((tab) =>
+          tab.type === "terminal" ? panes(tab.layout).map((p) => p.id) : [],
+        ),
+        workspaceId,
+        workspaceBackend,
+      );
+      const ids = new Set(tabs.map((tab) => tab.id));
+      setSession(
+        (current) =>
+          current &&
+          updateWorkspace(current, workspaceId, (workspace) =>
+            removeTabs(workspace, ids, project.path, defaultProfileId),
+          ),
+      );
+    },
+    [defaultProfileId, setSession, workspaceBackend],
+  );
   const remoteWorkspaces = useRemoteWorkspaces(
     session,
     currentSession,
@@ -768,6 +803,7 @@ export default function Workbench() {
     remoteSignedIn,
     remoteAuth?.user?.id,
     openHostTerminals,
+    closeEndedTerminals,
   );
   const applySharedHostWorkspaceState = useCallback(
     async (
