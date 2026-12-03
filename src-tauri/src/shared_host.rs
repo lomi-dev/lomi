@@ -4465,8 +4465,6 @@ fn random_16() -> [u8; 16] {
     bytes
 }
 
-/// Records this app's running terminals (frontend ids) in the shared Host workspace, keeping
-/// their sessions and output; terminals the Host already shows are skipped.
 /// A tab closed here: the embedded Host closes its pane first (that also stops the shared
 /// session), so other devices lose the terminal too instead of keeping a dead pane. A session
 /// the Host does not know, or a Host that is not running, is left to the local close.
@@ -4557,6 +4555,8 @@ fn close_host_pane(
     }
 }
 
+/// Records this app's running terminals (frontend ids) in the shared Host workspace, keeping
+/// their sessions and output; terminals the Host already shows are skipped.
 fn adopt_host_terminals(
     host: &SharedHost,
     app: &tauri::AppHandle,
@@ -4597,7 +4597,12 @@ fn adopt_host_terminals(
         let Some(pane) = state.tabs.0.iter().find_map(|tab| ended(&tab.layout)) else {
             break;
         };
-        close_host_pane(host, view, &state, pane)?;
+        // A pane that cannot be closed now (a concurrent change) is retried on the next refresh;
+        // it must not keep this app's new terminals from being shared.
+        if let Err(error) = close_host_pane(host, view, &state, pane) {
+            eprintln!("lomi: could not close an ended Host pane: {error}");
+            break;
+        }
     }
     let local = app.state::<crate::terminal::Terminals>();
     for terminal in terminals {

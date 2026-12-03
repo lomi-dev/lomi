@@ -949,6 +949,8 @@ fn read_output(
     let mut code = None;
     // Starts from the size this app gave the session, not a later read that could miss a change.
     let mut size = session.flow.lock().ok().and_then(|flow| flow.owner_size);
+    // The view shows a size set elsewhere: a return to this app's own size must be reported too.
+    let mut foreign = false;
     while let Some(event) = tap.recv() {
         let bytes = match event {
             OwnerEvent::Data(bytes) => bytes,
@@ -982,7 +984,9 @@ fn read_output(
                 .map(|state| (state.cols, state.rows));
             if now.is_some() && now != size {
                 size = now;
-                if now != flow.owner_size {
+                let reported = now != flow.owner_size || foreign;
+                foreign = now != flow.owner_size;
+                if reported {
                     if let Some((cols, rows)) = now {
                         #[cfg(debug_assertions)]
                         eprintln!(
@@ -990,9 +994,8 @@ fn read_output(
                             flow.owner_size
                         );
                         let size = format!(r#"{{"cols":{cols},"rows":{rows}}}"#);
-                        let _ = output.send(Response::new(
-                            tauri::ipc::InvokeResponseBody::Json(size),
-                        ));
+                        let _ =
+                            output.send(Response::new(tauri::ipc::InvokeResponseBody::Json(size)));
                     }
                 }
             }
@@ -1237,8 +1240,8 @@ pub async fn close_terminal(
         }
         state.close(&id)
     })
-        .await
-        .map_err(|error| error.to_string())?
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -1581,6 +1584,56 @@ mod local_runtime_tests {
         assert_eq!(output.matches("<size").count(), 1, "{output}");
         let reported = output.find(r#"<size {"cols":90,"rows":30}>"#).unwrap();
         assert!(reported < output.rfind("30 90").unwrap(), "{output}");
+    }
+
+    #[test]
+    fn a_return_to_the_own_size_after_another_device_is_reported() {
+        let terminal = start_local_shell();
+        let (rows, cols) = size(101, 41).unwrap();
+        terminal
+            .terminals
+            .get("local-terminal")
+            .unwrap()
+            .resize(rows, cols)
+            .unwrap();
+        let (id, epoch) = terminal.terminals.session_ids("local-terminal").unwrap();
+        let service = terminal.terminals.service();
+        service.owner_resize(id, epoch, 30, 90).unwrap();
+        terminal
+            .terminals
+            .write("local-terminal", "stty size\n")
+            .unwrap();
+        // Wait until the foreign size was drawn, then the other device goes back to this size.
+        let mut seen = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !String::from_utf8_lossy(&seen).contains("30 90") {
+            match terminal
+                .events
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("no foreign size output")
+            {
+                Event::Output(bytes) => {
+                    terminal
+                        .terminals
+                        .acknowledge("local-terminal", bytes.len());
+                    seen.extend(bytes);
+                }
+                Event::Size(json) => seen.extend(format!("<size {json}>").into_bytes()),
+                Event::Exited(_) => panic!("exited early"),
+            }
+        }
+        service.owner_resize(id, epoch, 41, 101).unwrap();
+        terminal
+            .terminals
+            .write("local-terminal", "stty size; exit 0\n")
+            .unwrap();
+        let (bytes, _) = drain(&terminal);
+        seen.extend(bytes);
+        let output = String::from_utf8_lossy(&seen);
+        let back = output
+            .find(r#"<size {"cols":101,"rows":41}>"#)
+            .expect(&output);
+        assert!(back < output.rfind("41 101").unwrap(), "{output}");
     }
 
     #[test]
