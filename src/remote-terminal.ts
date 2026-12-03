@@ -26,8 +26,10 @@ export interface RemoteTerminalView {
     error?: string,
   ): void;
   report(message: string): void;
-  /** Fits xterm to its container; a changed size is sent through `resize`. */
-  fit(): void;
+  /** The Host grid's size: this view's own, or another device's that the pane scales (true). */
+  adoptSize(size: { cols: number; rows: number }): boolean;
+  /** This device sizes the terminal: its pane's size is sent through `resize`. */
+  takeSize(): void;
 }
 
 /** Input waiting for the Host's acknowledgement of the previous batch. */
@@ -61,6 +63,7 @@ export class RemoteTerminal {
   private dirty = false;
   private focused = false;
   private controlled = false;
+  private wantSize = false;
   private claiming = false;
   private exited = false;
   private attempts = 0;
@@ -129,14 +132,25 @@ export class RemoteTerminal {
     void this.pump();
   }
 
+  /** Whether this view may size the terminal now; without control it claims and asks later. */
+  requestSize() {
+    if (this.controlled) return true;
+    this.wantSize = true;
+    void this.claim();
+    return false;
+  }
+
+  /** Sends this view's size; false without control (the Host's size stays). */
   resize(cols: number, rows: number) {
-    if (!this.channel || !this.controlled) return;
+    if (!this.channel || !this.controlled) return false;
     void this.channel.resize(cols, rows).catch(() => {});
+    return true;
   }
 
   /** xterm was fitted to its container: without control the Host's size stays, so its grid is painted again. */
   fitted() {
-    if (!this.controlled) this.schedule();
+    this.reset = true;
+    this.schedule();
   }
 
   dispose() {
@@ -298,14 +312,20 @@ export class RemoteTerminal {
     const grid = this.model.snapshot();
     if (grid.cols < 1 || grid.rows < 1) return;
     const terminal = this.view.terminal;
-    if (
-      this.reset ||
-      terminal.cols !== grid.cols ||
-      terminal.rows !== grid.rows
-    ) {
+    // The grid keeps the size its sizing device gave it; this pane scales it to fit.
+    const scaled = this.view.adoptSize({ cols: grid.cols, rows: grid.rows });
+    if (terminal.cols !== grid.cols || terminal.rows !== grid.rows) {
+      // This view's own size is on its way to the Host: keep the last frame rather than
+      // squeezing xterm back to the old grid every frame (that flickers). `fitted` paints again.
+      if (!scaled) {
+        this.dirty = true;
+        return;
+      }
+      terminal.resize(Math.max(2, grid.cols), Math.max(1, grid.rows));
+      this.reset = true;
+    }
+    if (this.reset) {
       terminal.reset();
-      if (terminal.cols !== grid.cols || terminal.rows !== grid.rows)
-        terminal.resize(Math.max(2, grid.cols), Math.max(1, grid.rows));
       this.painter = new GridPainter();
       this.reset = false;
     }
@@ -340,8 +360,12 @@ export class RemoteTerminal {
       }
       this.controlled = true;
       this.setInput();
-      // The Host takes this view's size once it controls the terminal.
-      this.view.fit();
+      // Only a user act moves the size here; a claim made again after another device took
+      // control must not take the size back, or the two devices ping-pong.
+      if (this.wantSize) {
+        this.wantSize = false;
+        this.view.takeSize();
+      }
     } catch {
       // A refused or lost claim leaves the pane read-only; focus claims again.
     } finally {

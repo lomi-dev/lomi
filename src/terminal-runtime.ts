@@ -238,6 +238,21 @@ export class TerminalRuntime {
   private input = Promise.resolve();
   private pasteOutput?: string[];
   private pendingResize?: { cols: number; rows: number };
+  /** Size another device gave this shared terminal: the pane shows that grid scaled to fit. */
+  private foreign?: { cols: number; rows: number };
+  /** Size this view last gave its terminal. */
+  private ownSize?: { cols: number; rows: number };
+  /** Until then, grids drawn before this view's own size arrived do not take the size back. */
+  private ownSizeSince = 0;
+  private deferredSize?: ReturnType<typeof setTimeout>;
+  private forceResize = false;
+  /** The normal font's grid for a pane size: scaled fonts are derived from it, never measured. */
+  private baseFit?: {
+    cols: number;
+    rows: number;
+    width: number;
+    height: number;
+  };
   private resizing = false;
   private unacknowledged = 0;
   private controlStreamSequence = 0n;
@@ -530,7 +545,8 @@ export class TerminalRuntime {
           this.update({ status, error: error ?? null });
         },
         report: reportError,
-        fit: () => this.scheduleFit(),
+        adoptSize: (size) => this.adoptSize(size),
+        takeSize: () => this.takeSize(),
       });
     if (this.remote) this.observeRemoteAgent(remoteAgents.get(paneId));
   }
@@ -544,6 +560,7 @@ export class TerminalRuntime {
       this.terminal.options.fontFamily = `${appearance.fontFamily} `;
     }
     this.terminal.options = appearance;
+    this.baseFit = undefined;
     this.searchAddon.clearDecorations();
     if (this.snapshot.searchOpen && this.lastSearch)
       this.find(...this.lastSearch);
@@ -737,6 +754,27 @@ export class TerminalRuntime {
     if (!this.opened) {
       this.terminal.open(this.host);
       this.opened = true;
+      // The device the user last acted on sizes a shared terminal. Only real input counts:
+      // programmatic focus or replies xterm sends for the program never move the size.
+      let pointer = { x: NaN, y: NaN };
+      const activity = (event: Event) => {
+        if (!event.isTrusted) return;
+        // WebKit also reports a "move" when content changes under a resting cursor (as a
+        // rescale here does); only a cursor that really moved counts.
+        if (event instanceof PointerEvent && event.type === "pointermove") {
+          const moved =
+            Math.abs(event.screenX - pointer.x) > 2 ||
+            Math.abs(event.screenY - pointer.y) > 2;
+          pointer = { x: event.screenX, y: event.screenY };
+          if (!moved) return;
+        }
+        this.takeSize();
+      };
+      for (const type of ["pointerdown", "pointermove", "wheel", "keydown"])
+        this.host.addEventListener(type, activity, {
+          capture: true,
+          passive: true,
+        });
     }
     const generation = ++this.rendererGeneration;
     this.rendererPromise = this.initializeWebgl(generation);
@@ -921,14 +959,33 @@ export class TerminalRuntime {
       this.host.clientHeight < 20
     )
       return;
+    if (this.foreign) {
+      this.fitForeign(this.foreign);
+      return;
+    }
+    const base = terminalAppearance().fontSize;
+    if (base !== undefined && this.terminal.options.fontSize !== base) {
+      // Back from a scaled font: fit on the next frame, once the renderer measured it again.
+      this.terminal.options.fontSize = base;
+      this.scheduleFit();
+      return;
+    }
     const before = `${this.terminal.cols}:${this.terminal.rows}`;
     this.fitAddon.fit();
+    this.baseFit = {
+      cols: this.terminal.cols,
+      rows: this.terminal.rows,
+      width: this.host.clientWidth,
+      height: this.host.clientHeight,
+    };
     // Resizing the DOM renderer rounds its canvas width again, which can free one more column.
     if (!this.webgl && before !== `${this.terminal.cols}:${this.terminal.rows}`)
       this.fitAddon.fit();
+    const force = this.forceResize;
+    this.forceResize = false;
     if (
       this.snapshot.status === "running" &&
-      before !== `${this.terminal.cols}:${this.terminal.rows}`
+      (force || before !== `${this.terminal.cols}:${this.terminal.rows}`)
     ) {
       this.pendingResize = {
         cols: this.terminal.cols,
@@ -937,6 +994,85 @@ export class TerminalRuntime {
       void this.resize();
       this.remote?.fitted();
     }
+  }
+
+  /**
+   * Shows a grid another device sized: xterm keeps that grid and the font scales so it fits
+   * this pane. Cell size follows the font about linearly; a frame later the fit is checked again.
+   */
+  private fitForeign(grid: { cols: number; rows: number }) {
+    const terminal = this.terminal;
+    if (terminal.cols !== grid.cols || terminal.rows !== grid.rows) {
+      terminal.resize(Math.max(2, grid.cols), Math.max(1, grid.rows));
+      this.remote?.fitted();
+    }
+    const base = terminalAppearance().fontSize ?? 14;
+    let fit = this.baseFit;
+    if (!fit) {
+      // Measure this pane once at the normal font; a renderer measures a changed font late.
+      if (terminal.options.fontSize !== base) {
+        terminal.options.fontSize = base;
+        this.scheduleFit();
+        return;
+      }
+      const proposed = this.fitAddon.proposeDimensions();
+      if (!proposed?.cols || !proposed.rows) return;
+      fit = this.baseFit = {
+        cols: proposed.cols,
+        rows: proposed.rows,
+        width: this.host.clientWidth,
+        height: this.host.clientHeight,
+      };
+    }
+    // One step from the normal font's grid for this pane's size, a little under so rounded
+    // cells never overflow the pane. No measuring after the change, so nothing oscillates.
+    const cols = (fit.cols * this.host.clientWidth) / fit.width;
+    const rows = (fit.rows * this.host.clientHeight) / fit.height;
+    const scale = Math.min(cols / grid.cols, rows / grid.rows) * 0.97;
+    const target = Math.min(
+      base * 1.5,
+      Math.max(4, Math.floor(base * scale * 4) / 4),
+    );
+    if (terminal.options.fontSize !== target)
+      terminal.options.fontSize = target;
+  }
+
+  /** The terminal's size as another device set it; equal to this view's own size it is ours. */
+  adoptSize(size: { cols: number; rows: number }): boolean {
+    if (size.cols < 1 || size.rows < 1) return false;
+    const own = this.ownSize;
+    const ours = own?.cols === size.cols && own.rows === size.rows;
+    if (ours) this.ownSizeSince = 0;
+    else {
+      const wait = this.ownSizeSince + 1500 - performance.now();
+      if (wait > 0) {
+        // Still the size from before this view took it; a real later change is applied then.
+        clearTimeout(this.deferredSize);
+        this.deferredSize = setTimeout(() => this.adoptSize(size), wait);
+        return false;
+      }
+    }
+    clearTimeout(this.deferredSize);
+    const same =
+      this.foreign?.cols === size.cols && this.foreign.rows === size.rows;
+    if (ours ? !this.foreign : same) return !ours;
+    this.foreign = ours ? undefined : size;
+    if (this.attached && this.rendererReady) this.synchronizeLayoutFit();
+    // A hidden pane still parses output drawn for this size.
+    else if (this.foreign && !this.remote)
+      this.terminal.resize(Math.max(2, size.cols), Math.max(1, size.rows));
+    return !ours;
+  }
+
+  /** This device sizes the terminal again (click or typing): its pane's own size is sent. */
+  takeSize() {
+    if (!this.foreign || this.disposed) return;
+    // A remote view needs the control lease first; it calls back here once it has it.
+    if (this.remote && !this.remote.requestSize()) return;
+    this.foreign = undefined;
+    this.ownSizeSince = performance.now();
+    this.forceResize = true;
+    this.scheduleFit();
   }
 
   private async resize() {
@@ -951,9 +1087,14 @@ export class TerminalRuntime {
         const size = this.pendingResize;
         this.pendingResize = undefined;
         try {
-          if (this.remote) this.remote.resize(size.cols, size.rows);
-          else if (this.hostBinding) await this.resizeSharedHost(size);
-          else await api("resize_terminal", { id: this.sessionId, ...size });
+          if (this.remote) {
+            if (this.remote.resize(size.cols, size.rows)) this.ownSize = size;
+          } else if (this.hostBinding) await this.resizeSharedHost(size);
+          else {
+            // Before the reply: the backend may report this size while the call is in flight.
+            this.ownSize = size;
+            await api("resize_terminal", { id: this.sessionId, ...size });
+          }
         } catch (error) {
           if (!this.disposed && this.snapshot.status === "running")
             reportError(errorMessage(error));
@@ -1013,9 +1154,16 @@ export class TerminalRuntime {
         }
         return;
       }
-      const output = new Channel<ArrayBuffer>();
+      const output = new Channel<
+        ArrayBuffer | { cols: number; rows: number }
+      >();
       output.onmessage = (data) => {
         if (this.disposed) return;
+        // A JSON message: another device resized this shared session.
+        if (!(data instanceof ArrayBuffer)) {
+          this.adoptSize(data);
+          return;
+        }
         const bytes = new Uint8Array(data);
         if (!bytes.length) {
           this.eof = true;
@@ -1040,6 +1188,7 @@ export class TerminalRuntime {
       };
       try {
         const requestedCwd = this.snapshot.cwd;
+        this.ownSize = { cols: this.terminal.cols, rows: this.terminal.rows };
         const started = await api<{
           cwd: string;
           accountId?: string | null;
@@ -1733,6 +1882,7 @@ export class TerminalRuntime {
   }
 
   private async writeInput(data: string, human = true) {
+    if (human) this.takeSize();
     if (this.remote) {
       this.remote.write(data);
       return;
@@ -1971,6 +2121,7 @@ export class TerminalRuntime {
     this.host.removeEventListener("paste", this.onPaste, true);
     this.detach();
     clearTimeout(this.ackTimer);
+    clearTimeout(this.deferredSize);
     this.listeners.clear();
     this.terminal.dispose();
     if (this.hostBinding || this.remote) return;

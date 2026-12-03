@@ -31,6 +31,8 @@ pub mod clipboard;
 struct Flow {
     pending: usize,
     closed: bool,
+    /// The size this app last gave the session (columns, rows); any other is another device's.
+    owner_size: Option<(usize, usize)>,
     #[cfg(unix)]
     control: Option<Arc<Mutex<TerminalControl>>>,
     #[cfg(unix)]
@@ -72,6 +74,8 @@ impl Session {
         self.service
             .owner_resize(self.id, self.epoch, rows, cols)
             .map_err(|error| format!("Cannot resize the terminal: {error:?}"))?;
+        let mut flow = flow;
+        flow.owner_size = Some((cols.into(), rows.into()));
         drop(flow);
         Ok(())
     }
@@ -622,6 +626,7 @@ impl Terminals {
             flow: Mutex::new(Flow {
                 #[cfg(unix)]
                 control,
+                owner_size: Some((cols.into(), rows.into())),
                 ..Flow::default()
             }),
             input: Mutex::new(true),
@@ -942,6 +947,8 @@ fn read_output(
     exited: &Channel<Exit>,
 ) {
     let mut code = None;
+    // Starts from the size this app gave the session, not a later read that could miss a change.
+    let mut size = session.flow.lock().ok().and_then(|flow| flow.owner_size);
     while let Some(event) = tap.recv() {
         let bytes = match event {
             OwnerEvent::Data(bytes) => bytes,
@@ -965,6 +972,30 @@ fn read_output(
                 }
             }
             flow.pending += bytes.len();
+            // Another device resized this shared session: tell the view before the output
+            // drawn for that size (the channel keeps order). Read under the flow lock, which
+            // `resize` holds while it records this app's own size.
+            let now = session
+                .service
+                .state(session.id, session.epoch)
+                .ok()
+                .map(|state| (state.cols, state.rows));
+            if now.is_some() && now != size {
+                size = now;
+                if now != flow.owner_size {
+                    if let Some((cols, rows)) = now {
+                        #[cfg(debug_assertions)]
+                        eprintln!(
+                            "lomi: terminal resized elsewhere to {cols}x{rows} (own {:?})",
+                            flow.owner_size
+                        );
+                        let size = format!(r#"{{"cols":{cols},"rows":{rows}}}"#);
+                        let _ = output.send(Response::new(
+                            tauri::ipc::InvokeResponseBody::Json(size),
+                        ));
+                    }
+                }
+            }
         }
         if output.send(Response::new(bytes)).is_err() {
             session.stop();
@@ -1376,6 +1407,7 @@ mod local_runtime_tests {
 
     enum Event {
         Output(Vec<u8>),
+        Size(String),
         Exited(Option<u32>),
     }
 
@@ -1414,10 +1446,11 @@ mod local_runtime_tests {
         let (sender, events) = mpsc::channel();
         let output_sender = sender.clone();
         let output = Channel::<Response>::new(move |body| {
-            let InvokeResponseBody::Raw(bytes) = body else {
-                panic!("Terminal output must remain binary");
-            };
-            let _ = output_sender.send(Event::Output(bytes));
+            // JSON messages report a size another device set; output stays binary.
+            let _ = output_sender.send(match body {
+                InvokeResponseBody::Raw(bytes) => Event::Output(bytes),
+                InvokeResponseBody::Json(json) => Event::Size(json),
+            });
             Ok(())
         });
         let exited = Channel::<Exit>::new(move |body| {
@@ -1476,6 +1509,8 @@ mod local_runtime_tests {
                     output.extend(bytes);
                     assert!(output.len() < 1024 * 1024);
                 }
+                // Kept in order with the output, as the view receives it.
+                Event::Size(json) => output.extend(format!("<size {json}>").into_bytes()),
                 Event::Exited(code) => {
                     assert!(exit.is_none(), "The exit status was sent twice");
                     exit = Some(code);
@@ -1518,6 +1553,34 @@ mod local_runtime_tests {
         assert!(bytes.len() > lomi_terminal::OWNER_HIGH_WATER);
         assert_eq!(code, Some(7));
         assert!(terminal.terminals.get("local-terminal").is_err());
+    }
+
+    #[test]
+    fn only_a_size_another_device_set_is_reported_before_its_output() {
+        let terminal = start_local_shell();
+        let (rows, cols) = size(101, 41).unwrap();
+        let local = terminal.terminals.get("local-terminal").unwrap();
+        local.resize(rows, cols).unwrap();
+        terminal
+            .terminals
+            .write("local-terminal", "echo OWN-SIZE\n")
+            .unwrap();
+        // The embedded Host resizes the same session for a remote device.
+        let (id, epoch) = terminal.terminals.session_ids("local-terminal").unwrap();
+        terminal
+            .terminals
+            .service()
+            .owner_resize(id, epoch, 30, 90)
+            .unwrap();
+        terminal
+            .terminals
+            .write("local-terminal", "stty size; exit 0\n")
+            .unwrap();
+        let (bytes, _) = drain(&terminal);
+        let output = String::from_utf8_lossy(&bytes);
+        assert_eq!(output.matches("<size").count(), 1, "{output}");
+        let reported = output.find(r#"<size {"cols":90,"rows":30}>"#).unwrap();
+        assert!(reported < output.rfind("30 90").unwrap(), "{output}");
     }
 
     #[test]
