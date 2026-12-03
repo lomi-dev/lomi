@@ -8,3 +8,6 @@
 @source "./HostWorkspacePanels.tsx";
 @source "../../remote-web/src/PanelErrorBoundary.tsx";
 @source "../../remote-web/src/RemoteChatPanel.tsx";
+@source "../../remote-web/src/components/menu.tsx";
+@source "../../remote-web/src/components/icons.tsx";
+@source "../../remote-web/src/core/MarkdownView.tsx";
