@@ -2602,5 +2602,6 @@
   "Resume sharing?": "Freigabe fortsetzen?",
   "These workspaces were shared when Lomi closed: {names}. Share them again with your other devices?": "Diese Workspaces waren freigegeben, als Lomi geschlossen wurde: {names}. Für deine anderen Geräte erneut freigeben?",
   "Keep private": "Privat lassen",
-  "Resume sharing": "Freigabe fortsetzen"
+  "Resume sharing": "Freigabe fortsetzen",
+  "Lomi could not read this device's secure storage. On Linux, start a Secret Service provider such as GNOME Keyring or KWallet, then try again.": "Lomi kann den sicheren Speicher dieses Geräts nicht lesen. Starte unter Linux einen Secret-Service-Anbieter wie GNOME Keyring oder KWallet und versuche es erneut."
 }

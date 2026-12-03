@@ -2670,5 +2670,6 @@
   "Resume sharing?": "Wznowić udostępnianie?",
   "These workspaces were shared when Lomi closed: {names}. Share them again with your other devices?": "Te obszary robocze były udostępnione, gdy Lomi zostało zamknięte: {names}. Udostępnić je ponownie innym Twoim urządzeniom?",
   "Keep private": "Pozostaw prywatne",
-  "Resume sharing": "Wznów udostępnianie"
+  "Resume sharing": "Wznów udostępnianie",
+  "Lomi could not read this device's secure storage. On Linux, start a Secret Service provider such as GNOME Keyring or KWallet, then try again.": "Lomi nie może odczytać bezpiecznego magazynu tego urządzenia. Na Linuksie uruchom usługę Secret Service, np. GNOME Keyring lub KWallet, i spróbuj ponownie."
 }

@@ -3877,9 +3877,13 @@ export default function Workbench() {
                         <>
                           <h2>{t("The workspace could not be opened")}</h2>
                           <p>
-                            {t("Connection failed ({code}).", {
-                              code: remote.error,
-                            })}
+                            {remote.error === "DEVICE_STORE_UNREADABLE"
+                              ? t(
+                                  "Lomi could not read this device's secure storage. On Linux, start a Secret Service provider such as GNOME Keyring or KWallet, then try again.",
+                                )
+                              : t("Connection failed ({code}).", {
+                                  code: remote.error,
+                                })}
                           </p>
                           <button
                             className="button"

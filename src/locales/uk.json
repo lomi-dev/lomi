@@ -2670,5 +2670,6 @@
   "Resume sharing?": "Відновити спільний доступ?",
   "These workspaces were shared when Lomi closed: {names}. Share them again with your other devices?": "Ці робочі простори були спільними, коли Lomi закрили: {names}. Знову надати до них доступ іншим вашим пристроям?",
   "Keep private": "Залишити приватними",
-  "Resume sharing": "Відновити спільний доступ"
+  "Resume sharing": "Відновити спільний доступ",
+  "Lomi could not read this device's secure storage. On Linux, start a Secret Service provider such as GNOME Keyring or KWallet, then try again.": "Lomi не може прочитати захищене сховище цього пристрою. У Linux запустіть провайдер Secret Service, наприклад GNOME Keyring або KWallet, і спробуйте ще раз."
 }
