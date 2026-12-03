@@ -5,6 +5,8 @@ const uuidTitle = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const versionTitle = /^v?\d+(?:\.\d+){1,3}(?:[-+][\da-z.-]+)?$/i;
 const versionSuffix = /\s+v?\d+(?:\.\d+){1,3}(?:[-+][\da-z.-]+)?$/i;
 const executableSuffix = /\.(?:app|bat|cmd|exe)$/i;
+// The Windows console names a window after the program it started: a default, not a title.
+const consoleDefaultTitle = /^(?:[^:\\]+: )?[a-z]:\\.+\.(?:bat|cmd|com|exe)$/i;
 
 function isCliCommandTitle(title: string, cli: CliAgent) {
   const normalized = title.trim().replaceAll("\\", "/");
@@ -46,7 +48,9 @@ export function cliTerminalDisplayTitle(
   foregroundProgram: string | null | undefined,
   cli?: CliAgent | null,
 ): string | null {
-  const candidate = title?.trim();
+  const trimmed = title?.trim();
+  const candidate =
+    trimmed && consoleDefaultTitle.test(trimmed) ? undefined : trimmed;
   if (cli) {
     return candidate && !isPlaceholderTitle(candidate, cli)
       ? candidate
