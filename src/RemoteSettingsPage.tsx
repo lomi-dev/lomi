@@ -288,7 +288,7 @@ export default function RemoteSettingsPage({
         <>
           {state?.message && <SettingsNotice>{state.message}</SettingsNotice>}
           <RemoteAccessSettings available={available} />
-          {!hostAvailable && embeddedHostRunning && <DeviceApprovals />}
+          {!hostAvailable && <DeviceApprovals running={embeddedHostRunning} />}
           {hostAvailable && (
             <>
               <SettingsSection
@@ -483,7 +483,7 @@ export default function RemoteSettingsPage({
                   </SettingRow>
                 ))}
               </SettingsSection>
-              {hostStatus?.state === "ready" && <DeviceApprovals />}
+              {hostStatus?.state === "ready" && <DeviceApprovals running />}
               <SettingsSection
                 title="Background sessions"
                 description="Closing a Lomi window keeps host-owned terminals running."

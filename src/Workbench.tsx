@@ -46,6 +46,12 @@ import type {
 } from "./shared-host";
 import { useAgentControlBridge } from "./agent-control";
 import AgentControlStartup from "./AgentControlStartup";
+import {
+  DeviceApprovalCenter,
+  RemoteApprovalOverlay,
+  RemoteMessageToasts,
+} from "./DevicePairing";
+import { ToastViewport } from "./toasts";
 import { useAgentGitApproval } from "./AgentGitApproval";
 import { builtinViews } from "./plugins/builtins";
 import { listen } from "@tauri-apps/api/event";
@@ -3307,7 +3313,12 @@ export default function Workbench() {
       onClose={() => setProjectSource(null)}
     />
   );
-  const notice = <AgentControlStartup />;
+  const notice = (
+    <>
+      <AgentControlStartup />
+      <DeviceApprovalCenter />
+    </>
+  );
   const settingsPanel = settings.mounted ? (
     <SettingsDialog open={settings.active} onClose={closeSettings}>
       <Suspense
@@ -3587,25 +3598,17 @@ export default function Workbench() {
           </div>
         )}
         {remoteView.code && (
-          <div className="remote-stage-notice" role="alert">
-            <strong>{t("Confirm this code on your Host")}</strong>
-            <span>
-              {remoteView.control
-                ? t(
-                    "This device asks to control terminals for the first time. On the Host run:",
-                  )
-                : t(
-                    "This device asks to connect to your Host for the first time. On the Host run:",
-                  )}{" "}
-              <code>lomiremote devices approve {remoteView.code}</code>
-            </span>
-          </div>
+          <RemoteApprovalOverlay
+            code={remoteView.code}
+            control={remoteView.control}
+            hostName={remoteView.hostName}
+          />
         )}
-        {remoteView.limited && (
-          <div className="remote-stage-notice" role="alert">
-            {t("Too many approval requests to this Host. Try again later.")}
-          </div>
-        )}
+        <RemoteMessageToasts
+          message={remote.message || undefined}
+          limited={remoteView.limited}
+          onDismiss={remote.actions.dismissMessage}
+        />
         {remoteView.phase === "closed" && remoteWorkspace && (
           <div className="remote-stage-notice" role="status">
             {remoteView.reconnecting ? (
@@ -3618,14 +3621,6 @@ export default function Workbench() {
                 </button>
               </>
             )}
-          </div>
-        )}
-        {remote.message && (
-          <div className="remote-stage-notice" role="status">
-            {remote.message}
-            <button className="button" onClick={remote.actions.dismissMessage}>
-              {t("Dismiss")}
-            </button>
           </div>
         )}
       </>
@@ -3722,6 +3717,7 @@ export default function Workbench() {
               inert={settings.active}
               aria-hidden={settings.active || undefined}
             >
+              <ToastViewport />
               {workspacePanel}
               {remoteSidebars.filter(sidebarOpen).map((panel) => {
                 const side = session.sidebarSides[panel];
@@ -4865,6 +4861,7 @@ export default function Workbench() {
             inert={settings.active}
             aria-hidden={settings.active || undefined}
           >
+            <ToastViewport />
             {workspacePanel}
             {pluginSidebars}
             {sidebarPanels.filter(sidebarOpen).map((panel) => {

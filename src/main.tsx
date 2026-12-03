@@ -11,6 +11,7 @@ import "./styles.css";
 import "./content-ui.css";
 import "./workflow-ui.css";
 import "./dialog-ui.css";
+import "./device-pairing.css";
 import "./settings.css";
 
 const App = lazy(() => import("./App"));

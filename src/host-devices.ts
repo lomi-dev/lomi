@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "./i18n.ts";
 
 /** Wire shapes of `LocalDevices` (lomi-remote-protocol `ipc.rs`); counters are decimal strings. */
 export type DeviceMode = "auto" | "confirm";
@@ -39,14 +40,15 @@ export const hostDevices = {
 /** The 6 digits the device shows (the Host never displays them). */
 export const validApprovalCode = (code: string) => /^\d{6}$/.test(code);
 
-const MESSAGES: Record<string, string> = {
-  NOTHING_WAITING:
+const messages = (): Record<string, string> => ({
+  NOTHING_WAITING: t(
     "No device is waiting for that code. Check the code on the device.",
-  LOCKED: "Too many wrong codes. Wait a moment and try again.",
-  INVALID: "That input is not valid.",
-  UNAVAILABLE: "The local host did not answer.",
-};
+  ),
+  LOCKED: t("Too many wrong codes. Wait a moment and try again."),
+  INVALID: t("That input is not valid."),
+  UNAVAILABLE: t("The local host did not answer."),
+});
 
 export const deviceErrorText = (cause: unknown): string =>
-  MESSAGES[typeof cause === "string" ? cause : ""] ??
-  "The local host did not answer.";
+  messages()[typeof cause === "string" ? cause : ""] ??
+  t("The local host did not answer.");

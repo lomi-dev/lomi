@@ -1337,6 +1337,7 @@ svg {
   overflow: auto;
 }
 .work-area {
+  position: relative;
   gap: var(--work-area-gap);
   padding: var(--work-area-padding);
   display: flex;
@@ -2040,9 +2041,9 @@ svg {
   margin: 0 0 var(--space-6);
   padding: var(--space-6) var(--space-10);
   border: var(--border-width) solid var(--color-outline);
-  border-radius: var(--radius-xs);
-  background: var(--color-primary-container);
-  color: var(--color-surface-text);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-container);
+  color: var(--color-surface-variant-text);
   font-size: var(--font-size-12);
 }
 .remote-stage-notice code {

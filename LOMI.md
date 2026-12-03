@@ -78,7 +78,10 @@ or acronym.
   `src/remote-client.ts` exposes the port shape Remote Web's `HostTunnel` takes.
   `host_devices.rs` is the Settings, Remote device approval window over the local
   Host IPC (`devices.*`); the Host never shows the approval code, the owner types
-  the one the device shows. Debug builds can log a tunnel run with
+  the one the device shows. `src/DevicePairing.tsx` shows a waiting device
+  as a toast whose Approve opens the code dialog; on the device, the stage
+  of a workspace waiting for approval is dimmed behind an Authenticate card
+  whose dialog shows the code. Debug builds can log a tunnel run with
   `LOMI_TUNNEL_PROBE_FILE`.
 - Plain CSS defines the interface and theme in `src/styles.css`.
 - `src/model.ts` owns the persisted layout and pure layout transformations.
@@ -407,8 +410,9 @@ or acronym.
   Updating is user-initiated: Update opens a new terminal tab and types the
   command there; Lomi never updates a CLI silently.
 - `src/NotificationCenter.tsx` exposes the local notification inbox from the
-  titlebar account menu for signed-in and signed-out users. Arrivals show no
-  toasts; the signed-in avatar shows an unread count capped at `9+`, and the
+  titlebar account menu for signed-in and signed-out users. New arrivals
+  also show as toasts in the work area's top-right corner (`src/toasts.tsx`,
+  history stays in the inbox); the signed-in avatar shows an unread count capped at `9+`, and the
   Workspaces hierarchy shows green dots for unread terminal notifications.
   Optional persisted pane IDs follow current panel ownership across moves and
   renames; application alerts and legacy items without IDs have no workspace
@@ -421,8 +425,8 @@ or acronym.
   notification preferences gate recording and delivery; focused-window events
   still enter the inbox, while system alerts are requested in the background.
   Application, Android and MCP operational alerts use the same persistent inbox,
-  independently of agent preferences or sign-in. They never create workspace
-  toasts or Android error banners. Recovery and settings actions live in inbox
+  independently of agent preferences or sign-in. They never create Android error
+  banners. Recovery and settings actions live in inbox
   entries; session recovery still requires an explicit successful save before
   autosaving resumes. Form validation and approval dialogs keep local feedback.
 - `src/AgentUsage.tsx` observes the existing terminal-context stream and shows

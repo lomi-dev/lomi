@@ -28,6 +28,8 @@ import type { RemoteOpenItem } from "./remote-workspace-model";
 import type { GitRepositoryScan } from "./api";
 import type { WorkspaceAppearance } from "./workspace-appearance";
 import ContextMenu from "./ContextMenu";
+import { reportAppNotification } from "./app-notifications";
+import { showToast } from "./toasts";
 import { IconButton, Modal } from "./ui";
 import WorkspaceAvatar from "./WorkspaceAvatar";
 import { ProjectSourcesMenu, type SourceKind } from "./project-sources";
@@ -285,27 +287,7 @@ export default function Workspaces({
           />
         )}
       </div>
-      {remote?.error && (
-        <p className="sidebar-empty" role="alert">
-          {remote.error}
-        </p>
-      )}
-      {remote?.uncertaintyWarnings.map((warning) => (
-        <div
-          className="sidebar-empty"
-          role="alert"
-          key={`${warning.operationId}:${warning.requestHash}`}
-        >
-          <p>{warning.message}</p>
-          <button
-            type="button"
-            className="button"
-            onClick={() => void remote.acknowledgeUncertaintyWarning(warning)}
-          >
-            {t("Acknowledge")}
-          </button>
-        </div>
-      ))}
+      <RemoteNotifications remote={remote} />
       <nav className="workspace-list" aria-label={t("Workspace list")}>
         {projects.flatMap((project) =>
           project.workspaces.map((workspace) => {
@@ -730,10 +712,10 @@ export default function Workspaces({
       )}
       {remote?.resume && remote.declineResume && !!remote.resumeIds?.length && (
         <ResumeSharingDialog
-          names={projects.flatMap((project) =>
+          workspaces={projects.flatMap((project) =>
             project.workspaces
               .filter((workspace) => remote.resumeIds?.includes(workspace.id))
-              .map((workspace) => workspace.name),
+              .map((workspace) => ({ workspace, project: project.path })),
           )}
           onResume={remote.resume}
           onDecline={remote.declineResume}
@@ -963,11 +945,11 @@ function WorkspaceOpenItem({
 
 /** Sharing ends when the app closes; at the next launch the owner decides whether to resume. */
 function ResumeSharingDialog({
-  names,
+  workspaces,
   onResume,
   onDecline,
 }: {
-  names: string[];
+  workspaces: { workspace: Workspace; project: string }[];
   onResume: () => Promise<void>;
   onDecline: () => Promise<void>;
 }) {
@@ -986,12 +968,25 @@ function ResumeSharingDialog({
     >
       <div className="dialog-form dialog-layout">
         <div className="dialog-content">
-          <p id={descriptionId}>
-            {t(
-              "These workspaces were shared when Lomi closed: {names}. Share them again with your other devices?",
-              { names: names.join(", ") },
-            )}
-          </p>
+          <ul className="resume-sharing-list" id={descriptionId}>
+            {workspaces.map(({ workspace, project }) => (
+              <li key={workspace.id} className="resume-sharing-item">
+                <span className="workspace-name-row">
+                  <WorkspaceAvatar
+                    appearance={workspace.appearance}
+                    project={project}
+                    shared
+                  />
+                  <span className="workspace-name">{workspace.name}</span>
+                </span>
+                <span className="workspace-folder-row">
+                  <span className="workspace-folder" title={project}>
+                    <bdi dir="ltr">{project}</bdi>
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
         <div className="dialog-actions">
           <button
@@ -1000,14 +995,14 @@ function ResumeSharingDialog({
             className="button"
             onClick={() => void onDecline()}
           >
-            {t("Keep private")}
+            {t("Not now")}
           </button>
           <button
             type="button"
             className="button button-primary"
             onClick={() => void onResume()}
           >
-            {t("Resume sharing")}
+            {t("Resume")}
           </button>
         </div>
       </div>
@@ -1039,9 +1034,8 @@ function StartRemoteSharingDialog({
   return (
     <Modal
       className="remote-sharing-dialog"
-      title={t("Share workspace remotely?")}
+      title={t("Share “{name}”?", { name: workspace.name })}
       role="alertdialog"
-      tone="warning"
       protectTheme
       descriptionId={descriptionId}
       initialFocus={cancel}
@@ -1051,11 +1045,9 @@ function StartRemoteSharingDialog({
       <div className="dialog-form dialog-layout" aria-busy={busy}>
         <div className="dialog-content">
           <p id={descriptionId}>
-            {t(
-              "Share “{name}” with your other devices signed in to this account? They see this workspace’s running terminals with their output, its AI chats, files and Source Control. They can type in terminals and open new ones, chat, edit files, commit and push. Unsaved editor changes, browser panes and plugins stay private. Stop sharing keeps everything on this device.",
-              { name: workspace.name },
-            )}
-            {!signedIn && ` ${t("Sign in to use remote sharing.")}`}
+            {signedIn
+              ? t("Your other devices get its terminals, chats and files.")
+              : t("Sign in to use remote sharing.")}
           </p>
           {attempted && error && <p role="alert">{error}</p>}
         </div>
@@ -1079,10 +1071,47 @@ function StartRemoteSharingDialog({
               void onConfirm();
             }}
           >
-            {busy ? t("Sharing…") : t("Share remotely")}
+            {busy ? t("Sharing…") : t("Share")}
           </button>
         </div>
       </div>
     </Modal>
   );
+}
+
+/**
+ * Remote sharing problems go to the notification inbox (and its toast) instead of text in the
+ * workspace list; uncertain outcomes stay as a toast until acknowledged.
+ */
+function RemoteNotifications({
+  remote,
+}: {
+  remote: Parameters<typeof Workspaces>[0]["remote"];
+}) {
+  const error = remote?.error;
+  useEffect(() => {
+    if (error)
+      void reportAppNotification({ title: t("Remote sharing"), body: error });
+  }, [error]);
+  const warnings = remote?.uncertaintyWarnings;
+  const acknowledge = remote?.acknowledgeUncertaintyWarning;
+  useEffect(() => {
+    if (!warnings || !acknowledge) return;
+    for (const warning of warnings)
+      showToast({
+        id: `remote-uncertain-${warning.operationId}:${warning.requestHash}`,
+        kind: "attention",
+        title: t("Remote sharing"),
+        body: warning.message,
+        dismissible: false,
+        actions: [
+          {
+            label: t("Acknowledge"),
+            primary: true,
+            run: () => acknowledge(warning),
+          },
+        ],
+      });
+  }, [warnings, acknowledge]);
+  return null;
 }
