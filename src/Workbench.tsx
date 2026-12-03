@@ -1541,7 +1541,12 @@ export default function Workbench() {
         failed: false,
       }
     : agentUsage.usage;
-  useThreadStatus(session);
+  const shownTab = remoteSelectedRow
+    ? (remote.workspace?.tabs.find(
+        (tab) => tab.id === remote.workspace?.activeTabId,
+      ) ?? remote.workspace?.tabs[0])
+    : session && active(session)?.tab;
+  useThreadStatus(session, shownTab);
   const agentNotifications = useAgentNotifications(
     session,
     setError,

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { api, native } from "./api";
 import { msg, t } from "./i18n";
-import { activePanel, active, layoutPanes } from "./model";
-import type { Session } from "./model";
+import { activePanel, layoutPanes } from "./model";
+import type { Session, Tab } from "./model";
 import { listenThreadStatus, threadsStatus } from "./ai-chat/thread-runtime";
 import type { RunState } from "./ai-chat/types";
 
@@ -73,28 +73,35 @@ function threadTitle(session: Session, threadId: string) {
             return item.customTitle ?? item.title;
 }
 
-function visibleThread(session: Session | undefined) {
-  const selected = session && active(session);
-  const panel = selected && activePanel(selected.tab);
+function visibleThread(shown: Tab | undefined) {
+  const panel = shown && activePanel(shown);
   return document.hasFocus() && panel?.type === "thread"
     ? panel.threadId
     : null;
 }
-function clearSeen(session: Session | undefined) {
-  const id = visibleThread(session);
+function clearSeen(shown: Tab | undefined) {
+  const id = visibleThread(shown);
   if (id && badges[id] === "unseen") setBadge(id, undefined);
 }
 
-/** One app-level listener: updates badges and notifies when a hidden thread needs you. */
-export function useThreadStatus(session: Session | undefined) {
+/**
+ * One app-level listener: updates badges and notifies when a hidden thread needs you.
+ * `shown` is the tab on screen, a remote workspace's included (it is not in the session).
+ */
+export function useThreadStatus(
+  session: Session | undefined,
+  shown: Tab | undefined,
+) {
   const latest = useRef(session);
   latest.current = session;
+  const latestShown = useRef(shown);
+  latestShown.current = shown;
   // Viewing the tab (or refocusing the window) clears the finished marker.
   useEffect(() => {
-    clearSeen(session);
-  }, [session]);
+    clearSeen(shown);
+  }, [shown]);
   useEffect(() => {
-    const onFocus = () => clearSeen(latest.current);
+    const onFocus = () => clearSeen(latestShown.current);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
@@ -103,7 +110,7 @@ export function useThreadStatus(session: Session | undefined) {
     const apply = (threadId: string, state: RunState, initial: boolean) => {
       const previous = states.get(threadId) ?? "idle";
       states.set(threadId, state);
-      const visible = visibleThread(latest.current) === threadId;
+      const visible = visibleThread(latestShown.current) === threadId;
       if (state === "idle")
         setBadge(
           threadId,
