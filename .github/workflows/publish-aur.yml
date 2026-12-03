@@ -1,0 +1,67 @@
+name: "Publish lomi-bin to AUR"
+
+# Runs when a release is published, or by hand for a tag that is already published.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Published release tag, such as v0.8.3"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish-aur:
+    environment: lomi-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: publish-aur-lomi-bin
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare the PKGBUILD from the published DEB
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Expected a version tag such as v0.8.3, got '$RELEASE_TAG'." >&2
+            exit 1
+          fi
+          version=${RELEASE_TAG#v}
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease \
+            | jq -e '.isDraft == false and .isPrerelease == false' >/dev/null
+          deb="Lomi_${version}_amd64.deb"
+          dir="$RUNNER_TEMP/deb"
+          mkdir -m 700 -p "$dir"
+          gh release download "$RELEASE_TAG" --pattern "$deb" --dir "$dir"
+          ar t "$dir/$deb" | grep -qx data.tar.gz
+          checksum=$(sha256sum "$dir/$deb" | cut -d' ' -f1)
+          pkgbuild=aur/lomi-bin/PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=${version}/; s/^pkgrel=.*/pkgrel=1/" "$pkgbuild"
+          sed -i "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('${checksum}')/" "$pkgbuild"
+          bash -n "$pkgbuild"
+          grep -E '^(pkgver|sha256sums_x86_64)=' "$pkgbuild"
+
+      - name: Publish to AUR
+        uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
+        with:
+          pkgname: lomi-bin
+          pkgbuild: ./aur/lomi-bin/PKGBUILD
+          commit_username: "Woro"
+          commit_email: "woro@tanieddosy.pl"
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: |
+            build(aur): publish ${{ env.RELEASE_TAG }}
+
+            Update the package from the published GitHub release DEB.
+          ssh_keyscan_types: rsa,ecdsa,ed25519

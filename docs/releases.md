@@ -98,10 +98,13 @@ ambiguous, changed, or mismatched asset leaves the release unpublished. The
 manifest validator checks recorded qualification and signature declarations;
 it does not independently verify their evidence. Configure the GitHub
 `production` environment with required reviewers and protected-branch
-restrictions before enabling publication. AUR publication uses the manifest
-verified DEB or a source archive pinned to the validated Desktop commit. AUR
-and the optional Flathub notification run only after this explicit publisher
-succeeds.
+restrictions before enabling publication. The optional Flathub notification
+runs only after this explicit publisher succeeds.
+
+`.github/workflows/publish-aur.yml` publishes `lomi-bin` from the release DEB
+when a release is published (or by hand with `release_tag`), behind the
+`lomi-release` environment. The `lomi` source package is not updated: its build
+needs the private `remote-web` repository.
 
 The README downloads badge counts release packages only. Every six hours, or
 when started manually, `.github/workflows/downloads-badge.yml` sums release
