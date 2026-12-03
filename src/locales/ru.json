@@ -2711,5 +2711,19 @@
   "Share “{name}”?": "Поделиться «{name}»?",
   "Your other devices get its terminals, chats and files.": "Ваши другие устройства увидят его терминалы, чаты и файлы.",
   "Share": "Поделиться",
-  "Remote sharing": "Удалённый доступ"
+  "Remote sharing": "Удалённый доступ",
+  "A folder with this name already exists here.": "Папка с таким именем здесь уже есть.",
+  "Another clone is already running.": "Уже выполняется другое клонирование.",
+  "Clone cancelled.": "Клонирование отменено.",
+  "Clone failed.": "Не удалось клонировать.",
+  "Could not list GitHub repositories.": "Не удалось получить список репозиториев GitHub.",
+  "Enter a repository as owner/name.": "Укажите репозиторий в виде владелец/имя.",
+  "Enter a valid folder name.": "Введите допустимое имя папки.",
+  "Enter a valid repository URL.": "Введите правильный адрес репозитория.",
+  "Git is not installed on this computer.": "Git не установлен на этом компьютере.",
+  "GitHub CLI (gh) is not installed.": "GitHub CLI (gh) не установлен.",
+  "The command timed out.": "Время выполнения команды истекло.",
+  "The parent folder does not exist.": "Родительская папка не существует.",
+  "Computer {id}": "Компьютер {id}",
+  "Workspace {id}": "Рабочая область {id}"
 }

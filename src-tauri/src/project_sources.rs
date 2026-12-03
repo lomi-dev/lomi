@@ -271,7 +271,7 @@ fn target_path(parent: &str, name: &str) -> Result<PathBuf, String> {
         .ok_or("The parent folder does not exist.")?;
     let target = parent.join(name);
     if target.symlink_metadata().is_ok() {
-        return Err(format!("A folder named {name} already exists here."));
+        return Err("A folder with this name already exists here.".into());
     }
     Ok(target)
 }
@@ -498,6 +498,6 @@ mod tests {
         let path = create(parent, "proj").unwrap();
         assert!(Path::new(&path).join(".git").is_dir());
         let error = create(parent, "proj").unwrap_err();
-        assert_eq!(error, "A folder named proj already exists here.");
+        assert_eq!(error, "A folder with this name already exists here.");
     }
 }

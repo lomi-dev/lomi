@@ -285,7 +285,7 @@ export default function OpenProjectDialog({
     let live = true;
     api<GithubRepo[]>("project_source_github_repos")
       .then((list) => live && setRepos(list))
-      .catch((reason) => live && setReposError(errorMessage(reason)));
+      .catch((reason) => live && setReposError(t(errorMessage(reason))));
     return () => {
       live = false;
     };
@@ -355,7 +355,8 @@ export default function OpenProjectDialog({
       onOpen(path);
       onClose();
     } catch (reason) {
-      setError(errorMessage(reason));
+      // The backend's fixed messages are keys in the locale files; Git's own output is not.
+      setError(t(errorMessage(reason)));
       setBusy(false);
     }
   };

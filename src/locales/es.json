@@ -2676,5 +2676,19 @@
   "Share “{name}”?": "¿Compartir «{name}»?",
   "Your other devices get its terminals, chats and files.": "Tus otros dispositivos verán sus terminales, chats y archivos.",
   "Share": "Compartir",
-  "Remote sharing": "Uso compartido remoto"
+  "Remote sharing": "Uso compartido remoto",
+  "A folder with this name already exists here.": "Ya existe una carpeta con este nombre aquí.",
+  "Another clone is already running.": "Ya se está ejecutando otra clonación.",
+  "Clone cancelled.": "Clonación cancelada.",
+  "Clone failed.": "La clonación ha fallado.",
+  "Could not list GitHub repositories.": "No se pudieron listar los repositorios de GitHub.",
+  "Enter a repository as owner/name.": "Introduce un repositorio como propietario/nombre.",
+  "Enter a valid folder name.": "Introduce un nombre de carpeta válido.",
+  "Enter a valid repository URL.": "Introduce una URL de repositorio válida.",
+  "Git is not installed on this computer.": "Git no está instalado en este equipo.",
+  "GitHub CLI (gh) is not installed.": "GitHub CLI (gh) no está instalado.",
+  "The command timed out.": "El comando superó el tiempo de espera.",
+  "The parent folder does not exist.": "La carpeta principal no existe.",
+  "Computer {id}": "Equipo {id}",
+  "Workspace {id}": "Espacio de trabajo {id}"
 }

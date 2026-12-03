@@ -2711,5 +2711,19 @@
   "Share “{name}”?": "Поділитися «{name}»?",
   "Your other devices get its terminals, chats and files.": "Ваші інші пристрої побачать його термінали, чати й файли.",
   "Share": "Поділитися",
-  "Remote sharing": "Віддалений доступ"
+  "Remote sharing": "Віддалений доступ",
+  "A folder with this name already exists here.": "Тут уже є тека з такою назвою.",
+  "Another clone is already running.": "Уже виконується інше клонування.",
+  "Clone cancelled.": "Клонування скасовано.",
+  "Clone failed.": "Не вдалося клонувати.",
+  "Could not list GitHub repositories.": "Не вдалося отримати список репозиторіїв GitHub.",
+  "Enter a repository as owner/name.": "Вкажіть репозиторій у вигляді власник/назва.",
+  "Enter a valid folder name.": "Введіть допустиму назву теки.",
+  "Enter a valid repository URL.": "Введіть правильну адресу репозиторію.",
+  "Git is not installed on this computer.": "Git не встановлено на цьому комп'ютері.",
+  "GitHub CLI (gh) is not installed.": "GitHub CLI (gh) не встановлено.",
+  "The command timed out.": "Час виконання команди вичерпано.",
+  "The parent folder does not exist.": "Батьківська тека не існує.",
+  "Computer {id}": "Комп'ютер {id}",
+  "Workspace {id}": "Робоча область {id}"
 }

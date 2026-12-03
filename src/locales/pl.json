@@ -2711,5 +2711,19 @@
   "Share “{name}”?": "Udostępnić „{name}”?",
   "Your other devices get its terminals, chats and files.": "Twoje inne urządzenia zobaczą jego terminale, czaty i pliki.",
   "Share": "Udostępnij",
-  "Remote sharing": "Udostępnianie zdalne"
+  "Remote sharing": "Udostępnianie zdalne",
+  "A folder with this name already exists here.": "Folder o tej nazwie już tu istnieje.",
+  "Another clone is already running.": "Trwa już inne klonowanie.",
+  "Clone cancelled.": "Klonowanie anulowane.",
+  "Clone failed.": "Klonowanie nie powiodło się.",
+  "Could not list GitHub repositories.": "Nie udało się pobrać listy repozytoriów GitHub.",
+  "Enter a repository as owner/name.": "Podaj repozytorium jako właściciel/nazwa.",
+  "Enter a valid folder name.": "Podaj prawidłową nazwę folderu.",
+  "Enter a valid repository URL.": "Podaj prawidłowy adres repozytorium.",
+  "Git is not installed on this computer.": "Git nie jest zainstalowany na tym komputerze.",
+  "GitHub CLI (gh) is not installed.": "GitHub CLI (gh) nie jest zainstalowane.",
+  "The command timed out.": "Polecenie przekroczyło limit czasu.",
+  "The parent folder does not exist.": "Folder nadrzędny nie istnieje.",
+  "Computer {id}": "Komputer {id}",
+  "Workspace {id}": "Obszar roboczy {id}"
 }

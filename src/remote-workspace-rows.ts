@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 export interface RemoteRow {
   hostId: string;
   hostName: string;
@@ -20,10 +22,11 @@ export const remoteRows = (hosts: RowHost[]): RemoteRow[] =>
   hosts.flatMap((h) =>
     h.workspaces.map((w) => ({
       hostId: h.id,
-      hostName: h.name ?? "Computer " + h.id.slice(0, 8),
+      // Names live in the Host's encrypted directory: unknown until this device first connects.
+      hostName: h.name ?? t("Computer {id}", { id: h.id.slice(0, 8) }),
       online: h.online,
       pinMismatch: h.pinMismatch === true,
       workspaceId: w.id,
-      name: w.name ?? "Workspace " + w.id.slice(0, 8),
+      name: w.name ?? t("Workspace {id}", { id: w.id.slice(0, 8) }),
     })),
   );
