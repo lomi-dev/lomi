@@ -1089,9 +1089,12 @@ function RemoteNotifications({
   remote: Parameters<typeof Workspaces>[0]["remote"];
 }) {
   const error = remote?.error;
+  // The refresh loop sets the same message again after every change: notify each one once.
+  const reported = useRef(new Set<string>());
   useEffect(() => {
-    if (error)
-      void reportAppNotification({ title: t("Remote sharing"), body: error });
+    if (!error || reported.current.has(error)) return;
+    reported.current.add(error);
+    void reportAppNotification({ title: t("Remote sharing"), body: error });
   }, [error]);
   const warnings = remote?.uncertaintyWarnings;
   // A new function every render: read through a ref so only new warnings re-show toasts.

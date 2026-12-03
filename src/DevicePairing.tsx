@@ -195,12 +195,15 @@ export function RemoteApprovalOverlay({
 }) {
   useT();
   const [open, setOpen] = useState(false);
-  const host = hostName || t("the Host");
   return (
     <div className="remote-approval-overlay">
       <div className="remote-approval-card" role="alert">
         <h2>{control ? t("Allow control") : t("Confirm this device")}</h2>
-        <p>{t("Approve it on {host}.", { host })}</p>
+        <p>
+          {hostName
+            ? t("Approve it on {host}.", { host: hostName })
+            : t("Approve it on the computer that shares this workspace.")}
+        </p>
         <button
           type="button"
           className="button button-primary"
@@ -217,7 +220,11 @@ export function RemoteApprovalOverlay({
         >
           <div className="dialog-form dialog-layout">
             <div className="dialog-content">
-              <p>{t("Enter it on {host}.", { host })}</p>
+              <p>
+                {t(
+                  "Enter it in Lomi on that computer, or on a server run lomiremote devices approve.",
+                )}
+              </p>
               <CodeDisplay code={code} label={t("Pairing code")} />
             </div>
             <div className="dialog-actions">

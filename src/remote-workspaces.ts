@@ -24,6 +24,14 @@ import type {
 import type { RemoteState } from "./remote-workspace-domain";
 export type { RemoteState } from "./remote-workspace-domain";
 
+/** Error text for the UI: a bare code from the local Host (LOCAL_DEADLINE, …) gets a sentence. */
+const errorText = (cause: unknown) => {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  return /^[A-Z][A-Z_]+$/.test(message)
+    ? t("The local Host did not answer. Try again in a moment.")
+    : message;
+};
+
 // The device code of the embedded Host's running sign-in, shown until it is approved.
 let signInCode: string | undefined;
 // Host sessions already given a tab; its runtime starts lazily, so the Host may still list them.
@@ -256,7 +264,7 @@ export function useRemoteWorkspaces(
       } catch (cause) {
         if (alive) {
           setState(undefined);
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(errorText(cause));
         }
       } finally {
         refreshing = false;
@@ -360,7 +368,7 @@ export function useRemoteWorkspaces(
       await refreshRef.current();
     } catch (cause) {
       setState(undefined);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     } finally {
       setBusy(undefined);
     }
@@ -387,7 +395,7 @@ export function useRemoteWorkspaces(
       }
     } catch (cause) {
       setState(undefined);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     }
   };
 
