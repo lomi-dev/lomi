@@ -102,8 +102,8 @@ restrictions before enabling publication. The optional Flathub notification
 runs only after this explicit publisher succeeds.
 
 `.github/workflows/publish-aur.yml` publishes `lomi-bin` from the release DEB
-when a release is published (or by hand with `release_tag`), behind the
-`lomi-release` environment. The `lomi` source package is not updated: its build
+automatically when a release is published, without an approval step (or by
+hand with `release_tag`). Drafts and prereleases are skipped. The `lomi` source package is not updated: its build
 needs the private `remote-web` repository.
 
 The README downloads badge counts release packages only. Every six hours, or
