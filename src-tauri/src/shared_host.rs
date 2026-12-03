@@ -2687,6 +2687,19 @@ impl SharedHost {
         Ok(client)
     }
 
+    /// Drops a failed connection, unless another request already replaced it.
+    /// A request queued behind the failure finds it poisoned and connects anew.
+    fn forget_client(&self, view: &str, client: &Arc<Mutex<HostClient>>) {
+        if let Ok(mut clients) = self.clients.lock() {
+            if clients
+                .get(view)
+                .is_some_and(|current| Arc::ptr_eq(current, client))
+            {
+                clients.remove(view);
+            }
+        }
+    }
+
     fn request(&self, view: &str, call: LocalCall) -> Result<LocalResult, String> {
         self.request_with_local_error(view, call)?
             .map_err(|error| format!("Local host rejected the request ({error:?})."))
@@ -2698,21 +2711,20 @@ impl SharedHost {
         call: LocalCall,
     ) -> Result<Result<LocalResult, LocalError>, String> {
         let client = self.client(view)?;
-        let response = client
+        let mut connection = client
             .lock()
-            .map_err(|_| "Local host client is unavailable.")?
-            .request(call);
+            .map_err(|_| "Local host client is unavailable.")?;
+        if connection.is_poisoned() {
+            drop(connection);
+            self.forget_client(view, &client);
+            return self.request_with_local_error(view, call);
+        }
+        let response = connection.request(call);
+        drop(connection);
         let response = match response {
             Ok(response) => response,
             Err(error) => {
-                if let Ok(mut clients) = self.clients.lock() {
-                    if clients
-                        .get(view)
-                        .is_some_and(|current| Arc::ptr_eq(current, &client))
-                    {
-                        clients.remove(view);
-                    }
-                }
+                self.forget_client(view, &client);
                 return Err(error.to_string());
             }
         };
@@ -2877,6 +2889,11 @@ impl SharedHost {
             let mut connection = client
                 .lock()
                 .map_err(|_| "Local host client is unavailable.")?;
+            if connection.is_poisoned() {
+                drop(connection);
+                self.forget_client(view, &client);
+                return self.guarded_local_request_with_local_error(view, call, check);
+            }
             #[cfg(unix)]
             {
                 connection.request_guarded(call, &mut || {
@@ -2901,14 +2918,7 @@ impl SharedHost {
         let response = match response {
             Ok(response) => response,
             Err(error) => {
-                if let Ok(mut clients) = self.clients.lock() {
-                    if clients
-                        .get(view)
-                        .is_some_and(|current| Arc::ptr_eq(current, &client))
-                    {
-                        clients.remove(view);
-                    }
-                }
+                self.forget_client(view, &client);
                 return Err(error.to_string());
             }
         };
@@ -2925,6 +2935,11 @@ impl SharedHost {
         let mut connection = client
             .lock()
             .map_err(|_| "Local host client is unavailable.")?;
+        if connection.is_poisoned() {
+            drop(connection);
+            self.disconnect_view(view, &client);
+            return self.request_rpc(view, request, events);
+        }
         let response = connection.request(LocalCall::Rpc(Box::new(request.clone())));
         let response = match response {
             Ok(response) => response,
