@@ -99,6 +99,7 @@ import {
   native,
   saveSession,
   waitForSessionSaves,
+  windows,
 } from "./api";
 import { detectCliProviders } from "./ai-chat/providers";
 import { deleteDraft } from "./ai-chat/thread-runtime";
@@ -3918,9 +3919,17 @@ export default function Workbench() {
                           <h2>{t("The workspace could not be opened")}</h2>
                           <p>
                             {remote.error === "DEVICE_STORE_UNREADABLE"
-                              ? t(
-                                  "Lomi could not read this device's secure storage. On Linux, start a Secret Service provider such as GNOME Keyring or KWallet, then try again.",
-                                )
+                              ? macOS
+                                ? t(
+                                    "Lomi could not read this device's secure storage. Unlock the login keychain, then try again.",
+                                  )
+                                : windows
+                                  ? t(
+                                      "Lomi could not read this device's secure storage.",
+                                    )
+                                  : t(
+                                      "Lomi could not read this device's secure storage. On Linux, start a Secret Service provider such as GNOME Keyring or KWallet, then try again.",
+                                    )
                               : t("Connection failed ({code}).", {
                                   code: remote.error,
                                 })}

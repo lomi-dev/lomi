@@ -2690,5 +2690,7 @@
   "The command timed out.": "El comando superó el tiempo de espera.",
   "The parent folder does not exist.": "La carpeta principal no existe.",
   "Computer {id}": "Equipo {id}",
-  "Workspace {id}": "Espacio de trabajo {id}"
+  "Workspace {id}": "Espacio de trabajo {id}",
+  "Lomi could not read this device's secure storage. Unlock the login keychain, then try again.": "Lomi no pudo leer el almacenamiento seguro de este dispositivo. Desbloquea el llavero de inicio de sesión y vuelve a intentarlo.",
+  "Lomi could not read this device's secure storage.": "Lomi no pudo leer el almacenamiento seguro de este dispositivo."
 }

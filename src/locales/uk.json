@@ -2725,5 +2725,7 @@
   "The command timed out.": "Час виконання команди вичерпано.",
   "The parent folder does not exist.": "Батьківська тека не існує.",
   "Computer {id}": "Комп'ютер {id}",
-  "Workspace {id}": "Робоча область {id}"
+  "Workspace {id}": "Робоча область {id}",
+  "Lomi could not read this device's secure storage. Unlock the login keychain, then try again.": "Lomi не вдалося прочитати захищене сховище цього пристрою. Розблокуйте в'язку ключів входу й спробуйте ще раз.",
+  "Lomi could not read this device's secure storage.": "Lomi не вдалося прочитати захищене сховище цього пристрою."
 }

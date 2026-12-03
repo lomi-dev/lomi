@@ -2690,5 +2690,7 @@
   "The command timed out.": "Il comando è scaduto.",
   "The parent folder does not exist.": "La cartella principale non esiste.",
   "Computer {id}": "Computer {id}",
-  "Workspace {id}": "Area di lavoro {id}"
+  "Workspace {id}": "Area di lavoro {id}",
+  "Lomi could not read this device's secure storage. Unlock the login keychain, then try again.": "Lomi non è riuscito a leggere l'archivio sicuro di questo dispositivo. Sblocca il portachiavi di login e riprova.",
+  "Lomi could not read this device's secure storage.": "Lomi non è riuscito a leggere l'archivio sicuro di questo dispositivo."
 }

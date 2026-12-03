@@ -2725,5 +2725,7 @@
   "The command timed out.": "Время выполнения команды истекло.",
   "The parent folder does not exist.": "Родительская папка не существует.",
   "Computer {id}": "Компьютер {id}",
-  "Workspace {id}": "Рабочая область {id}"
+  "Workspace {id}": "Рабочая область {id}",
+  "Lomi could not read this device's secure storage. Unlock the login keychain, then try again.": "Lomi не удалось прочитать защищённое хранилище этого устройства. Разблокируйте связку ключей входа и повторите попытку.",
+  "Lomi could not read this device's secure storage.": "Lomi не удалось прочитать защищённое хранилище этого устройства."
 }
