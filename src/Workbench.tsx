@@ -1541,10 +1541,13 @@ export default function Workbench() {
         failed: false,
       }
     : agentUsage.usage;
+  // A remote chat is a side tab shown instead of the terminals.
   const shownTab = remoteSelectedRow
-    ? (remote.workspace?.tabs.find(
+    ? (remotePanels.active ??
+      remote.workspace?.tabs.find(
         (tab) => tab.id === remote.workspace?.activeTabId,
-      ) ?? remote.workspace?.tabs[0])
+      ) ??
+      remote.workspace?.tabs[0])
     : session && active(session)?.tab;
   useThreadStatus(session, shownTab);
   const agentNotifications = useAgentNotifications(
