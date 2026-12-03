@@ -92,14 +92,25 @@ fn profile(app: &AppHandle) -> Result<PathBuf, String> {
         .app_data_dir()
         .map_err(|_| "App data is unavailable.")?
         .join("host");
+    #[cfg(unix)]
     if !profile.exists() {
         std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
-        #[cfg(unix)]
         std::fs::set_permissions(
             &profile,
             std::os::unix::fs::PermissionsExt::from_mode(0o700),
         )
         .map_err(|error| error.to_string())?;
+    }
+    // Windows: the Host creates the directory itself with an owner-only, protected DACL; one
+    // made here would inherit the parent's ACL and be refused. An empty one left by an older
+    // build is removed so the Host can create it.
+    #[cfg(windows)]
+    {
+        let parent = profile.parent().ok_or("App data is unavailable.")?;
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        if std::fs::read_dir(&profile).is_ok_and(|mut entries| entries.next().is_none()) {
+            let _ = std::fs::remove_dir(&profile);
+        }
     }
     Ok(profile)
 }
