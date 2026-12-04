@@ -725,6 +725,8 @@ or acronym.
   not unsaved editor buffers. Preserve encodings, line endings, and permissions.
 - Capture configured application shortcuts before xterm forwards input to the
   PTY. Ctrl+D opens a panel in the current tab; Ctrl+W closes the active panel.
+  Shortcuts listed in `src/panel-actions.ts` leave their key to the focused
+  element when the active panel has another type.
   Unassigned keys, composition, and ordinary form editing must remain intact.
 - Persist shortcuts separately in `keybindings.json`, apply changes across
   windows without restarting terminals, and preserve invalid settings until
