@@ -22,3 +22,33 @@ export function markdownTarget(href: string, relative: string) {
     return null;
   }
 }
+
+function uniqueId(slug: string, used: Set<string>) {
+  const base = slug || "section";
+  let id = base;
+  for (let index = 1; used.has(id); index++) id = `${base}-${index}`;
+  used.add(id);
+  return id;
+}
+
+/** Follows GitHub: keeps word characters, and each space becomes a dash. */
+export const markdownHeadingId = (title: string, used: Set<string>) =>
+  uniqueId(
+    title
+      .toLowerCase()
+      .trim()
+      .replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\s-]/gu, "")
+      .replace(/\s/g, "-"),
+    used,
+  );
+
+/** Drops combining marks and joins spaces. Existing links use this form. */
+export const joinedMarkdownHeadingId = (title: string, used: Set<string>) =>
+  uniqueId(
+    title
+      .toLowerCase()
+      .trim()
+      .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+      .replace(/\s+/g, "-"),
+    used,
+  );

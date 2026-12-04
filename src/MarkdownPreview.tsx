@@ -14,7 +14,11 @@ import remarkGfm from "remark-gfm";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, errorMessage } from "./api";
 import type { EditorDocument } from "./editor-runtime";
-import { markdownTarget } from "./markdown";
+import {
+  joinedMarkdownHeadingId,
+  markdownHeadingId,
+  markdownTarget,
+} from "./markdown";
 import { readAgentPreviewAsset } from "./agent-preview";
 import { useT } from "./i18n";
 
@@ -40,24 +44,21 @@ export default memo(function MarkdownPreview({
   const { root, relative } = document.location;
   useLayoutEffect(() => {
     const used = new Set<string>();
+    const joined = new Set<string>();
     content.current
       ?.querySelectorAll("h1, h2, h3, h4, h5, h6")
       .forEach((heading) => {
         if (heading.id && !heading.hasAttribute("data-markdown-heading")) {
           used.add(heading.id);
+          joined.add(heading.id);
           return;
         }
-        const base =
-          (heading.textContent ?? "")
-            .toLowerCase()
-            .trim()
-            .replace(/[^\p{L}\p{N}\s_-]/gu, "")
-            .replace(/\s+/g, "-") || "section";
-        let id = base;
-        for (let index = 1; used.has(id); index++) id = `${base}-${index}`;
-        used.add(id);
-        heading.id = id;
-        heading.setAttribute("data-markdown-heading", "");
+        const title = heading.textContent ?? "";
+        heading.id = markdownHeadingId(title, used);
+        heading.setAttribute(
+          "data-markdown-heading",
+          joinedMarkdownHeadingId(title, joined),
+        );
       });
   }, [text]);
   const components = useMemo<Components>(() => {
@@ -80,10 +81,15 @@ export default memo(function MarkdownPreview({
               else if (target.kind === "file") onOpenFile(root, target.value);
               else if (!target.value)
                 content.current?.parentElement?.scrollTo({ top: 0 });
-              else
-                content.current
-                  ?.querySelector<HTMLElement>(`#${CSS.escape(target.value)}`)
-                  ?.scrollIntoView({ block: "start" });
+              else {
+                const id = CSS.escape(target.value);
+                const heading =
+                  content.current?.querySelector(`#${id}`) ??
+                  content.current?.querySelector(
+                    `[data-markdown-heading="${id}"]`,
+                  );
+                heading?.scrollIntoView({ block: "start" });
+              }
             }}
           >
             {children}
