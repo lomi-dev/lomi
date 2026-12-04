@@ -1,9 +1,9 @@
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 import { useEffect, useRef, useState } from "react";
-import { errorMessage, windows } from "./api";
-import { isWindowsPath } from "./file-path";
-import { normalizePath } from "./explorer-model";
-import type { FileOperation } from "./explorer-model";
+import { errorMessage, windows } from "./api.ts";
+import { isWindowsPath } from "./file-path.ts";
+import { normalizePath } from "./explorer-model.ts";
+import type { FileOperation } from "./explorer-model.ts";
 
 type Position = { x: number; y: number };
 export interface ExplorerFileDragSource {
