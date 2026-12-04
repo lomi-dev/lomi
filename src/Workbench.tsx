@@ -172,6 +172,7 @@ import {
 } from "./terminal-runtime";
 import type { TerminalContext } from "./terminal-runtime";
 import { dropPaths, nativePositionToClient, terminalAt } from "./file-drag";
+import { moveDrag } from "./native-drag-panels";
 import { Modal, WindowControls } from "./ui";
 import {
   registerNotificationAction,
@@ -1995,12 +1996,17 @@ export default function Workbench() {
           payload.position,
           info.platform,
         );
-        const nextExplorer =
-          document
-            .elementFromPoint(position.x, position.y)
-            ?.closest<HTMLElement>("[data-explorer-root]") ?? null;
-        if (explorer !== nextExplorer) leaveExplorer();
-        explorer = nextExplorer;
+        const hit = document.elementFromPoint(position.x, position.y);
+        const move = moveDrag(
+          { explorer, chat },
+          {
+            explorer: hit?.closest<HTMLElement>("[data-explorer-root]") ?? null,
+            chat: hit?.closest<HTMLElement>(".thread-pane") ?? null,
+          },
+        );
+        if (move.left.explorer) leaveExplorer();
+        if (move.left.chat) leaveChat();
+        ({ explorer, chat } = move.now);
         if (explorer) {
           target = null;
           explorer.dispatchEvent(
@@ -2011,12 +2017,6 @@ export default function Workbench() {
           if (payload.type === "drop") explorer = null;
           return;
         }
-        const nextChat =
-          document
-            .elementFromPoint(position.x, position.y)
-            ?.closest<HTMLElement>(".thread-pane") ?? null;
-        if (chat !== nextChat) leaveChat();
-        chat = nextChat;
         if (chat) {
           target = null;
           const drop = payload.type === "drop";
