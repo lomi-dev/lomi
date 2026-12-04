@@ -81,6 +81,21 @@ test("thread tabs round-trip in tabs and nested layouts", () => {
   assert.deepEqual(restore(restored), restored);
 });
 
+test("a saved tab that shares its id with its chat pane stays open", () => {
+  const shared = { ...nested, id: "t1", activePaneId: "t1" };
+  shared.layout = { ...nested.layout, second: thread("t1") };
+  const restored = restore(session(6, [thread("t0"), shared]));
+  const workspace = restored.projects[0].workspaces[0];
+  const tab = workspace.tabs[1];
+  assert.ok(tab.type === "terminal");
+  assert.notEqual(tab.id, "t1");
+  assert.equal(workspace.activeTabId, tab.id);
+  // The chat pane keeps its id, which its draft is stored under.
+  assert.equal(tab.activePaneId, "t1");
+  assert.deepEqual(layoutPanes(tab.layout)[1], thread("t1"));
+  assert.deepEqual(restore(restored), restored);
+});
+
 test("updateThread patches tabs and panes", () => {
   const s = restore(session(6, [thread("t1"), nested]));
   const a = updateThread(s, "t1", { title: "Z" });

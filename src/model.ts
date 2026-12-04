@@ -1653,9 +1653,19 @@ export function restoreSession(value: unknown, info: AppInfo): Session {
                 ),
               }
             : {}),
-          activeTabId: tabs.some((tab) => tab.id === workspace.activeTabId)
-            ? (workspace.activeTabId as string)
-            : tabs[0].id,
+          // A merged chat tab used to share its id with its chat pane. The pane
+          // kept the id above, so the pane finds the tab that was open.
+          activeTabId: (
+            tabs.find((tab) => tab.id === workspace.activeTabId) ??
+            tabs.find(
+              (tab) =>
+                tab.type === "terminal" &&
+                layoutPanes(tab.layout).some(
+                  (pane) => pane.id === workspace.activeTabId,
+                ),
+            ) ??
+            tabs[0]
+          ).id,
         };
       });
       if (!workspaces.length)
