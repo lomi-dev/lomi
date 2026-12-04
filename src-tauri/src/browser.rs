@@ -1317,6 +1317,102 @@ mod tests {
         assert!(String::from_utf8_lossy(&out.stdout).starts_with("0083;"));
     }
 
+    fn writing(target: &std::path::Path) -> bool {
+        let pending = DOWNLOAD_WRITES.get_or_init(Mutex::default).lock().unwrap();
+        pending.contains_key(target)
+    }
+
+    #[test]
+    fn a_download_can_start_again_after_an_end_without_a_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let url: tauri::Url = "https://example.com/a.zip".parse().unwrap();
+        let mut page = PageDownloads::default();
+        for success in [true, false, true] {
+            let target = admit_download(dir.path().into(), OsStr::new("a.zip")).unwrap();
+            page.started(url.clone(), target.clone());
+            assert!(writing(&target));
+            let shown = page.finished(&url, None, success);
+            assert_eq!(shown.unwrap(), dunce::simplified(&target));
+            assert!(!writing(&target));
+        }
+    }
+
+    #[test]
+    fn an_end_path_in_another_form_ends_the_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let url: tauri::Url = "https://example.com/b.zip".parse().unwrap();
+        let mut page = PageDownloads::default();
+        let target = admit_download(dir.path().into(), OsStr::new("b.zip")).unwrap();
+        page.started(url.clone(), target.clone());
+        let path = dunce::simplified(&target).to_owned();
+        assert_eq!(page.finished(&url, Some(path.clone()), true), Some(path));
+        assert!(!writing(&target));
+    }
+
+    #[test]
+    fn downloads_of_one_url_keep_their_admission_until_the_last_one_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let url: tauri::Url = "https://example.com/c.zip".parse().unwrap();
+        let mut page = PageDownloads::default();
+        let start = |page: &mut PageDownloads| {
+            let target = admit_download(dir.path().into(), OsStr::new("c.zip")).unwrap();
+            std::fs::write(&target, "").unwrap();
+            page.started(url.clone(), target.clone());
+            target
+        };
+        let first = start(&mut page);
+        let second = start(&mut page);
+        assert_ne!(first, second);
+        page.refused(url.clone());
+        assert_eq!(page.finished(&url, None, false), None);
+        page.finished(&url, None, false);
+        assert!(writing(&first) && writing(&second));
+        page.finished(&url, None, true);
+        assert!(!writing(&first) && !writing(&second));
+
+        // A path names the file that ended, also after an end without one.
+        let third = start(&mut page);
+        let fourth = start(&mut page);
+        page.finished(&url, Some(fourth.clone()), true);
+        assert!(writing(&third) && !writing(&fourth));
+        page.finished(&url, None, false);
+        assert!(!writing(&third));
+        assert!(page.0.is_empty());
+    }
+
+    #[test]
+    fn a_refusal_before_the_first_download_does_not_end_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let url: tauri::Url = "https://example.com/d.zip".parse().unwrap();
+        let mut page = PageDownloads::default();
+        page.refused(url.clone());
+        let target = admit_download(dir.path().into(), OsStr::new("d.zip")).unwrap();
+        page.started(url.clone(), target.clone());
+        assert_eq!(page.finished(&url, None, false), None);
+        assert!(writing(&target));
+        page.finished(&url, None, true);
+        assert!(!writing(&target));
+        assert!(page.0.is_empty());
+
+        // A refused download never ends with a success.
+        page.refused(url.clone());
+        assert_eq!(page.finished(&url, None, true), None);
+        assert_eq!(page.finished(&url, None, false), None);
+        assert!(page.0.is_empty());
+    }
+
+    #[test]
+    fn refusals_without_an_end_event_stay_bounded() {
+        let url = |n: usize| -> tauri::Url { format!("blob:https://e.com/{n}").parse().unwrap() };
+        let mut page = PageDownloads::default();
+        page.started(url(0), "running".into());
+        for n in 0..1000 {
+            page.refused(url(n));
+            assert!(page.0.len() <= 128);
+        }
+        assert_eq!(page.0[&url(0)].running, 1);
+    }
+
     #[test]
     fn main_webview_navigation_stays_in_the_app() {
         let allowed = |url: &str| app_navigation_allowed(&url.parse().unwrap());
