@@ -66,11 +66,12 @@ export default memo(function MarkdownPreview({
         document.reportError(errorMessage(error)),
       );
     return {
-      a: ({ href, title, children }) => {
+      a: ({ href, title, id, children }) => {
         const target = markdownTarget(href ?? "", relative);
         if (!target) return <span>{children}</span>;
         return (
           <a
+            id={id}
             href={href}
             title={title}
             onAuxClick={(event) => event.preventDefault()}
