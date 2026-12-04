@@ -54,12 +54,39 @@ fn mutation_command_with_environment(
         .env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0");
+    #[cfg(target_os = "macos")]
+    {
+        let path = command
+            .get_envs()
+            .find(|(name, _)| *name == "PATH")
+            .and_then(|(_, value)| value);
+        let path = mutation_path(path);
+        command.env("PATH", path);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
     command
+}
+
+// Hooks, filters and credential helpers need the user's tools. System folders
+// stay first, so the added ones never replace a system tool.
+#[cfg(target_os = "macos")]
+fn mutation_path(path: Option<&std::ffi::OsStr>) -> OsString {
+    // Without a PATH, start from the system default folders.
+    let mut path = match path {
+        Some(path) if !path.is_empty() => path.to_owned(),
+        _ => OsString::from("/usr/bin:/bin"),
+    };
+    for directory in crate::shell::MACOS_TOOL_DIRECTORIES {
+        if !std::env::split_paths(&path).any(|entry| entry == Path::new(directory)) {
+            path.push(":");
+            path.push(directory);
+        }
+    }
+    path
 }
 
 pub(crate) fn safe_mutation_environment_name(name: &std::ffi::OsStr) -> bool {
