@@ -182,7 +182,7 @@ const Markup = memo(function Markup({
   text: string;
   streaming?: boolean;
 }) {
-  const blocks = splitBlocks(text);
+  const blocks = splitBlocks(text, streaming);
   return blocks.map((block, index) => (
     <StreamingBlock
       key={index}

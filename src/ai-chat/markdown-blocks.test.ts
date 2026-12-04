@@ -38,3 +38,26 @@ test("handles CRLF, trailing blanks and empty input", () => {
   assert.equal(roundTrip("a\n\n").length, 1);
   assert.deepEqual(splitBlocks(""), []);
 });
+
+test("keeps finished text with link or footnote definitions whole", () => {
+  for (const definition of [
+    "[1]: https://example.com",
+    "[docs]:\nhttps://example.com",
+    "[^1]: First.\n\n    More.\n\n[^2]: Second.",
+    "> [1]: https://example.com",
+    "- [1]: https://example.com",
+  ])
+    assert.equal(roundTrip(`a [b][1]\n\nc\n\n${definition}`).length, 1);
+});
+
+test("definition-like text in fences and task lists still splits", () => {
+  assert.equal(
+    roundTrip("a\n\n```ts\n[key: string]: string\n[1]: x\n```\n\nb").length,
+    3,
+  );
+  assert.equal(roundTrip("a\n\n- [x] done\n- [ ] todo\n\nb").length, 2);
+});
+
+test("streaming text splits even after a definition arrives", () => {
+  assert.equal(splitBlocks("a [b][1]\n\n[1]: x\n\nc", true).length, 3);
+});
