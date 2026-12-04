@@ -1076,6 +1076,43 @@ mod tests {
         );
     }
 
+    // Windows does not allow a folder name that ends with a space.
+    #[cfg(unix)]
+    #[test]
+    fn repository_folder_name_keeps_its_trailing_space() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("app ");
+        fs::create_dir(&root).unwrap();
+        checked(&root, &["init", "-b", "main"]);
+        fs::write(root.join("a.txt"), "a\n").unwrap();
+        let changed = |status: super::super::GitStatus| {
+            assert_eq!(
+                directory(&status.root).unwrap(),
+                directory(root_text(&root)).unwrap()
+            );
+            status
+                .changes
+                .into_iter()
+                .map(|change| change.path)
+                .collect::<Vec<_>>()
+        };
+        let status = super::super::status(root_text(&root)).unwrap().unwrap();
+        assert_eq!(changed(status), ["a.txt"]);
+
+        // A sibling repository without the space must not be used instead.
+        let sibling = parent.path().join("app");
+        fs::create_dir(&sibling).unwrap();
+        checked(&sibling, &["init", "-b", "main"]);
+        fs::write(sibling.join("other.txt"), "b\n").unwrap();
+        let status = super::super::status(root_text(&root)).unwrap().unwrap();
+        assert_eq!(changed(status), ["a.txt"]);
+
+        stage(root_text(&root), &["a.txt".into()], true).unwrap();
+        let staged = names(&checked(&root, &["diff", "--cached", "--name-only", "-z"]));
+        assert_eq!(staged, ["a.txt"]);
+        super::super::diff::read(root_text(&root), "a.txt", true).unwrap();
+    }
+
     #[test]
     fn discard_restores_only_the_confirmed_file_and_checks_paths() {
         let root = repository();
