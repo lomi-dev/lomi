@@ -104,6 +104,7 @@ import {
 import { detectCliProviders } from "./ai-chat/providers";
 import { deleteDraft } from "./ai-chat/thread-runtime";
 import useGit from "./useGit";
+import { diffStatusKey } from "./git-diff";
 import { SourceControlState } from "./source-control-state";
 import {
   active,
@@ -5015,7 +5016,7 @@ export default function Workbench() {
             >
               {tab.type === "diff" ? (
                 <builtinViews.diff
-                  key={tab.id}
+                  key={`${tab.id}:${diffStatusKey(git.repositories, tab.root, tab.relative)}`}
                   tab={tab}
                   requestRevision={diffRevision}
                   onOpenFile={() => void openFile(tab.relative, tab.root)}
