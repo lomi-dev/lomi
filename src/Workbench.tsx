@@ -144,6 +144,7 @@ import {
   tabsToClose,
   tabTitle,
   updateDirectories,
+  renameTab,
   renameTabItem,
   updateTab,
   updateFile,
@@ -4850,12 +4851,7 @@ export default function Workbench() {
                       ).catch((error) => setError(errorMessage(error)));
                       return;
                     }
-                    change((state) =>
-                      updateTab(state, candidate.id, (tab) => ({
-                        ...tab,
-                        customTitle: title,
-                      })),
-                    );
+                    change((state) => renameTab(state, candidate.id, title));
                   },
                 })
               }

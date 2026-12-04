@@ -1094,6 +1094,24 @@ export function renameTabItem(
         },
   );
 }
+/** Names a tab from the tab strip. A terminal tab with one pane names that
+ * pane too, so the workspace list shows the same name. A split keeps the
+ * pane names, also when a pane shares the tab ID after a chat tab merge. */
+export function renameTab(
+  session: Session,
+  tabId: string,
+  title: string,
+): Session {
+  return updateTab(session, tabId, (tab) =>
+    tab.type === "terminal" && tab.layout.type !== "split"
+      ? {
+          ...tab,
+          customTitle: title,
+          layout: { ...tab.layout, customTitle: title } as LayoutPane,
+        }
+      : ({ ...tab, customTitle: title } as Tab),
+  );
+}
 export function openCommitTab(
   session: Session,
   workspaceId: string,
