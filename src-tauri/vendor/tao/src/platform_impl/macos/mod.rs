@@ -37,6 +37,7 @@ use crate::{
 };
 pub(crate) use badge::set_badge_label;
 pub(crate) use dock::set_dock_visibility;
+pub(crate) use window::register_nonactivating_panel;
 pub(crate) use icon::PlatformIcon;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

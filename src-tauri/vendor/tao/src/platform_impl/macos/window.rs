@@ -243,7 +243,12 @@ fn create_window(
       masks |= NSWindowStyleMask::FullSizeContentView;
     }
 
-    let ns_window: id = msg_send![WINDOW_CLASS.0, alloc];
+    let panel = is_nonactivating_panel(&attrs.title);
+    if panel {
+      masks |= NSWindowStyleMask::NonactivatingPanel;
+    }
+    let class = if panel { PANEL_CLASS.0 } else { WINDOW_CLASS.0 };
+    let ns_window: id = msg_send![class, alloc];
     let ns_window_ptr: id = msg_send![
       ns_window,
       initWithContentRect: frame,
@@ -405,13 +410,33 @@ struct WindowClass(&'static Class);
 unsafe impl Send for WindowClass {}
 unsafe impl Sync for WindowClass {}
 
-static WINDOW_CLASS: Lazy<WindowClass> = Lazy::new(|| unsafe {
-  let window_superclass = class!(NSWindow);
-  let mut decl = ClassDecl::new(
-    CStr::from_bytes_with_nul(b"TaoWindow\0").unwrap(),
-    window_superclass,
-  )
-  .unwrap();
+static WINDOW_CLASS: Lazy<WindowClass> =
+  Lazy::new(|| unsafe { window_class(b"TaoWindow\0", class!(NSWindow)) });
+
+// Lomi: windows created as non-activating `NSPanel`s, the only kind AppKit
+// draws over another app's fullscreen Space. Chosen at creation, because
+// swapping the class later breaks the KVO subclass AppKit installs.
+static PANEL_CLASS: Lazy<WindowClass> =
+  Lazy::new(|| unsafe { window_class(b"TaoPanel\0", class!(NSPanel)) });
+static PANEL_TITLES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn register_nonactivating_panel(title: String) {
+  if let Ok(mut titles) = PANEL_TITLES.lock() {
+    if !titles.contains(&title) {
+      titles.push(title);
+    }
+  }
+}
+
+fn is_nonactivating_panel(title: &str) -> bool {
+  PANEL_TITLES
+    .lock()
+    .is_ok_and(|titles| titles.iter().any(|panel| panel == title))
+}
+
+unsafe fn window_class(name: &[u8], window_superclass: &'static Class) -> WindowClass {
+  let mut decl =
+    ClassDecl::new(CStr::from_bytes_with_nul(name).unwrap(), window_superclass).unwrap();
   decl.add_method(
     sel!(canBecomeMainWindow),
     is_focusable as extern "C" fn(_, _) -> _,
@@ -427,7 +452,7 @@ static WINDOW_CLASS: Lazy<WindowClass> = Lazy::new(|| unsafe {
   // progress bar states, follows ProgressState
   decl.add_ivar::<Bool>(CStr::from_bytes_with_nul(b"focusable\0").unwrap());
   WindowClass(decl.register())
-});
+}
 
 extern "C" fn is_focusable(this: &Object, _: Sel) -> Bool {
   #[allow(deprecated)] // TODO: Use define_class!

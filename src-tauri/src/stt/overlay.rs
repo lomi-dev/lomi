@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, WebviewWindow, Window};
 
 pub const LABEL: &str = "stt-overlay";
+const TITLE: &str = "Lomi Voice Bar";
 pub const READY_EVENT: &str = "stt-overlay-ready";
 const STATE_EVENT: &str = "stt-overlay-state";
 const LEVEL_EVENT: &str = "stt-overlay-level";
@@ -161,7 +162,11 @@ impl Overlay {
         if started {
             watch_foreground(app);
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        if started {
+            follow_active_screen(app);
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = started;
         emit_snapshot(app, snapshot);
         reconcile(app);
@@ -440,9 +445,13 @@ fn ensure_window(app: &AppHandle, position: Position) -> Option<WebviewWindow> {
         return Some(existing);
     }
     let (w, h) = position.window_size();
+    // Only a non-activating panel is drawn over another app's fullscreen
+    // Space; tao creates it as one from the start (see vendor/tao).
+    #[cfg(target_os = "macos")]
+    tao::platform::macos::register_nonactivating_panel_title(TITLE);
     let window =
         tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("index.html".into()))
-            .title("Lomi Voice Bar")
+            .title(TITLE)
             .inner_size(w, h)
             .resizable(false)
             .decorations(false)
@@ -463,12 +472,23 @@ fn ensure_window(app: &AppHandle, position: Position) -> Option<WebviewWindow> {
     Some(window)
 }
 
-fn position_window(app: &AppHandle, window: &WebviewWindow, position: Position) {
-    let monitor = app
-        .get_window("main")
+/// The screen the bar belongs on: on macOS the one holding the frontmost
+/// app's window, elsewhere (or when that is unknown) Lomi's main window's.
+fn target_monitor(app: &AppHandle, window: &WebviewWindow) -> Option<tauri::Monitor> {
+    #[cfg(target_os = "macos")]
+    if let Some(monitor) =
+        macos::active_window_center().and_then(|(x, y)| app.monitor_from_point(x, y).ok().flatten())
+    {
+        return Some(monitor);
+    }
+    app.get_window("main")
         .and_then(|main| main.current_monitor().ok().flatten())
         .or_else(|| window.current_monitor().ok().flatten())
-        .or_else(|| app.primary_monitor().ok().flatten());
+        .or_else(|| app.primary_monitor().ok().flatten())
+}
+
+fn position_window(app: &AppHandle, window: &WebviewWindow, position: Position) {
+    let monitor = target_monitor(app, window);
     let Some(monitor) = monitor else {
         return;
     };
@@ -477,7 +497,43 @@ fn position_window(app: &AppHandle, window: &WebviewWindow, position: Position) 
     let work = monitor.work_area();
     let scale = monitor.scale_factor();
 
+    // AppKit converts physical values with the scale of the screen the window
+    // is on now, not the target's, so a move between a 2x and a 1x screen
+    // landed off-target at half size. Points are the same on every screen.
+    #[cfg(target_os = "macos")]
+    {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let points = |value: i32| (value as f64 / scale).round() as i32;
+        let (logical_w, logical_h) = position.window_size();
+        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+            logical_w, logical_h,
+        )));
+        let (x, y) = place(
+            (points(pos.x), points(pos.y)),
+            (
+                points(size.width as i32) as u32,
+                points(size.height as i32) as u32,
+            ),
+            (points(work.position.x), points(work.position.y)),
+            (
+                points(work.size.width as i32) as u32,
+                points(work.size.height as i32) as u32,
+            ),
+            1.0,
+            position,
+        );
+        let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(
+            x as f64, y as f64,
+        )));
+        return;
+    }
+
     // Resize if the position variant (and therefore window dimensions) changed.
+    #[allow(unreachable_code)]
     let (logical_w, logical_h) = position.window_size();
     let target_size = tauri::PhysicalSize::new(
         (logical_w * scale).round() as u32,
@@ -580,6 +636,114 @@ fn place(
     (x.clamp(min_x, max_x), y.clamp(min_y, max_y))
 }
 
+/// While a session runs, move the bar to whichever screen the active window
+/// is on (checked every 250 ms on the main thread).
+#[cfg(target_os = "macos")]
+fn follow_active_screen(app: &AppHandle) {
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("stt-overlay-screen".into())
+        .spawn(move || {
+            let last = std::sync::Arc::new(Mutex::new(None::<PhysicalPosition<i32>>));
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let running = app
+                    .state::<Overlay>()
+                    .0
+                    .lock()
+                    .is_ok_and(|state| state.phase != Phase::Idle);
+                if !running {
+                    return;
+                }
+                let handle = app.clone();
+                let last = last.clone();
+                let _ = app.run_on_main_thread(move || {
+                    let overlay = handle.state::<Overlay>();
+                    let (visible, position) = match overlay.0.lock() {
+                        Ok(state) => (state.visible, state.position),
+                        Err(_) => return,
+                    };
+                    let Some(window) = handle.get_webview_window(LABEL) else {
+                        return;
+                    };
+                    let screen = target_monitor(&handle, &window).map(|m| *m.position());
+                    let Ok(mut last) = last.lock() else {
+                        return;
+                    };
+                    if visible && screen.is_some() && *last != screen {
+                        position_window(&handle, &window, position);
+                    }
+                    *last = screen;
+                });
+            }
+        });
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained};
+    use objc2_core_graphics::{
+        kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
+        CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
+    };
+
+    /// Centre, in global display points, of the frontmost app's topmost
+    /// normal window. Needs no Screen Recording permission (bounds only).
+    pub(super) fn active_window_center() -> Option<(f64, f64)> {
+        let pid = NSWorkspace::sharedWorkspace()
+            .frontmostApplication()?
+            .processIdentifier();
+        let list: CFRetained<CFArray> = CGWindowListCopyWindowInfo(
+            CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
+            kCGNullWindowID,
+        )?;
+        let number = |dict: &CFDictionary, key: *const std::ffi::c_void| {
+            let value = unsafe { dict.value(key) };
+            (!value.is_null())
+                .then(|| unsafe { &*(value as *const CFNumber) })
+                .and_then(|number| number.as_i64())
+        };
+        for index in 0..list.count() {
+            let dict = unsafe { &*(list.value_at_index(index) as *const CFDictionary) };
+            let (owner, layer) = unsafe {
+                (
+                    number(dict, (kCGWindowOwnerPID as *const _) as *const _),
+                    number(dict, (kCGWindowLayer as *const _) as *const _),
+                )
+            };
+            // Skip invisible helpers (titlebar overlays report alpha 0).
+            let alpha = unsafe { dict.value((kCGWindowAlpha as *const _) as *const _) };
+            let visible = !alpha.is_null()
+                && unsafe { &*(alpha as *const CFNumber) }
+                    .as_f64()
+                    .is_some_and(|alpha| alpha > 0.0);
+            if owner != Some(pid as i64) || layer != Some(0) || !visible {
+                continue;
+            }
+            let bounds = unsafe { dict.value((kCGWindowBounds as *const _) as *const _) };
+            if bounds.is_null() {
+                continue;
+            }
+            let mut rect = objc2_core_foundation::CGRect::default();
+            let ok = unsafe {
+                CGRectMakeWithDictionaryRepresentation(
+                    Some(&*(bounds as *const CFDictionary)),
+                    &mut rect,
+                )
+            };
+            // Toolbars, tooltips and popovers are not the window being worked in.
+            if ok && rect.size.width >= 120.0 && rect.size.height >= 120.0 {
+                return Some((
+                    rect.origin.x + rect.size.width / 2.0,
+                    rect.origin.y + rect.size.height / 2.0,
+                ));
+            }
+        }
+        None
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn configure_platform(window: &WebviewWindow) {
     use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
@@ -591,7 +755,8 @@ fn configure_platform(window: &WebviewWindow) {
     ns_window.setCollectionBehavior(
         NSWindowCollectionBehavior::CanJoinAllSpaces
             | NSWindowCollectionBehavior::Stationary
-            | NSWindowCollectionBehavior::FullScreenAuxiliary,
+            | NSWindowCollectionBehavior::FullScreenAuxiliary
+            | NSWindowCollectionBehavior::IgnoresCycle,
     );
     // Float above regular apps, status bars, and fullscreen spaces.
     ns_window.setLevel(1000);

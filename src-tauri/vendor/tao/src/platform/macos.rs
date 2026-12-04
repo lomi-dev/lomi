@@ -456,3 +456,10 @@ impl<T> EventLoopWindowTargetExtMacOS for EventLoopWindowTarget<T> {
     set_badge_label(label);
   }
 }
+
+/// Lomi: create every window with this title as a non-activating `NSPanel`,
+/// which AppKit draws over other apps' fullscreen Spaces. Call before the
+/// window is built.
+pub fn register_nonactivating_panel_title(title: impl Into<String>) {
+  crate::platform_impl::register_nonactivating_panel(title.into());
+}
