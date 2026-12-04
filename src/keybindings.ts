@@ -1,4 +1,4 @@
-import { msg, t } from "./i18n";
+import { msg, t } from "./i18n.ts";
 import { keyNames, validShortcut } from "@lomi-dev/plugin-sdk/shortcuts";
 export { validShortcut } from "@lomi-dev/plugin-sdk/shortcuts";
 export const actions = [
@@ -364,6 +364,26 @@ export function bindingConflict(
   )?.[0];
   const label = actions.find((action) => action.id === other)?.label;
   return other ? (label ? t(label) : other) : undefined;
+}
+
+/** Sets a shortcut. A saved shortcut of a command that no longer exists,
+ * such as one of a removed plugin, gives way, as it has no row to change it. */
+export function assignShortcut(
+  bindings: Keybindings,
+  available: readonly { id: ActionId }[],
+  id: ActionId,
+  shortcut: string | null,
+): Keybindings {
+  const next: Keybindings = { ...bindings, [id]: shortcut };
+  for (const key of Object.keys(next) as ActionId[])
+    if (
+      shortcut &&
+      key !== id &&
+      next[key] === shortcut &&
+      !available.some((action) => action.id === key)
+    )
+      delete next[key];
+  return next;
 }
 
 export function restoreKeybindings(
