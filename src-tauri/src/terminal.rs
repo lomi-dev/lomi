@@ -1427,10 +1427,15 @@ mod local_runtime_tests {
     }
 
     fn start_local_shell() -> LocalTerminal {
-        start_shell(Terminals::default(), None)
+        start_shell(Terminals::default(), None, 80, 24)
     }
 
-    fn start_shell(terminals: Terminals, attach: Option<AttachSession>) -> LocalTerminal {
+    fn start_shell(
+        terminals: Terminals,
+        attach: Option<AttachSession>,
+        cols: u16,
+        rows: u16,
+    ) -> LocalTerminal {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         let cwd = root.to_str().unwrap().to_owned();
@@ -1472,8 +1477,8 @@ mod local_runtime_tests {
                     id: "local-terminal".into(),
                     profile_id: "local-test-shell".into(),
                     cwd: cwd.clone(),
-                    cols: 80,
-                    rows: 24,
+                    cols,
+                    rows,
                     agent_ticket: None,
                     cli_launch: None,
                     attach,
@@ -1668,6 +1673,8 @@ mod local_runtime_tests {
                 session_id: id,
                 session_epoch: epoch,
             }),
+            80,
+            24,
         );
         assert!(terminals.shows(id));
         terminal
