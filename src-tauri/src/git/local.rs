@@ -1,4 +1,4 @@
-use super::Change;
+use super::{strip_git_newline, Change};
 use crate::files::directory;
 #[cfg(unix)]
 use std::collections::HashMap;
@@ -761,10 +761,6 @@ pub(super) fn private_staging_path(path: &Path) -> bool {
         matches!(part, Component::Normal(name)
             if lomi_files::is_private_staging_name(name.as_encoded_bytes()))
     })
-}
-
-fn strip_git_newline(bytes: &[u8]) -> &[u8] {
-    bytes.strip_suffix(b"\n").unwrap_or(bytes)
 }
 
 fn ignore_pattern(path: &str, directory: bool) -> Result<Vec<u8>, String> {
