@@ -18,7 +18,12 @@ import { errorMessage, windows } from "./api";
 import { useBackend } from "./workspace-backend";
 import type { FileEntry, GitCommitSummary, GitStatus } from "./api";
 import { basename } from "./model";
-import { displayPath, isWindowsPath, pathBasename } from "./file-path";
+import {
+  displayPath,
+  isWindowsPath,
+  pathBasename,
+  samePath,
+} from "./file-path";
 import { beginFileDrag } from "./file-drag";
 import { IconButton } from "./ui";
 
@@ -514,7 +519,9 @@ function Directory(props: DirectoryProps) {
     reload.current();
   }, [root, relative, revision, gitRevision, directoryRevision]);
   const creation =
-    props.creation?.relative === relative ? props.creation : undefined;
+    props.creation && samePath(props.creation.relative, relative, root)
+      ? props.creation
+      : undefined;
   const visible = error
     ? []
     : entries.filter((entry) => showHidden || !entry.name.startsWith("."));
