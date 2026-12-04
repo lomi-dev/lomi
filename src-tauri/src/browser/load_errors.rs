@@ -104,3 +104,37 @@ pub fn install(view: &tauri::Webview, id: String) -> Result<(), String> {
     })
     .map_err(|_| "Cannot install browser load error reporting.".to_owned())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{message, reportable};
+
+    #[test]
+    fn only_real_load_failures_are_reported() {
+        assert!(reportable("NSURLErrorDomain", -1004)); // cannot connect to host
+        assert!(reportable("NSURLErrorDomain", -1003)); // host not found
+        assert!(!reportable("NSURLErrorDomain", -999)); // stopped or replaced
+        assert!(!reportable("WebKitErrorDomain", 102)); // policy cancel, download
+    }
+
+    #[test]
+    fn the_message_names_the_address_that_failed() {
+        let reason = "Could not connect to the server.";
+        assert_eq!(
+            message(
+                Some("http://localhost:3000/"),
+                "https://old.example/",
+                reason
+            ),
+            "Could not open http://localhost:3000/: Could not connect to the server."
+        );
+        assert_eq!(
+            message(None, "https://old.example/", reason),
+            "Could not open https://old.example/: Could not connect to the server."
+        );
+        assert_eq!(
+            message(Some(""), "https://old.example/", reason),
+            "Could not open https://old.example/: Could not connect to the server."
+        );
+    }
+}
