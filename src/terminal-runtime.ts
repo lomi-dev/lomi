@@ -27,6 +27,7 @@ import {
   osc7Directory,
   oscLinkAllowed,
   sanitizePaste,
+  typedEnd,
 } from "./terminal-utils";
 import { isAgentTerminalState } from "./remote-workspace-domain";
 import {
@@ -2035,14 +2036,11 @@ export class TerminalRuntime {
         row <= buffer.baseY + buffer.cursorY;
         row++
       ) {
-        lines.push(
-          buffer
-            .getLine(row)
-            ?.translateToString(
-              true,
-              row === prompt.marker.line ? prompt.column : 0,
-            ) ?? "",
-        );
+        const line = buffer.getLine(row);
+        const from = row === prompt.marker.line ? prompt.column : 0;
+        // ConPTY may move over typed blanks instead of writing them.
+        const end = line && !windows ? typedEnd(line, from) : undefined;
+        lines.push(line?.translateToString(true, from, end) ?? "");
       }
       command = lines.join("\n").trim();
     }
