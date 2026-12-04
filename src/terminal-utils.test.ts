@@ -22,6 +22,31 @@ test("OSC 7 accepts only file://localhost directories", () => {
   assert.equal(osc7Directory("file://localhost/C:/x", true), "C:/x");
 });
 
+test("OSC 7 reads bash, zsh, fish, PowerShell and WSL reports as URLs", () => {
+  // bash, zsh and fish escape `%`, `#`, `?` and space before they report.
+  assert.equal(
+    osc7Directory("file://localhost/tmp/a%23b%20c%3Fd%25e", false),
+    "/tmp/a#b c?d%e",
+  );
+  // WSL shells report Linux paths, so they do not use Windows paths.
+  assert.equal(
+    osc7Directory("file://localhost/mnt/c/a%23b", false),
+    "/mnt/c/a#b",
+  );
+  // Git Bash on Windows reports `/c/...`, which is not a drive path.
+  assert.equal(
+    osc7Directory("file://localhost/c/Users/a%23b", true),
+    "/c/Users/a#b",
+  );
+  // Escaped drive paths with forward slashes keep the URL rules.
+  assert.equal(
+    osc7Directory("file://localhost/C:/a%23b%20c", true),
+    "C:/a#b c",
+  );
+  // PowerShell's AbsoluteUri has no `localhost` and stays refused here.
+  assert.equal(osc7Directory("file:///C:/a%23b", true), null);
+});
+
 test("OSC 8 links need a modifier and http(s)", () => {
   const plain = { ctrlKey: false, metaKey: false };
   assert.equal(oscLinkAllowed(plain, "https://example.com"), false);
