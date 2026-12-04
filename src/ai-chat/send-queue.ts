@@ -10,9 +10,9 @@ export interface QueuedMessage {
 export type QueueAction = "send" | "pause" | "none";
 
 export const enqueue = (
-  queue: readonly QueuedMessage[],
+  { queued, paused }: { queued: readonly QueuedMessage[]; paused: boolean },
   item: QueuedMessage,
-) => [...queue, item];
+) => ({ queued: [...queued, item], paused });
 
 export const remove = (queue: readonly QueuedMessage[], id: string) =>
   queue.filter((item) => item.id !== id);

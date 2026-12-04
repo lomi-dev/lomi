@@ -25,12 +25,9 @@ const base = {
 };
 
 test("enqueue keeps order and remove drops by id", () => {
-  const queue = enqueue(enqueue([], a), b);
-  assert.deepEqual(
-    queue.map((item) => item.id),
-    ["a", "b"],
-  );
-  assert.deepEqual(remove(queue, "a"), [b]);
+  const { queued } = enqueue(enqueue({ queued: [], paused: false }, a), b);
+  assert.deepEqual(queued, [a, b]);
+  assert.deepEqual(remove(queued, "a"), [b]);
 });
 
 test("editable needs an empty composer", () => {

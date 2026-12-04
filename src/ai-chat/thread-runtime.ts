@@ -367,7 +367,7 @@ class ThreadView {
     }
   }
   enqueue(item: QueuedMessage) {
-    this.update({ queued: enqueue(this.state.queued, item) });
+    this.update(enqueue(this.state, item));
   }
   dequeue(id: string) {
     this.update({ queued: remove(this.state.queued, id) });
