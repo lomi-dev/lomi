@@ -372,6 +372,9 @@ export class EditorDocument {
   private fileOperationsPaused = false;
   private nativeOperationFreezes = 0;
   private pendingMatch?: { line: number; column: number; length: number };
+  // The live position of each tab's last view. Newer than tab.position,
+  // which reaches the session only after the view is gone.
+  private viewPositions = new Map<string, EditorPosition>();
   state: EditorState;
   private view?: EditorView;
   private savedDoc: Text;
@@ -870,7 +873,7 @@ export class EditorDocument {
 
   attach(parent: HTMLElement, tab: FileTab): EditorView {
     this.detach();
-    const position = tab.position;
+    const position = this.viewPositions.get(tab.id) ?? tab.position;
     if (position)
       this.state = this.state.update({
         selection: EditorSelection.single(
@@ -919,6 +922,8 @@ export class EditorDocument {
   detach() {
     if (this.restoreFrame !== undefined)
       cancelAnimationFrame(this.restoreFrame);
+    const id = attachedViews.get(this);
+    if (id !== undefined) this.viewPositions.set(id, this.position());
     attachedViews.delete(this);
     this.view?.destroy();
     this.view = undefined;
