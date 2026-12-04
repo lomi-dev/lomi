@@ -14,7 +14,13 @@ const javascript = language("JavaScript", () =>
     m.javascript({ jsx: true }),
   ),
 );
+// Plain TypeScript cannot hold JSX: there `<T>` is a type, not a tag.
 const typescript = language("TypeScript", () =>
+  import("@codemirror/lang-javascript").then((m) =>
+    m.javascript({ typescript: true }),
+  ),
+);
+const tsx = language("TypeScript JSX", () =>
   import("@codemirror/lang-javascript").then((m) =>
     m.javascript({ typescript: true, jsx: true }),
   ),
@@ -33,7 +39,7 @@ const definitions: Record<string, Language> = {
   mjs: javascript,
   cjs: javascript,
   ts: typescript,
-  tsx: typescript,
+  tsx,
   mts: typescript,
   cts: typescript,
   rs: language("Rust", () =>
