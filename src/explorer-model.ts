@@ -94,6 +94,12 @@ export const gitFilePath = (path: string) =>
     .replace(/^\/\/\?\/UNC\//, "//")
     .replace(/^\/\/\?\//, "");
 
+// Git on macOS lists names in composed Unicode form, but files keep the
+// form the creating app chose, so match both. Other systems treat the two
+// forms as different files.
+export const gitStatusKey = (path: string, composed: boolean) =>
+  composed ? gitFilePath(path).normalize("NFC") : gitFilePath(path);
+
 export function repositoryForPath(repositories: GitStatus[], path: string) {
   return repositories
     .filter((repo) => containsPath(gitFilePath(repo.root), gitFilePath(path)))
@@ -102,7 +108,8 @@ export function repositoryForPath(repositories: GitStatus[], path: string) {
 
 export function explorerGitStatuses(
   statuses: GitStatus | GitStatus[] | null,
-  projectRoot?: string,
+  projectRoot: string | undefined,
+  composed: boolean,
 ) {
   const files = new Map<string, string>();
   const repositories = Array.isArray(statuses)
@@ -139,7 +146,7 @@ export function explorerGitStatuses(
       )
         code = "U";
       if (!["?", "A", "M", "D", "R", "C", "T", "U"].includes(code)) continue;
-      files.set(gitFilePath(`${root}/${change.path}`), code);
+      files.set(gitStatusKey(`${root}/${change.path}`, composed), code);
       const folderCode =
         code === "U" ? "U" : ["?", "A"].includes(code) ? "A" : "M";
       const paths = [change.path];
@@ -151,8 +158,9 @@ export function explorerGitStatuses(
           containsPath(boundary, parent);
           parent = parentPath(parent)
         ) {
-          if (priority[folderCode] > (priority[folders.get(parent) ?? ""] ?? 0))
-            folders.set(parent, folderCode);
+          const key = gitStatusKey(parent, composed);
+          if (priority[folderCode] > (priority[folders.get(key) ?? ""] ?? 0))
+            folders.set(key, folderCode);
           if (parent === boundary) break;
         }
       }
