@@ -897,9 +897,14 @@
   color: var(--syntax-invalid-color);
 }
 
+/* Remember the height of every message, streaming ones too. A reply that
+   ends while the user reads it would otherwise fall back to 200px for one
+   layout, and the shorter page would clamp the scroll position. */
+.thread-msg {
+  contain-intrinsic-size: auto 200px;
+}
 .thread-msg:not([data-streaming]) {
   content-visibility: auto;
-  contain-intrinsic-size: auto 200px;
 }
 
 .thread-activity {
