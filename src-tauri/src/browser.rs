@@ -436,10 +436,8 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
                     page.navigation_id = Some(control.navigation_id())
                 });
             }
-            update(&navigation_app, &navigation_id, |page| {
-                page.url = url.to_string();
-                page.error.clear();
-            });
+            // Frames also come here, so the page URL comes from the load events.
+            update(&navigation_app, &navigation_id, |page| page.error.clear());
             true
         })
         .on_new_window(move |url, _| {
