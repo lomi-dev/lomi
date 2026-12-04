@@ -59,7 +59,14 @@ export function writeEditorText(state: EditorState): string {
   let index = 0;
   while (!lines.next().done) {
     parts.push(lines.value);
-    if (index < endings.length) parts.push(endings[index++]);
+    if (index < endings.length) {
+      const ending = endings[index];
+      // CR, an empty line and LF would read back as one CR LF line end.
+      const merges =
+        !lines.value && ending === "\n" && endings[index - 1] === "\r";
+      parts.push(merges ? "\r\n" : ending);
+      index++;
+    }
   }
   return parts.join("");
 }
