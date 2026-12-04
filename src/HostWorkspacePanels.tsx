@@ -129,8 +129,10 @@ const hostPanelTheme = {
   "--lomi-remote-terminal-bright-magenta": "var(--terminal-bright-magenta)",
   "--lomi-remote-terminal-bright-cyan": "var(--terminal-bright-cyan)",
   "--lomi-remote-terminal-bright-white": "var(--terminal-bright-white)",
-  "--lomi-remote-terminal-selection-background": "var(--terminal-selection-background)",
-  "--lomi-remote-terminal-selection-foreground": "var(--terminal-selection-foreground)",
+  "--lomi-remote-terminal-selection-background":
+    "var(--terminal-selection-background)",
+  "--lomi-remote-terminal-selection-foreground":
+    "var(--terminal-selection-foreground)",
 } as CSSProperties;
 
 class HostRpcError extends Error {
