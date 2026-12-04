@@ -184,3 +184,79 @@ pub(super) fn read(root: &str, path: &str, staged: bool) -> Result<FileDiff, Str
         notice,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(root: &Path, args: &[&str]) {
+        let status = crate::git::mutation_command(root, args)
+            .env("GIT_CONFIG_GLOBAL", crate::git::observation::null_device())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?} failed");
+    }
+
+    #[test]
+    fn conflicts_with_a_deletion_show_the_file_that_is_on_disk() {
+        for (name, ours_deletes) in [("theirs deleted", false), ("ours deleted", true)] {
+            let root = tempfile::tempdir().unwrap();
+            let root = root.path();
+            let file = root.join("a.txt");
+            let commit = |text: Option<&str>| {
+                match text {
+                    Some(text) => fs::write(&file, text).unwrap(),
+                    None => fs::remove_file(&file).unwrap(),
+                }
+                git(root, &["add", "--all"]);
+                git(root, &["commit", "-qm", "change"]);
+            };
+            git(root, &["init", "-q", "-b", "main"]);
+            for (key, value) in [
+                ("user.name", "Lomi Git Test"),
+                ("user.email", "lomi-git-test@example.invalid"),
+                ("commit.gpgsign", "false"),
+                ("core.hooksPath", ".git/disabled-hooks"),
+                ("core.autocrlf", "false"),
+            ] {
+                git(root, &["config", key, value]);
+            }
+            commit(Some("base\n"));
+            git(root, &["checkout", "-qb", "other"]);
+            commit(ours_deletes.then_some("kept\n"));
+            git(root, &["checkout", "-q", "main"]);
+            commit((!ours_deletes).then_some("kept\n"));
+            let merge = crate::git::mutation_command(root, &["merge", "-q", "other"])
+                .env("GIT_CONFIG_GLOBAL", crate::git::observation::null_device())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(!merge.status.success(), "{name}: the merge must conflict");
+
+            let read = || read(root.to_str().unwrap(), "a.txt", false).unwrap();
+            let shown = read();
+            assert_eq!(
+                (shown.diff.patch.as_str(), shown.notice.as_deref()),
+                (
+                    "@@ -1,1 +1,1 @@\n kept\n",
+                    Some("Unmerged file: showing the complete file on disk.")
+                ),
+                "{name}"
+            );
+
+            fs::remove_file(&file).unwrap();
+            let missing = read();
+            if ours_deletes {
+                assert_eq!(missing.diff.patch, "", "{name}");
+                assert_eq!(
+                    missing.notice.as_deref(),
+                    Some("Unmerged file: it is not on disk."),
+                    "{name}"
+                );
+            } else {
+                assert!(missing.diff.patch.contains("\n-kept\n"), "{name}");
+            }
+        }
+    }
+}
