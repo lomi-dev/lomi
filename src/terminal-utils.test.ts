@@ -47,6 +47,19 @@ test("OSC 7 reads bash, zsh, fish, PowerShell and WSL reports as URLs", () => {
   assert.equal(osc7Directory("file:///C:/a%23b", true), null);
 });
 
+test("OSC 7 keeps cmd folders with # or % in the name", () => {
+  // cmd's PROMPT sends `file://localhost/$P` with the raw folder.
+  const cmd = (folder: string) =>
+    osc7Directory(`file://localhost/${folder}`, true);
+  assert.equal(cmd("C:\\Projects\\C#\\app"), "C:/Projects/C#/app");
+  assert.equal(cmd("C:\\work\\100%\\x"), "C:/work/100%/x");
+  assert.equal(cmd("C:\\work\\a%20b"), "C:/work/a%20b");
+  assert.equal(cmd("C:\\Users\\me\\My Docs"), "C:/Users/me/My Docs");
+  assert.equal(cmd("C:\\"), "C:/");
+  assert.equal(cmd("C:\\a\x07b"), null);
+  assert.equal(cmd("C:\\a\nb"), null);
+});
+
 test("OSC 8 links need a modifier and http(s)", () => {
   const plain = { ctrlKey: false, metaKey: false };
   assert.equal(oscLinkAllowed(plain, "https://example.com"), false);

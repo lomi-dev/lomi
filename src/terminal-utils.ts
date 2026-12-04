@@ -20,6 +20,13 @@ export function osc7Directory(
   value: string,
   windowsPaths: boolean,
 ): string | null {
+  // cmd's PROMPT sends `$P` raw (`C:\a#b`), so `#` or `%` would break URL parsing.
+  const cmdPath =
+    windowsPaths && /^file:\/\/localhost\/([a-z]:\\.*)$/is.exec(value);
+  if (cmdPath)
+    return /[\x00-\x1f]/.test(cmdPath[1])
+      ? null
+      : cmdPath[1].replace(/\\/g, "/");
   try {
     const url = new URL(value);
     // WHATWG URL folds `file://localhost/` to an empty host, so check the raw prefix too.
