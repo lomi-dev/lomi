@@ -23,12 +23,6 @@ export function markdownTarget(href: string, relative: string) {
   }
 }
 
-const cleanTitle = (title: string) =>
-  title
-    .toLowerCase()
-    .trim()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, "");
-
 function uniqueId(slug: string, used: Set<string>) {
   const base = slug || "section";
   let id = base;
@@ -37,10 +31,24 @@ function uniqueId(slug: string, used: Set<string>) {
   return id;
 }
 
-/** Follows GitHub: each space becomes a dash, also next to removed characters. */
+/** Follows GitHub: keeps word characters, and each space becomes a dash. */
 export const markdownHeadingId = (title: string, used: Set<string>) =>
-  uniqueId(cleanTitle(title).replace(/\s/g, "-"), used);
+  uniqueId(
+    title
+      .toLowerCase()
+      .trim()
+      .replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\s-]/gu, "")
+      .replace(/\s/g, "-"),
+    used,
+  );
 
-/** Joins spaces into one dash. Links written for this form must keep working. */
+/** Drops combining marks and joins spaces. Existing links use this form. */
 export const joinedMarkdownHeadingId = (title: string, used: Set<string>) =>
-  uniqueId(cleanTitle(title).replace(/\s+/g, "-"), used);
+  uniqueId(
+    title
+      .toLowerCase()
+      .trim()
+      .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+      .replace(/\s+/g, "-"),
+    used,
+  );
