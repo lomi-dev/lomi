@@ -1,3 +1,5 @@
+import type { GitStatus } from "./api";
+
 export interface DiffLine {
   kind: "header" | "hunk" | "context" | "addition" | "deletion";
   text: string;
@@ -35,4 +37,18 @@ export function diffLines(patch: string): DiffLine[] {
     }
     return { kind: "header", text };
   });
+}
+
+// The Git status letters of a file, or "" when Git lists no change for it.
+// A diff tab is keyed on them so it reloads when Source Control (or a Git
+// command elsewhere) stages, unstages, discards or commits the file.
+export function diffStatusKey(
+  repositories: GitStatus[],
+  root: string,
+  path: string,
+) {
+  const change = repositories
+    .find((repository) => repository.root === root)
+    ?.changes.find((change) => change.path === path);
+  return change ? change.index + change.worktree : "";
 }
