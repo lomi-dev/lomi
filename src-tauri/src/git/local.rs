@@ -628,8 +628,9 @@ pub(crate) fn push(root: &str, remote: Option<&str>, force: bool) -> Result<(), 
 }
 
 fn confirm_change(changes: &[Change], expected: &Change) -> Result<(), String> {
-    let change = changes.iter().find(|change| change.path == expected.path);
-    if change != Some(expected) {
+    // After `git rm --cached`, Git lists the path twice: as a staged deletion and as
+    // an untracked file. Compare with every entry, not only with the first one.
+    if !changes.contains(expected) {
         return Err("The file status changed. Refresh Source Control and try again.".into());
     }
     Ok(())
