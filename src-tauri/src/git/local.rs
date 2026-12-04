@@ -61,22 +61,29 @@ fn valid_head_reference(reference: &str) -> bool {
 }
 
 fn tracking_target(root: &Path) -> Result<(String, String), String> {
-    let branch = String::from_utf8_lossy(&checked(root, &["symbolic-ref", "--quiet", "HEAD"])?)
-        .trim()
-        .to_owned();
-    let short = branch
-        .strip_prefix("refs/heads/")
-        .ok_or("Check out a branch with a configured upstream before pulling.")?;
+    const NO_UPSTREAM: &str = "Check out a branch with a configured upstream before pulling.";
+    // A detached HEAD or a missing config key makes Git fail without stderr.
+    let no_upstream = |error: String| {
+        if error.is_empty() {
+            NO_UPSTREAM.to_owned()
+        } else {
+            error
+        }
+    };
+    let branch = String::from_utf8_lossy(
+        &checked(root, &["symbolic-ref", "--quiet", "HEAD"]).map_err(no_upstream)?,
+    )
+    .trim()
+    .to_owned();
+    let short = branch.strip_prefix("refs/heads/").ok_or(NO_UPSTREAM)?;
     let remote_key = format!("branch.{short}.remote");
     let merge_key = format!("branch.{short}.merge");
-    let remote = one_config_value(&checked(
-        root,
-        &["config", "--null", "--get-all", &remote_key],
-    )?)?;
-    let reference = one_config_value(&checked(
-        root,
-        &["config", "--null", "--get-all", &merge_key],
-    )?)?;
+    let remote = one_config_value(
+        &checked(root, &["config", "--null", "--get-all", &remote_key]).map_err(no_upstream)?,
+    )?;
+    let reference = one_config_value(
+        &checked(root, &["config", "--null", "--get-all", &merge_key]).map_err(no_upstream)?,
+    )?;
     if remote != "." {
         validate_remote(root, &remote)?;
     }
