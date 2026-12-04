@@ -1100,11 +1100,16 @@ export function openCommitTab(
   root: string,
   commit: string,
   title: string,
+  agent = false,
 ): Session {
   return updateWorkspace(session, workspaceId, (workspace) => {
+    // Agent views (agentGit) and the user's live views never share a tab.
     const existing = workspace.tabs.find(
       (tab) =>
-        tab.type === "commit" && tab.root === root && tab.commit === commit,
+        tab.type === "commit" &&
+        tab.root === root &&
+        tab.commit === commit &&
+        (tab.agentGit === true) === agent,
     );
     if (existing) return { ...workspace, activeTabId: existing.id };
     const tab: CommitTab = { type: "commit", id: newId(), root, commit, title };
@@ -1121,6 +1126,7 @@ export function openDiffTab(
   root: string,
   relative: string,
   staged: boolean,
+  agent = false,
 ): Session {
   return updateWorkspace(session, workspaceId, (workspace) => {
     const existing = workspace.tabs.find(
@@ -1128,7 +1134,8 @@ export function openDiffTab(
         tab.type === "diff" &&
         tab.root === root &&
         tab.relative === relative &&
-        tab.staged === staged,
+        tab.staged === staged &&
+        (tab.agentGit === true) === agent,
     );
     if (existing) return { ...workspace, activeTabId: existing.id };
     const tab: DiffTab = {
