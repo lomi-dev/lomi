@@ -1,9 +1,9 @@
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 import { useEffect, useRef, useState } from "react";
-import { errorMessage, windows } from "./api";
-import { isWindowsPath } from "./file-path";
-import { normalizePath } from "./explorer-model";
-import type { FileOperation } from "./explorer-model";
+import { errorMessage, windows } from "./api.ts";
+import { isWindowsPath } from "./file-path.ts";
+import { normalizePath } from "./explorer-model.ts";
+import type { FileOperation } from "./explorer-model.ts";
 
 type Position = { x: number; y: number };
 export interface ExplorerFileDragSource {
@@ -128,7 +128,8 @@ export function useExplorerDrop(options: Options) {
     };
     const receive = (event: Event) => {
       const detail = (event as CustomEvent<ExplorerFileDrag>).detail;
-      if (detail.type === "leave" || latest.current.busy || locked.current) {
+      const busy = latest.current.busy || locked.current;
+      if (detail.type === "leave" || (busy && detail.type !== "drop")) {
         clear();
         return;
       }
@@ -148,6 +149,10 @@ export function useExplorerDrop(options: Options) {
       }
       if (detail.type === "drop") {
         clear();
+        if (busy) {
+          latest.current.onError(t("Another file operation is in progress."));
+          return;
+        }
         if (source) {
           if (!validMoveDestination(source, latest.current.root, destination))
             return;
