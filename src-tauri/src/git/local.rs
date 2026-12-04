@@ -1490,6 +1490,33 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn bounded_mutation_runner_keeps_the_end_of_long_stderr() {
+        use std::{process::Command, time::Instant};
+
+        let mut long = Command::new("/bin/sh");
+        long.args([
+            "-c",
+            "yes 'hook output' | head -n 20000 >&2; echo 'last line' >&2",
+        ]);
+        let output =
+            super::super::run_mutation_command(&mut long, std::time::Duration::from_secs(5))
+                .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stderr.len(), super::super::MUTATION_STDERR_LIMIT);
+        assert!(output.stderr.ends_with(b"hook output\nlast line\n"));
+
+        let mut endless = Command::new("/bin/sh");
+        endless.args(["-c", "yes 'hook output' >&2"]);
+        let started = Instant::now();
+        let error =
+            super::super::run_mutation_command(&mut endless, std::time::Duration::from_secs(1))
+                .unwrap_err();
+        assert!(error.contains("the deadline expired"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(4));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn bounded_mutation_runner_reports_escaped_pipe_holder_without_waiting() {
         use std::{process::Command, time::Instant};
 
