@@ -373,6 +373,22 @@ export function newProject(
     activeWorkspaceId: workspace.id,
   };
 }
+/**
+ * The saved project that `selectProject` opens for a folder. `normalized`
+ * is the real path of `path`, the path the caller passed, often a saved
+ * project path. They differ when the folder or a parent was renamed only
+ * by case, or a parent became a symlink, so match the passed path first.
+ */
+export function projectForPath(
+  projects: Project[],
+  normalized: string,
+  path: string,
+): Project | undefined {
+  return (
+    projects.find((project) => project.path === path) ??
+    projects.find((project) => project.path === normalized)
+  );
+}
 export function addWorkspace(
   session: Session,
   path: string,
