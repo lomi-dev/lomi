@@ -315,8 +315,9 @@ export function actionForEvent(
     ([, binding]) => binding === shortcut,
   )?.[0] as ActionId | undefined;
   if (exact) return exact;
-  // Plus may require Shift or a different physical key on the user's layout.
-  // Explicit assignments take precedence over these standard zoom aliases.
+  // Plus and minus may sit on a different physical key on the user's layout,
+  // and plus may require Shift. Explicit assignments take precedence over
+  // these standard zoom aliases.
   if (
     (event.key === "+" || event.code === "NumpadAdd") &&
     bindings.zoomIn ===
@@ -325,8 +326,9 @@ export function actionForEvent(
   )
     return "zoomIn";
   if (
-    event.code === "NumpadSubtract" &&
-    bindings.zoomOut === shortcut.replace(/NumpadSubtract$/, "Minus")
+    (event.key === "-" || event.code === "NumpadSubtract") &&
+    bindings.zoomOut ===
+      shortcut.slice(0, shortcut.lastIndexOf("+") + 1) + "Minus"
   )
     return "zoomOut";
 }
