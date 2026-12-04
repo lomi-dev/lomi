@@ -89,6 +89,14 @@ export const containsPath = (parent: string, path: string) => {
   const candidate = normalizePath(path);
   return candidate === base || candidate.startsWith(`${base}/`);
 };
+// A paste into the folder that already holds the source becomes a duplicate.
+export const pastesInPlace = (
+  source: { root: string; relative: string },
+  root: string,
+  destination: string,
+) =>
+  normalizePath(source.root) === normalizePath(root) &&
+  parentPath(source.relative, source.root) === normalizePath(destination, root);
 export const gitFilePath = (path: string) =>
   normalizePath(path)
     .replace(/^\/\/\?\/UNC\//, "//")

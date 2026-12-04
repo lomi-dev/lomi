@@ -10,7 +10,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api, errorMessage, macOS } from "./api";
 import type { FileEntry, GitCommitSummary, GitStatus } from "./api";
 import {
-  normalizePath,
+  pastesInPlace,
   parentPath,
   repositoryForPath,
   gitFilePath,
@@ -152,10 +152,7 @@ export function useExplorerActions(props: Props) {
     if (!clipboard) return;
     const source = clipboard;
     const destination = parent(entry);
-    const sameParent =
-      normalizePath(source.root) === normalizePath(props.root) &&
-      parentPath(source.relative, source.root) ===
-        normalizePath(destination, props.root);
+    const sameParent = pastesInPlace(source, props.root, destination);
     if (sameParent && source.cut) return;
     run(async () => {
       if (sameParent) {
