@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   canMergeTabs,
+  firstThreadTitle,
   layoutPanes,
   mergeTabs,
   minimumLayoutSize,
@@ -93,6 +94,12 @@ test("updateThread patches tabs and panes", () => {
     null,
   );
   assert.equal(newThreadTab().threadId, null);
+});
+
+test("a new chat keeps the name the user gave it", () => {
+  const named = { ...newThreadTab(), title: "Payment plan" };
+  assert.equal(firstThreadTitle(named, "hi there"), "Payment plan");
+  assert.equal(firstThreadTitle(newThreadTab(), "hi there"), "hi there");
 });
 
 const ws = (tabs: Tab[]): Workspace => ({
