@@ -66,7 +66,14 @@ export default memo(function MarkdownPreview({
         document.reportError(errorMessage(error)),
       );
     return {
-      a: ({ href, title, id, children }) => {
+      a: ({
+        href,
+        title,
+        id,
+        "aria-label": label,
+        "aria-describedby": describedBy,
+        children,
+      }) => {
         const target = markdownTarget(href ?? "", relative);
         if (!target) return <span>{children}</span>;
         return (
@@ -74,6 +81,8 @@ export default memo(function MarkdownPreview({
             id={id}
             href={href}
             title={title}
+            aria-label={label}
+            aria-describedby={describedBy}
             onAuxClick={(event) => event.preventDefault()}
             onClick={(event) => {
               event.preventDefault();
