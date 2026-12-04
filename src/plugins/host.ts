@@ -1,5 +1,5 @@
 import mitt from "mitt";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 import type { ComponentType } from "react";
 import type {
   CommandContext,
