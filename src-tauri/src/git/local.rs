@@ -1188,6 +1188,49 @@ mod tests {
         assert!(!outside.path().join("tracked.txt").exists());
     }
 
+    fn kept_after_rm_cached() -> tempfile::TempDir {
+        let root = repository();
+        fs::write(root.path().join("kept.txt"), "committed\n").unwrap();
+        stage(root_text(root.path()), &["kept.txt".into()], true).unwrap();
+        commit(root_text(root.path()), "initial").unwrap();
+        checked(root.path(), &["rm", "--cached", "--", "kept.txt"]);
+        fs::write(root.path().join("kept.txt"), "committed\nadded\n").unwrap();
+        root
+    }
+
+    // Checks only the confirmation, because a full discard would use the real trash.
+    #[test]
+    fn discard_confirms_the_untracked_file_after_rm_cached() {
+        let root = kept_after_rm_cached();
+        let changes = || {
+            super::super::status(root_text(root.path()))
+                .unwrap()
+                .unwrap()
+                .changes
+        };
+        let untracked = Change {
+            path: "kept.txt".into(),
+            original_path: None,
+            index: '?',
+            worktree: '?',
+        };
+        let deleted = Change {
+            path: "kept.txt".into(),
+            original_path: None,
+            index: 'D',
+            worktree: ' ',
+        };
+        let listed = changes();
+        assert!(listed.contains(&untracked) && listed.contains(&deleted));
+        confirm_change(&listed, &untracked).unwrap();
+        assert!(discard(root_text(root.path()), &deleted).is_err());
+
+        // The list is out of date once the file is staged again.
+        stage(root_text(root.path()), &["kept.txt".into()], true).unwrap();
+        assert!(confirm_change(&changes(), &untracked).is_err());
+        assert!(root.path().join("kept.txt").exists());
+    }
+
     #[test]
     fn ignore_writes_escaped_rules_to_the_selected_target() {
         let root = repository();
