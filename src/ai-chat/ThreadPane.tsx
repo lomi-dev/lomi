@@ -10,7 +10,12 @@ import { errorMessage } from "../api";
 import { useT } from "../i18n";
 import { History, Plus } from "../icons";
 import { registerChatUsage, registerRemoteChatUsage } from "../chat-usage";
-import { newId, type ThreadTab } from "../model";
+import {
+  firstThreadTitle,
+  NEW_CHAT_TITLE,
+  newId,
+  type ThreadTab,
+} from "../model";
 import { IconButton, Modal } from "../ui";
 import { useAttachments } from "./attachment-store";
 import { useChatBackend } from "./chat-backend";
@@ -314,7 +319,10 @@ export default function ThreadPane({
             workspaceId,
             instanceId: entry.instanceId,
             model: value.model,
-            title: threadTitle(text || attach.items[0].name),
+            title: firstThreadTitle(
+              tab,
+              threadTitle(text || attach.items[0].name),
+            ),
             cwd: entry.kind === "cli" ? projectPath : undefined,
             effort,
           },
@@ -587,7 +595,7 @@ export default function ThreadPane({
   const startNewChat = () => {
     setConfirmNew(false);
     setError("");
-    onChange({ threadId: null, title: "New chat" });
+    onChange({ threadId: null, title: NEW_CHAT_TITLE });
   };
   // Leaving a chat that has messages asks first; it stays in this workspace's history.
   const newChat = () =>
