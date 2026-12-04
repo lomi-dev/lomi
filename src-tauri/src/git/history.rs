@@ -433,3 +433,56 @@ pub async fn git_commit_diff(
     .await
     .map_err(|error| error.to_string())?
 }
+
+#[cfg(test)]
+mod paging_tests {
+    use super::*;
+
+    #[test]
+    fn history_pages_with_more_tips_than_a_command_line_can_hold() {
+        let root = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let mut command = super::super::mutation_command(root.path(), args);
+            let output = command
+                .env(
+                    "GIT_CONFIG_GLOBAL",
+                    super::super::observation::null_device(),
+                )
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "git {args:?} failed: {}",
+                text(&output.stderr)
+            );
+        };
+        git(&["init", "-b", "main"]);
+        for (key, value) in [
+            ("user.name", "Lomi Git Test"),
+            ("user.email", "lomi-git-test@example.invalid"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git(&["config", key, value]);
+        }
+        for index in 0..=PAGE_SIZE {
+            git(&["commit", "--allow-empty", "-m", &index.to_string()]);
+        }
+        let first = history(root.path(), None, 0, None).unwrap();
+        assert!(first.has_more);
+
+        // One repeated tip makes a list of about 2.5 MB without creating 60,000 refs.
+        let tips = vec![first.tips[0].clone(); 60_000];
+        git(&["commit", "--allow-empty", "-m", "new"]);
+        let page = |skip| history(root.path(), Some(tips.clone()), skip, None).unwrap();
+        let newest = page(0);
+        assert_eq!(newest.commits.len(), PAGE_SIZE);
+        assert_eq!(newest.commits[0].subject, PAGE_SIZE.to_string());
+        assert!(newest.has_more);
+        let oldest = page(PAGE_SIZE as u32);
+        assert_eq!(oldest.commits.len(), 1);
+        assert_eq!(oldest.commits[0].subject, "0");
+        assert!(!oldest.has_more);
+        assert_eq!(oldest.tips, tips);
+    }
+}
