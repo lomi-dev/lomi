@@ -440,6 +440,13 @@ export function restoreKeybindings(
       }
     }
   }
+  // Plugin defaults yield first, so they never take a built-in key.
+  for (const { id } of contributions)
+    if (
+      !Object.hasOwn(value.bindings, id) &&
+      bindingConflict(result, id, result[id])
+    )
+      result[id] = null;
   // New defaults must not invalidate existing custom shortcuts.
   for (const { id, group } of actions) {
     if (
@@ -458,12 +465,6 @@ export function restoreKeybindings(
     )
       result[id] = null;
   }
-  for (const { id } of contributions)
-    if (
-      !Object.hasOwn(value.bindings, id) &&
-      bindingConflict(result, id, result[id])
-    )
-      result[id] = null;
   for (const [id] of Object.entries(result) as [ActionId, string | null][]) {
     const found = [...actions, ...contributions].find(
       (action) => action.id === id,
