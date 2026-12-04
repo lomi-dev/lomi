@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ReactNode, RefObject, SVGProps } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import ContextMenu from "./ContextMenu";
@@ -14,6 +20,11 @@ import {
   Search,
 } from "./icons";
 import { Modal } from "./ui";
+import {
+  rememberedParent,
+  rememberParent,
+  subscribeParent,
+} from "./project-parent";
 import { currentLocale, msg, t, useT } from "./i18n";
 import "./project-sources.css";
 
@@ -201,21 +212,11 @@ export function ProjectSourcesMenu({
   );
 }
 
-const PARENT_KEY = "lomi.project-parent.v1";
-export function rememberedParent() {
-  try {
-    return localStorage.getItem(PARENT_KEY);
-  } catch {
-    return null;
-  }
-}
+export { rememberedParent, rememberParent };
 
-export function rememberParent(path: string) {
-  try {
-    localStorage.setItem(PARENT_KEY, path);
-  } catch {
-    // Only the default location is lost.
-  }
+/** The saved default location, updated when any dialog saves a new one. */
+export function useRememberedParent() {
+  return useSyncExternalStore(subscribeParent, rememberedParent);
 }
 
 const separator = (path: string) => (path.includes("\\") ? "\\" : "/");
