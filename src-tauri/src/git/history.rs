@@ -80,10 +80,19 @@ fn history(
     // Freeze the starting revisions so new commits cannot shift subsequent pages.
     let tips = match tips {
         Some(tips) => tips,
-        None => text(&checked(root, &["rev-list", "--all", "--no-walk"])?)
-            .lines()
-            .map(String::from)
-            .collect(),
+        // Chat snapshots are hidden refs. Git applies --exclude only to a later --all.
+        None => text(&checked(
+            root,
+            &[
+                "rev-list",
+                "--exclude=refs/lomi/chat/*",
+                "--all",
+                "--no-walk",
+            ],
+        )?)
+        .lines()
+        .map(String::from)
+        .collect(),
     };
     for tip in &tips {
         object_id(tip)?;
@@ -426,4 +435,76 @@ pub async fn git_commit_diff(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_hides_chat_snapshots_and_keeps_every_other_ref() {
+        let root = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let mut command = super::super::mutation_command(root.path(), args);
+            let output = command
+                .env(
+                    "GIT_CONFIG_GLOBAL",
+                    super::super::observation::null_device(),
+                )
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "git {args:?} failed: {}",
+                text(&output.stderr)
+            );
+            text(&output.stdout).trim().to_string()
+        };
+        git(&["init", "-b", "main"]);
+        for (key, value) in [
+            ("user.name", "Lomi Git Test"),
+            ("user.email", "lomi-git-test@example.invalid"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git(&["config", key, value]);
+        }
+        std::fs::write(root.path().join("file.txt"), "one\n").unwrap();
+        git(&["add", "file.txt"]);
+        git(&["commit", "-m", "main"]);
+        std::fs::write(root.path().join("file.txt"), "two\n").unwrap();
+        git(&["stash", "push", "-m", "stashed"]);
+        for (subject, reference) in [
+            ("branch", "refs/heads/side"),
+            ("tag", "refs/tags/v1"),
+            ("remote", "refs/remotes/origin/main"),
+            ("snapshot", "refs/lomi/chat/thread/message/before"),
+            ("snapshot", "refs/lomi/chat/thread/message/after"),
+        ] {
+            let id = git(&["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", subject]);
+            git(&["update-ref", reference, &id]);
+        }
+        git(&["checkout", "--detach"]);
+        git(&["commit", "--allow-empty", "-m", "detached"]);
+
+        let mut subjects: Vec<_> = history(root.path(), None, 0, None)
+            .unwrap()
+            .commits
+            .into_iter()
+            .map(|commit| commit.subject)
+            .collect();
+        subjects.retain(|subject| !subject.starts_with("index on "));
+        subjects.sort();
+        assert_eq!(
+            subjects,
+            [
+                "On main: stashed",
+                "branch",
+                "detached",
+                "main",
+                "remote",
+                "tag"
+            ]
+        );
+    }
 }
