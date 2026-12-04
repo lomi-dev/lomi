@@ -343,7 +343,9 @@ fn size(cols: u16, rows: u16) -> Result<(u16, u16), String> {
     if cols == 0 || rows == 0 || cols > 1000 || rows > 1000 {
         return Err("Terminal dimensions must be between 1 and 1000 cells.".into());
     }
-    Ok((rows, cols))
+    // lomi-terminal needs at least 2 rows and 2 columns. A pane that fits one cell (large
+    // font, low pane) still starts its shell, which then draws for 2.
+    Ok((rows.max(2), cols.max(2)))
 }
 
 fn spawn_profile(command: &CommandBuilder, rows: u16, cols: u16) -> Result<SpawnProfile, String> {
