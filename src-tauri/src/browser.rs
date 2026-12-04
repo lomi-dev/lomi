@@ -84,6 +84,32 @@ fn mark_downloaded(path: &std::path::Path) {
     let _ = path;
 }
 
+// Picks the file a download is written to and retains its write admission.
+// An error carries a message only when the page should show it.
+fn admit_download(
+    folder: std::path::PathBuf,
+    name: &std::ffi::OsStr,
+) -> Result<std::path::PathBuf, Option<String>> {
+    let raw_target = folder.join(name);
+    let admission = crate::project_write_guard::admit(&[&raw_target]).map_err(Some)?;
+    if !folder.is_dir() {
+        let _directory_admission =
+            crate::project_write_guard::admit(&[&folder]).map_err(|_| None)?;
+        std::fs::create_dir_all(&folder).map_err(|_| None)?;
+    }
+    let folder = folder.canonicalize().map_err(|_| None)?;
+    let target = unique_download_path(&folder, name).ok_or(None)?;
+    let mut pending = DOWNLOAD_WRITES
+        .get_or_init(Mutex::default)
+        .lock()
+        .map_err(|_| None)?;
+    if target.exists() || pending.contains_key(&target) || pending.len() >= 128 {
+        return Err(None);
+    }
+    pending.insert(target.clone(), admission);
+    Ok(target)
+}
+
 #[derive(Default)]
 pub struct Browsers {
     creation: tauri::async_runtime::Mutex<()>,
@@ -489,50 +515,24 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
             }
             match event {
                 DownloadEvent::Requested { destination, .. } => {
-                    let Ok(folder) = webview.app_handle().path().download_dir() else {
-                        return false;
+                    let admitted = match (
+                        webview.app_handle().path().download_dir(),
+                        destination.file_name(),
+                    ) {
+                        (Ok(folder), Some(name)) => admit_download(folder, name),
+                        _ => Err(None),
                     };
-                    let Some(name) = destination.file_name().map(|name| name.to_owned()) else {
-                        return false;
-                    };
-                    let raw_target = folder.join(&name);
-                    let admission = match crate::project_write_guard::admit(&[&raw_target]) {
-                        Ok(guard) => guard,
+                    *destination = match admitted {
+                        Ok(target) => target,
                         Err(message) => {
-                            update(webview.app_handle(), &download_id, |page| {
-                                page.download = message
-                            });
+                            if let Some(message) = message {
+                                update(webview.app_handle(), &download_id, |page| {
+                                    page.download = message
+                                });
+                            }
                             return false;
                         }
                     };
-                    if !folder.is_dir() {
-                        let Ok(_directory_admission) =
-                            crate::project_write_guard::admit(&[&folder])
-                        else {
-                            return false;
-                        };
-                        if std::fs::create_dir_all(&folder).is_err() {
-                            return false;
-                        }
-                    }
-                    let Ok(folder) = folder.canonicalize() else {
-                        return false;
-                    };
-                    let Some(target) = unique_download_path(&folder, &name) else {
-                        return false;
-                    };
-                    *destination = target;
-                    let Ok(mut pending) = DOWNLOAD_WRITES.get_or_init(Mutex::default).lock() else {
-                        return false;
-                    };
-                    if destination.exists()
-                        || pending.contains_key(destination)
-                        || pending.len() >= 128
-                    {
-                        return false;
-                    }
-                    pending.insert(destination.clone(), admission);
-                    drop(pending);
                     update(webview.app_handle(), &download_id, |page| {
                         page.download = "Downloading…".into();
                     });
