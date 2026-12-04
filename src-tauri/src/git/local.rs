@@ -1232,6 +1232,24 @@ mod tests {
     }
 
     #[test]
+    fn diff_shows_both_sides_after_rm_cached() {
+        let root = kept_after_rm_cached();
+        let diff = |staged| {
+            let diff =
+                super::super::diff::read(root_text(root.path()), "kept.txt", staged).unwrap();
+            serde_json::to_value(diff).unwrap()
+        };
+        let untracked = diff(false);
+        assert_eq!(untracked["patch"], "@@ -0,0 +1,2 @@\n+committed\n+added\n");
+        assert!(untracked["notice"].is_null());
+        let deleted = diff(true);
+        assert!(deleted["patch"]
+            .as_str()
+            .unwrap()
+            .ends_with("@@ -1 +0,0 @@\n-committed\n"));
+    }
+
+    #[test]
     fn ignore_writes_escaped_rules_to_the_selected_target() {
         let root = repository();
         let selected = root.path().join("assets");
