@@ -1,5 +1,6 @@
 import { useT } from "./i18n";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { syncSettingsSheet } from "./settings-sheet";
 
 // Settings render as a modal sheet over the workbench. The element stays
 // mounted while closed so pages keep their drafts between openings, and an
@@ -16,10 +17,7 @@ export default function SettingsDialog({
   const { t } = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (open && !element.open) element.showModal();
-    if (!open && element.open) element.close();
+    if (dialog.current) syncSettingsSheet(dialog.current, open);
   }, [open]);
   return (
     <dialog
