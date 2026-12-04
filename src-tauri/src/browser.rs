@@ -14,6 +14,8 @@ mod agent_navigation;
 #[cfg(target_os = "macos")]
 pub(crate) mod agent_permissions;
 #[cfg(target_os = "macos")]
+mod load_errors;
+#[cfg(target_os = "macos")]
 pub(crate) mod native_input;
 #[cfg(target_os = "macos")]
 mod pane_permissions;
@@ -645,6 +647,10 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
     #[cfg(target_os = "macos")]
     if !automated {
         if let Err(error) = pane_permissions::install(&webview) {
+            let _ = webview.close();
+            return Err(error);
+        }
+        if let Err(error) = load_errors::install(&webview, id.clone()) {
             let _ = webview.close();
             return Err(error);
         }
