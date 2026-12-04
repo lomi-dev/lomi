@@ -191,7 +191,17 @@ export class PluginHost {
       if (!catalog.entries.some((entry) => entry.id === id))
         this.statuses.delete(id);
     for (const entry of catalog.entries)
-      if (!this.activations.has(entry.id))
+      if (
+        !this.activations.has(entry.id) &&
+        // Keep a failed activation and its error until the plugin is
+        // retried, disabled, removed or becomes invalid.
+        !(
+          this.statuses.get(entry.id)?.phase === "failed" &&
+          entry.enabled &&
+          !entry.error &&
+          !catalog.safeMode
+        )
+      )
         this.statuses.set(entry.id, {
           phase: entry.error
             ? "incompatible"
