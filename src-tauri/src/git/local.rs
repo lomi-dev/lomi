@@ -552,6 +552,15 @@ pub(crate) fn fetch(root: &str, remote: Option<&str>) -> Result<(), String> {
 pub(crate) fn pull(root: &str, rebase: bool) -> Result<(), String> {
     let _operation = super::mutation_guard(root)?;
     let root = super::repository(root)?;
+    let unborn = !super::command(
+        &root,
+        &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+    )?
+    .status
+    .success();
+    // Like `git pull --rebase`, a branch without commits has nothing to
+    // replay, so it takes the same path as a merge pull.
+    let rebase = rebase && !unborn;
     if rebase {
         let dirty = super::command(&root, &["diff", "--quiet", "HEAD", "--"])?;
         if !dirty.status.success() {
@@ -594,6 +603,19 @@ pub(crate) fn pull(root: &str, rebase: bool) -> Result<(), String> {
         }
         reject_rebase_collisions(&root, &head, &target)?;
         checked(&root, &["rebase", "--no-autostash", &target])?;
+    } else if unborn {
+        // `merge` ignores --no-overwrite-ignore on a branch without commits.
+        let branch =
+            String::from_utf8_lossy(&checked(&root, &["symbolic-ref", "--quiet", "HEAD"])?)
+                .trim()
+                .to_owned();
+        let branch = branch
+            .strip_prefix("refs/heads/")
+            .ok_or("Check out a branch with a configured upstream before pulling.")?;
+        checked(
+            &root,
+            &["checkout", "--no-overwrite-ignore", "-b", branch, &target],
+        )?;
     } else {
         checked(
             &root,
@@ -1427,6 +1449,75 @@ mod tests {
             "local uncommitted edit\n"
         );
         assert_eq!(checked(client.path(), &["rev-parse", "HEAD"]), head);
+    }
+
+    fn assert_pull_into_branch_without_commits(rebase: bool) {
+        let remote = tempfile::tempdir().unwrap();
+        let source = repository();
+        let parent = tempfile::tempdir().unwrap();
+        let client = parent.path().join("client");
+        checked(remote.path(), &["init", "--bare", "-b", "main"]);
+        // Cloning an empty remote leaves `main` unborn with its upstream set.
+        checked(
+            parent.path(),
+            &[
+                "clone",
+                "--",
+                remote.path().to_str().unwrap(),
+                client.to_str().unwrap(),
+            ],
+        );
+        checked(&client, &["config", "core.autocrlf", "false"]);
+        fs::write(client.join(".git/info/exclude"), "*.secret\n").unwrap();
+
+        fs::write(source.path().join("tracked.txt"), "remote\n").unwrap();
+        fs::write(source.path().join("held.secret"), "remote\n").unwrap();
+        checked(source.path(), &["add", "--force", "--", "held.secret"]);
+        stage(root_text(source.path()), &["tracked.txt".into()], true).unwrap();
+        commit(root_text(source.path()), "first").unwrap();
+        checked(
+            source.path(),
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+        );
+        push(root_text(source.path()), Some("origin"), false).unwrap();
+
+        for name in ["held.secret", "tracked.txt"] {
+            fs::write(client.join(name), "keep local data\n").unwrap();
+            assert!(pull(root_text(&client), rebase).is_err());
+            assert_eq!(
+                fs::read_to_string(client.join(name)).unwrap(),
+                "keep local data\n"
+            );
+            fs::remove_file(client.join(name)).unwrap();
+        }
+
+        pull(root_text(&client), rebase).unwrap();
+        assert_eq!(
+            fs::read_to_string(client.join("tracked.txt")).unwrap(),
+            "remote\n"
+        );
+        assert_eq!(
+            checked(&client, &["rev-parse", "HEAD"]),
+            checked(remote.path(), &["rev-parse", "main"])
+        );
+        assert_eq!(
+            checked(&client, &["symbolic-ref", "HEAD"]),
+            b"refs/heads/main\n"
+        );
+        assert_eq!(
+            checked(&client, &["config", "branch.main.merge"]),
+            b"refs/heads/main\n"
+        );
+    }
+
+    #[test]
+    fn merge_pull_into_branch_without_commits_keeps_local_files() {
+        assert_pull_into_branch_without_commits(false);
+    }
+
+    #[test]
+    fn rebase_pull_into_branch_without_commits_fast_forwards() {
+        assert_pull_into_branch_without_commits(true);
     }
 
     #[cfg(unix)]
