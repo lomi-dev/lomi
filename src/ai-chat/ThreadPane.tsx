@@ -39,9 +39,9 @@ import {
   rewindThread,
   updateThread,
   setDraft,
-  threadTitle,
   useThreadView,
 } from "./thread-runtime";
+import { threadTitle } from "./thread-title";
 import { providerDefault, useChatProviders } from "./providers";
 import type {
   ApprovalDecision,
