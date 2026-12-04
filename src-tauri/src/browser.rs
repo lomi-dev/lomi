@@ -29,7 +29,8 @@ static DOWNLOAD_WRITES: std::sync::OnceLock<
 // Page downloads behave like Chrome/Firefox: any file type lands in Downloads
 // without a prompt, a taken name gets a " (n)" suffix, and the finished file
 // carries the OS "downloaded from the internet" mark, so Gatekeeper/SmartScreen
-// check it before it runs. Audit 2026-12: D1-2 (owner decision).
+// check it before it runs. A mark that WebKit already set on macOS stays.
+// Audit 2026-12: D1-2 (owner decision).
 fn unique_download_path(
     folder: &std::path::Path,
     name: &std::ffi::OsStr,
@@ -69,7 +70,7 @@ fn mark_downloaded(path: &std::path::Path) {
                 value.as_ptr().cast(),
                 value.len(),
                 0,
-                libc::XATTR_NOFOLLOW,
+                libc::XATTR_NOFOLLOW | libc::XATTR_CREATE,
             );
         }
     }
@@ -1205,6 +1206,20 @@ mod tests {
             .output()
             .unwrap();
         assert!(String::from_utf8_lossy(&out.stdout).starts_with("0081;"));
+        // WebKit marks the file itself. That mark stays.
+        let xattr = std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "com.apple.quarantine", "0083;0;WebKit;"])
+            .arg(&file)
+            .status()
+            .unwrap();
+        assert!(xattr.success());
+        mark_downloaded(&file);
+        let out = std::process::Command::new("/usr/bin/xattr")
+            .args(["-p", "com.apple.quarantine"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).starts_with("0083;"));
     }
 
     #[test]
