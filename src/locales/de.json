@@ -888,6 +888,7 @@
   "Search results": "Suchergebnisse",
   "Searching…": "Suche läuft…",
   "No results for “{query}”.": "Keine Ergebnisse für „{query}“.",
+  "Search limit reached. Narrow the query or folder.": "Suchlimit erreicht. Grenze die Suche oder den Ordner ein.",
   "{path}, line {line}, column {column}": "{path}, Zeile {line}, Spalte {column}",
   "{path}, {count} results": {
     "one": "{path}, {count} Ergebnis",

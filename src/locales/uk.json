@@ -912,6 +912,7 @@
   "Search results": "Результати пошуку",
   "Searching…": "Пошук…",
   "No results for “{query}”.": "Немає результатів для «{query}».",
+  "Search limit reached. Narrow the query or folder.": "Досягнуто ліміту пошуку. Уточніть запит або папку.",
   "{path}, line {line}, column {column}": "{path}, рядок {line}, стовпець {column}",
   "{path}, {count} results": {
     "one": "{path}, {count} результат",
