@@ -310,6 +310,7 @@ fn document_raw(root: &Path) -> Result<(String, Vec<String>), String> {
     let path = inside(root, if modern { "theme.jsonc" } else { "theme.json" })?;
     let bytes = read_limited(&path, JSON_LIMIT)?;
     let raw = String::from_utf8(bytes).map_err(|e| e.to_string())?;
+    let raw = raw.trim_start_matches('\u{feff}').to_owned();
     if modern {
         return Ok((raw, Vec::new()));
     }
@@ -1056,7 +1057,7 @@ fn import(root: &Path, source: &Path) -> Result<String, String> {
         && (!source.join("theme.json").exists()
             || String::from_utf8(read_limited(&inside(&source, "theme.json")?, JSON_LIMIT)?)
                 .map_err(|e| e.to_string())
-                .and_then(|raw| parse_raw(&raw))?
+                .and_then(|raw| parse_raw(raw.trim_start_matches('\u{feff}')))?
                 .get("version")
                 .is_none());
     if source.is_file()
