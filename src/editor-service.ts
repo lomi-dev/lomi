@@ -1,9 +1,9 @@
-import { fileTabs, updateFilePosition } from "./model";
-import type { FileTab, Session } from "./model";
-import type { DiskFile, EditorDocument } from "./editor-runtime";
-import { defaultEditorPreferences } from "./editor-preferences";
-import type { EditorPreferences } from "./editor-preferences";
-import { retainAgentPreviews } from "./agent-preview";
+import { fileTabs, updateFilePosition } from "./model.ts";
+import type { FileTab, Session } from "./model.ts";
+import type { DiskFile, EditorDocument } from "./editor-runtime.ts";
+import { defaultEditorPreferences } from "./editor-preferences.ts";
+import type { EditorPreferences } from "./editor-preferences.ts";
+import { retainAgentPreviews } from "./agent-preview.ts";
 
 let preferences = defaultEditorPreferences;
 export const editorPreferences = () => preferences;
@@ -131,6 +131,8 @@ export async function pauseEditorFileOperations() {
       resume?.();
     } finally {
       fileOperationFence = false;
+      // Tabs that could not open during the operation retry now.
+      notify();
     }
   };
 }

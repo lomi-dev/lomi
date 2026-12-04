@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { api } from "./api";
-import { t } from "./i18n";
-import type { FileTab } from "./model";
-import type { DiskFile } from "./editor-runtime";
+import { api } from "./api.ts";
+import { t } from "./i18n.ts";
+import type { FileTab } from "./model.ts";
+import type { DiskFile } from "./editor-runtime.ts";
 
 export interface PreviewImage {
   dataBase64: string;
