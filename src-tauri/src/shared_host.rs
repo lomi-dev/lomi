@@ -250,6 +250,15 @@ pub enum DesktopWorkspaceHostBinding {
     },
 }
 
+/// The local binding is written before the Host import, so only a binding whose import the
+/// Host confirmed (canonical ID saved) can have been lost by the Host. A binding left by a
+/// failed first import is not, and the next share imports it again.
+fn lost_import_root(binding: Option<&WorkspaceBinding>) -> Option<String> {
+    binding
+        .filter(|binding| binding.canonical_workspace_id.is_some())
+        .map(|binding| binding.root_path.clone())
+}
+
 pub(crate) struct WorkspaceBindingReconcileResult {
     pub(crate) host_id: String,
     pub(crate) runtime_id: String,
@@ -2364,8 +2373,8 @@ impl SharedHost {
                     .flatten();
                 match binding {
                     HostWorkspaceBinding::Missing { .. } => DesktopWorkspaceHostBinding::Missing {
+                        previous_root_path: lost_import_root(current_bindings.get(&workspace_id)),
                         workspace_id,
-                        previous_root_path: captured_root_path,
                     },
                     HostWorkspaceBinding::Active {
                         workspace_id: canonical_workspace_id,
@@ -5040,6 +5049,23 @@ pub fn canonical_host_entry(args: &[std::ffi::OsString]) -> Option<i32> {
 
 #[cfg(test)]
 mod binding_wire_tests {
+    #[test]
+    fn only_host_confirmed_bindings_count_as_lost_imports() {
+        let mut binding = super::WorkspaceBinding {
+            root_path: "/r".into(),
+            generation: 1,
+            canonical_workspace_id: None,
+            aliases: Vec::new(),
+        };
+        assert_eq!(super::lost_import_root(Some(&binding)), None);
+        binding.canonical_workspace_id = Some("c".into());
+        assert_eq!(
+            super::lost_import_root(Some(&binding)).as_deref(),
+            Some("/r")
+        );
+        assert_eq!(super::lost_import_root(None), None);
+    }
+
     /// The sharing UI looks bindings up by `workspaceId` (src/shared-host.ts).
     #[test]
     fn bindings_reach_the_webview_with_camel_case_fields() {
