@@ -72,7 +72,18 @@ pub(super) fn read(root: &str, path: &str, staged: bool) -> Result<FileDiff, Str
                 notice,
             });
         }
-        if change.is_some_and(|change| {
+        // In a conflict, "D" names the side that deleted the file. Only the disk
+        // tells whether the file is still there.
+        if conflict {
+            if fs::symlink_metadata(root.join(path))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            {
+                return Ok(FileDiff {
+                    diff: limit_patch(&[]),
+                    notice: Some("Unmerged file: it is not on disk.".into()),
+                });
+            }
+        } else if change.is_some_and(|change| {
             if staged {
                 change.index == 'D'
             } else {
