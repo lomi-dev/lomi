@@ -2061,6 +2061,11 @@ export class TerminalRuntime {
 
   private finishBlock(exitCode?: number) {
     this.atPrompt = true;
+    // A prompt end is good for one prompt only. A prompt set again by
+    // `source ~/.zshrc` or `PS1=...` has no mark, and an old one would
+    // put old commands and their output into the next block.
+    this.promptEnd?.marker.dispose();
+    this.promptEnd = undefined;
     this.activityOverride = null;
     this.activityOverrideSource = undefined;
     if (
