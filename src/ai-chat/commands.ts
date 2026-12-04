@@ -1,8 +1,12 @@
 import { rankFiles } from "./mentions.ts";
 
-/** The `/query` token when the caret is inside the leading word, else null. */
-export function slashQuery(text: string, caret: number): string | null {
-  if (!text.startsWith("/") || caret < 1) return null;
+/** The `/query` token when `from` is the start and the caret is in the leading word. */
+export function slashQuery(
+  text: string,
+  caret: number,
+  from = 0,
+): string | null {
+  if (from > 0 || !text.startsWith("/") || caret < 1) return null;
   const head = text.slice(1, caret);
   return /\s/.test(head) ? null : head;
 }

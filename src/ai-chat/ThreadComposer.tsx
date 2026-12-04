@@ -33,7 +33,7 @@ import {
   splitCommandName,
 } from "./commands";
 import ComposerQuestion from "./ComposerQuestion";
-import { docToText, textToDoc } from "./composer-doc";
+import { docToText, lastPillEnd, textToDoc } from "./composer-doc";
 import { FileMention, SlashCommand } from "./composer-nodes";
 import { mentionQuery, rankFiles } from "./mentions";
 import { spaceForInsert } from "../stt/stt-insert";
@@ -129,9 +129,12 @@ export default function ThreadComposer({
   const { t } = useT();
   const listId = useId();
   // Serialized draft up to the selection start, mapped from the editor document.
-  const [{ text, caret }, setCtx] = useState({
+  // `typedFrom` is the end of the last pill before the caret: a chosen pill is
+  // finished, so only the text typed after it can open the popup.
+  const [{ text, caret, typedFrom }, setCtx] = useState({
     text: value,
     caret: value.length,
+    typedFrom: 0,
   });
   const [loaded, setLoaded] = useState<{
     threadId: string;
@@ -142,8 +145,8 @@ export default function ThreadComposer({
     loaded && loaded.threadId === mentionThreadId ? loaded.list : null;
   const [dismissed, setDismissed] = useState(-1);
   const [index, setIndex] = useState(0);
-  const mention = mentionThreadId ? mentionQuery(text, caret) : null;
-  const slash = slashQuery(text, caret);
+  const mention = mentionThreadId ? mentionQuery(text, caret, typedFrom) : null;
+  const slash = slashQuery(text, caret, typedFrom);
   const start = slash !== null ? 0 : mention?.start;
   const open = start !== undefined && dismissed !== start && !question;
   // A dismissal ends with its token, so the next `/` or `@` opens the popup again.
@@ -263,13 +266,19 @@ export default function ThreadComposer({
   }, [active, open, listId]);
   function refresh(source: Editor) {
     const { doc, selection } = source.state;
+    // Serializing the prefix yields a prefix of the full text.
+    const before = doc.cut(0, selection.from).toJSON();
     const next = {
       text: docToText(doc.toJSON()),
-      // Serializing the prefix yields a prefix of the full text.
-      caret: docToText(doc.cut(0, selection.from).toJSON()).length,
+      caret: docToText(before).length,
+      typedFrom: lastPillEnd(before),
     };
     setCtx((prev) =>
-      prev.text === next.text && prev.caret === next.caret ? prev : next,
+      prev.text === next.text &&
+      prev.caret === next.caret &&
+      prev.typedFrom === next.typedFrom
+        ? prev
+        : next,
     );
   }
   /** Replaces the typed `token` before the caret with a pill and a space. */
