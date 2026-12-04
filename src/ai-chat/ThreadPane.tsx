@@ -281,7 +281,13 @@ export default function ThreadPane({
             return setError(code);
           }
           // Unsupported: queue it like any follow-up (the draft is already clear).
-          view.enqueue({ id: newId(), text, attachments: [] });
+          view.enqueue({
+            id: newId(),
+            text,
+            attachments: [],
+            instanceId: entry.instanceId,
+            model: value.model,
+          });
           return;
         } finally {
           steering.current = false;
@@ -292,6 +298,8 @@ export default function ThreadPane({
         id: newId(),
         text,
         attachments: attach.items.filter((item) => ids.includes(item.id)),
+        instanceId: entry.instanceId,
+        model: value.model,
       });
       attach.consume(ids);
       op.current = undefined;
@@ -462,8 +470,8 @@ export default function ThreadPane({
         operationId: item.id,
         expectedRevision:
           view.state.snapshot?.thread.revision ?? thread.revision,
-        instanceId: entry.instanceId,
-        model: value.model,
+        instanceId: item.instanceId,
+        model: item.model,
         text: item.text,
         attachments: item.attachments.map((file) => file.id),
       });

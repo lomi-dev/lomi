@@ -5,6 +5,9 @@ export interface QueuedMessage {
   id: string;
   text: string;
   attachments: Attachment[];
+  /** Provider and model chosen when it was queued. */
+  instanceId: string;
+  model: string;
 }
 
 export type QueueAction = "send" | "pause" | "none";
