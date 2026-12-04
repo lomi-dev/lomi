@@ -19,7 +19,7 @@ import { hasPendingApproval, isPendingQuestion } from "./activity";
 import { isNewCommand } from "./commands";
 import { effortFor, initialEffort } from "./effort";
 import ProviderModelPicker, { type Choice } from "./ProviderModelPicker";
-import { decide, editable } from "./send-queue";
+import { editable } from "./send-queue";
 import ThreadComposer from "./ThreadComposer";
 import ThreadHistory from "./ThreadHistory";
 import ThreadMessages from "./ThreadMessages";
@@ -198,9 +198,6 @@ export default function ThreadPane({
       (message) =>
         message.state === "streaming" || message.state === "dispatching",
     ) || state.busy;
-  const lastState = state.snapshot?.messages
-    .filter((message) => message.role === "assistant")
-    .at(-1)?.state;
   const blockReason =
     entry && !entry.available
       ? (entry.unavailableReason ?? t("This provider is unavailable."))
@@ -457,48 +454,6 @@ export default function ThreadPane({
     [],
   );
 
-  const draining = useRef(false);
-  async function sendQueued() {
-    const item = state.queued[0];
-    if (!view || !thread || !item || draining.current) return;
-    if (!entry?.available) return view.setPaused(true);
-    draining.current = true;
-    setError("");
-    setSending(true);
-    try {
-      await view.send({
-        operationId: item.id,
-        expectedRevision:
-          view.state.snapshot?.thread.revision ?? thread.revision,
-        instanceId: item.instanceId,
-        model: item.model,
-        text: item.text,
-        attachments: item.attachments.map((file) => file.id),
-      });
-      view.dequeue(item.id);
-    } catch (cause) {
-      // Keep the entry at the head and wait for "Send next".
-      setError(errorMessage(cause));
-      view.setPaused(true);
-    } finally {
-      draining.current = false;
-      setSending(false);
-    }
-  }
-  // Runs on every state change; `decide` makes it idempotent.
-  useEffect(() => {
-    if (!view || !state.loaded || sending) return;
-    const action = decide({
-      wasRunning: view.wasRunning,
-      running,
-      lastState,
-      queued: state.queued.length,
-      paused: state.paused,
-    });
-    view.wasRunning = running;
-    if (action === "pause") view.setPaused(true);
-    else if (action === "send") void sendQueued();
-  });
   const editQueued = (id: string) => {
     const item = editable(
       state.queued,

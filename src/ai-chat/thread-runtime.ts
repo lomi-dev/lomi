@@ -16,7 +16,7 @@ import {
   seedLive,
   upsertActivity,
 } from "./activity";
-import { enqueue, remove, type QueuedMessage } from "./send-queue";
+import { decide, enqueue, remove, type QueuedMessage } from "./send-queue";
 import type {
   ApprovalDecision,
   Activity,
@@ -86,7 +86,9 @@ class ThreadView {
     paused: false,
   };
   /** Whether a reply was running at the last queue check. */
-  wasRunning = false;
+  private wasRunning = false;
+  /** The queue head is being sent. */
+  private draining = false;
   private listeners = new Set<() => void>();
   private release?: () => void;
   private poll?: ReturnType<typeof setInterval>;
@@ -131,6 +133,51 @@ class ThreadView {
     this.state = { ...this.state, ...change };
     this.syncPoll();
     for (const listener of this.listeners) listener();
+    this.drain();
+  }
+  /**
+   * Sends the queue head after a reply ends. It runs here and not in the
+   * pane, because a chat tab in the background has no pane.
+   */
+  private drain() {
+    const { loaded, busy, snapshot, queued, paused } = this.state;
+    if (!loaded || this.draining) return;
+    const messages = snapshot?.messages ?? [];
+    const running = busy || messages.some(active);
+    const action = decide({
+      wasRunning: this.wasRunning,
+      running,
+      lastState: messages.filter((item) => item.role === "assistant").at(-1)
+        ?.state,
+      queued: queued.length,
+      paused,
+    });
+    this.wasRunning = running;
+    if (action === "pause") this.setPaused(true);
+    else if (action === "send") void this.sendQueued();
+  }
+  private async sendQueued() {
+    const item = this.state.queued[0];
+    const thread = this.state.snapshot?.thread;
+    if (!item || !thread) return;
+    this.draining = true;
+    try {
+      await this.send({
+        operationId: item.id,
+        expectedRevision: thread.revision,
+        instanceId: item.instanceId,
+        model: item.model,
+        text: item.text,
+        attachments: item.attachments.map((file) => file.id),
+      });
+      this.dequeue(item.id);
+    } catch {
+      // `send` shows the error; the entry stays at the head for "Send next".
+      this.setPaused(true);
+    } finally {
+      this.draining = false;
+    }
+    this.drain();
   }
   /** Message ids already tried with `threadAttach` since the last poll tick. */
   private tried = new Set<string>();
