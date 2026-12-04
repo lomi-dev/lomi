@@ -6,6 +6,7 @@ import {
   pickableModels,
   providerDefault,
   slugify,
+  storedModels,
 } from "./providers.ts";
 import type { ChatSettings, CliStatus } from "./types.ts";
 
@@ -155,4 +156,49 @@ test("model prefs keep order and flags, drop vanished, append new", () => {
   );
   assert.equal(merged[0].enabled, false);
   assert.deepEqual(pickableModels(merged), ["a", "mine", "c"]);
+});
+
+test("editing models without a reported list keeps stored prefs", () => {
+  const m = (id: string, extra: object = {}) => ({
+    id,
+    source: "fetched" as const,
+    enabled: true,
+    favorite: false,
+    ...extra,
+  });
+  const custom = (id: string) => ({ ...m(id), source: "manual" as const });
+  const prefs = [
+    m("b", { favorite: true }),
+    custom("mine"),
+    m("a", { enabled: false }),
+  ];
+  const ids = (list: { id: string }[]) => list.map((model) => model.id);
+  for (const reported of [[], ["opus", "sonnet", "haiku"], ["default"]]) {
+    const shown = applyModelPrefs(reported, prefs);
+    const added = storedModels([...shown, custom("new")], reported, prefs);
+    assert.deepEqual(added.slice(0, 3), prefs);
+    assert.deepEqual(ids(added), ["b", "mine", "a", ...reported, "new"]);
+    assert.deepEqual(pickableModels(applyModelPrefs(["a", "b"], added)), [
+      "b",
+      "mine",
+      "new",
+    ]);
+    const removed = storedModels(
+      shown.filter((model) => model.id !== "mine"),
+      reported,
+      prefs,
+    );
+    assert.deepEqual(ids(removed), ["b", "a", ...reported]);
+    const readded = [...shown, custom("a")];
+    assert.deepEqual(
+      storedModels(readded, reported, prefs).filter(({ id }) => id === "a"),
+      [custom("a")],
+    );
+  }
+  const shown = applyModelPrefs(["a", "c"], [...prefs, m("opus")]);
+  assert.deepEqual(ids(storedModels(shown, ["a", "c"], prefs)), [
+    "mine",
+    "a",
+    "c",
+  ]);
 });
