@@ -61,22 +61,29 @@ fn valid_head_reference(reference: &str) -> bool {
 }
 
 fn tracking_target(root: &Path) -> Result<(String, String), String> {
-    let branch = String::from_utf8_lossy(&checked(root, &["symbolic-ref", "--quiet", "HEAD"])?)
-        .trim()
-        .to_owned();
-    let short = branch
-        .strip_prefix("refs/heads/")
-        .ok_or("Check out a branch with a configured upstream before pulling.")?;
+    const NO_UPSTREAM: &str = "Check out a branch with a configured upstream before pulling.";
+    // A detached HEAD or a missing config key makes Git fail without stderr.
+    let no_upstream = |error: String| {
+        if error.is_empty() {
+            NO_UPSTREAM.to_owned()
+        } else {
+            error
+        }
+    };
+    let branch = String::from_utf8_lossy(
+        &checked(root, &["symbolic-ref", "--quiet", "HEAD"]).map_err(no_upstream)?,
+    )
+    .trim()
+    .to_owned();
+    let short = branch.strip_prefix("refs/heads/").ok_or(NO_UPSTREAM)?;
     let remote_key = format!("branch.{short}.remote");
     let merge_key = format!("branch.{short}.merge");
-    let remote = one_config_value(&checked(
-        root,
-        &["config", "--null", "--get-all", &remote_key],
-    )?)?;
-    let reference = one_config_value(&checked(
-        root,
-        &["config", "--null", "--get-all", &merge_key],
-    )?)?;
+    let remote = one_config_value(
+        &checked(root, &["config", "--null", "--get-all", &remote_key]).map_err(no_upstream)?,
+    )?;
+    let reference = one_config_value(
+        &checked(root, &["config", "--null", "--get-all", &merge_key]).map_err(no_upstream)?,
+    )?;
     if remote != "." {
         validate_remote(root, &remote)?;
     }
@@ -1291,6 +1298,26 @@ mod tests {
         checked(client.path(), &["checkout", "-B", "main", "origin/main"]);
         checked(client.path(), &["branch", "--set-upstream-to=origin/main"]);
         (remote, source, client)
+    }
+
+    #[test]
+    fn pull_without_upstream_explains_the_missing_upstream() {
+        let (_remote, _source, client) = pull_pair();
+        let root = root_text(client.path());
+        let message = "Check out a branch with a configured upstream before pulling.";
+        checked(client.path(), &["switch", "-c", "feature"]);
+        assert_eq!(pull(root, false).unwrap_err(), message);
+        assert_eq!(pull(root, true).unwrap_err(), message);
+        checked(client.path(), &["switch", "--detach", "main"]);
+        assert_eq!(pull(root, false).unwrap_err(), message);
+
+        checked(client.path(), &["switch", "main"]);
+        let config = client.path().join(".git/config");
+        let mut text = fs::read_to_string(&config).unwrap();
+        text.push_str("[broken\n");
+        fs::write(&config, text).unwrap();
+        let error = pull(root, false).unwrap_err();
+        assert!(error.contains("bad config line"), "{error}");
     }
 
     #[test]
