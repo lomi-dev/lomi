@@ -115,7 +115,9 @@ pub(super) fn read(root: &str, path: &str, staged: bool) -> Result<FileDiff, Str
                 notice: Some("Submodule: open its repository to compare its working files. Gitlink changes are shown when its checked-out commit changes.".into()),
             });
         }
-        notice = Some(if bytes.is_empty() {
+        notice = Some(if conflict {
+            "Unmerged file: showing the complete file on disk.".into()
+        } else if bytes.is_empty() {
             "No text changes. Showing the complete file.".into()
         } else {
             "Only file metadata changed. Showing the complete file.".into()
@@ -171,7 +173,11 @@ pub(super) fn read(root: &str, path: &str, staged: bool) -> Result<FileDiff, Str
         }
     }
     if bytes.is_empty() {
-        notice = Some("This file is empty.".into());
+        notice = Some(if conflict {
+            "Unmerged file: the file on disk is empty.".into()
+        } else {
+            "This file is empty.".into()
+        });
     }
     Ok(FileDiff {
         diff: limit_patch(patch.as_bytes()),
