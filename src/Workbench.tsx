@@ -3322,6 +3322,17 @@ export default function Workbench() {
       onClose={() => setProjectSource(null)}
     />
   );
+  const commandPickerDialog = commandPicker && (
+    <CommandPicker
+      settingsActive={settings.active}
+      onClose={() => setCommandPicker(false)}
+      onBuiltin={(id) => {
+        setCommandPicker(false);
+        executeBuiltin.current(id);
+      }}
+      onError={setError}
+    />
+  );
   const notice = (
     <>
       <AgentControlStartup />
@@ -4064,17 +4075,7 @@ export default function Workbench() {
               <AppDialog dialog={dialog} onClose={() => setDialog(null)} />
             )}
             {projectSourceDialog}
-            {commandPicker && (
-              <CommandPicker
-                settingsActive={settings.active}
-                onClose={() => setCommandPicker(false)}
-                onBuiltin={(id) => {
-                  setCommandPicker(false);
-                  executeBuiltin.current(id);
-                }}
-                onError={setError}
-              />
-            )}
+            {commandPickerDialog}
             {updater.dialog}
             {closeGuard.dialog}
             {gitApproval.dialog}
@@ -5740,17 +5741,7 @@ export default function Workbench() {
               </form>
             </Modal>
           )}
-          {commandPicker && (
-            <CommandPicker
-              settingsActive={settings.active}
-              onClose={() => setCommandPicker(false)}
-              onBuiltin={(id) => {
-                setCommandPicker(false);
-                executeBuiltin.current(id);
-              }}
-              onError={setError}
-            />
-          )}
+          {commandPickerDialog}
           {dialog && (
             <AppDialog dialog={dialog} onClose={() => setDialog(null)} />
           )}
