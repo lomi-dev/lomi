@@ -11,6 +11,7 @@ const panelActions: Record<string, readonly ActionId[]> = {
     "pasteTerminal",
     "changeEnvironment",
   ],
+  thread: ["focusChat", "chatModelPicker"],
 };
 
 export function actionFitsPanel(
