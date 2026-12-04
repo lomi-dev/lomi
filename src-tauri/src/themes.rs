@@ -1403,3 +1403,30 @@ fn duplicate(root: &Path, source: Option<&Path>) -> Result<String, String> {
     fs::rename(folder, root.join(&id)).map_err(|e| e.to_string())?;
     Ok(id)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_files_with_a_byte_order_mark_load() {
+        let root = tempfile::tempdir().unwrap();
+        let modern = r#"{ "version": 2, "name": "Mine" }"#;
+        let legacy = r#"{ "version": 1, "name": "Mine" }"#;
+        for (id, file, text) in [
+            ("modern", "theme.jsonc", modern),
+            ("legacy", "theme.json", legacy),
+        ] {
+            fs::create_dir(root.path().join(id)).unwrap();
+            fs::write(root.path().join(id).join(file), format!("\u{feff}{text}")).unwrap();
+            assert!(!bundle(root.path(), id).unwrap().raw.starts_with('\u{feff}'));
+        }
+        // A package.json next to theme.json makes import check the version.
+        let outside = tempfile::tempdir().unwrap();
+        let source = outside.path().join("shared");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("package.json"), "{}").unwrap();
+        fs::write(source.join("theme.json"), format!("\u{feff}{legacy}")).unwrap();
+        import(root.path(), &source).unwrap();
+    }
+}
