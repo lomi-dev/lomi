@@ -1190,4 +1190,43 @@ mod hardening_tests {
         run(&["add", "f"]);
         assert!(!marker.exists());
     }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mutation_commands_add_homebrew_folders_after_the_existing_path() {
+        let root = tempfile::tempdir().unwrap();
+        for (path, expected) in [
+            (
+                Some("/usr/bin:/bin:/usr/sbin:/sbin"),
+                "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+            ),
+            // A user's own order stays, and no folder is listed twice.
+            (
+                Some("/usr/local/bin:/usr/bin"),
+                "/usr/local/bin:/usr/bin:/opt/homebrew/bin",
+            ),
+            (
+                Some("/opt/homebrew/bin/:/usr/local/bin:/usr/bin"),
+                "/opt/homebrew/bin/:/usr/local/bin:/usr/bin",
+            ),
+            (None, "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"),
+            (Some(""), "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"),
+        ] {
+            let command = mutation_command_with_environment(
+                root.path(),
+                &["status"],
+                path.map(|path| ("PATH".into(), path.into())).into_iter(),
+            );
+            let actual = command
+                .get_envs()
+                .find(|(name, _)| *name == "PATH")
+                .and_then(|(_, value)| value);
+            assert_eq!(actual, Some(std::ffi::OsStr::new(expected)), "{path:?}");
+        }
+        // Read-only observations keep their fixed PATH.
+        let observed = configured_command(root.path(), &["status"]).unwrap();
+        assert!(observed
+            .get_envs()
+            .any(|entry| entry == ("PATH".as_ref(), Some("/usr/bin:/bin".as_ref()))));
+    }
 }
