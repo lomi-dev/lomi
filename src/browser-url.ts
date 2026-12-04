@@ -20,9 +20,19 @@ export function restoreBrowserUrl(value: unknown): string {
 export function browserAddress(value: string): string {
   const text = value.trim();
   if (!text || text === "about:blank") return "about:blank";
-  const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])(?=[:/]|$)/i.test(text);
+  // A space before the path, query, or fragment cannot be part of a port.
+  const local =
+    /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])(?=[:/]|$)(?!:[^/?#]*\s)/i.test(
+      text,
+    );
   const hostWithPort = /^(?:[^:/\s]+|\[[a-f\d:]+\]):\d+(?:[/?#]|$)/i.test(text);
-  const explicit = /^[a-z][a-z\d+.-]*:/i.test(text) && !local && !hostWithPort;
+  // Text with spaces is a search unless it is an HTTP(S) or scheme:// address.
+  const explicit =
+    /^(?:https?:(?:[\S\t\r\n]|\s*[\\/])|[a-z][a-z\d+.-]*:(?:\/\/|\S*$))/i.test(
+      text,
+    ) &&
+    !local &&
+    !hostWithPort;
   const address = explicit
     ? text
     : local || hostWithPort
