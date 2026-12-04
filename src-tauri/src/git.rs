@@ -54,12 +54,39 @@ fn mutation_command_with_environment(
         .env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0");
+    #[cfg(target_os = "macos")]
+    {
+        let path = command
+            .get_envs()
+            .find(|(name, _)| *name == "PATH")
+            .and_then(|(_, value)| value);
+        let path = mutation_path(path);
+        command.env("PATH", path);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
     command
+}
+
+// Hooks, filters and credential helpers need the user's tools. System folders
+// stay first, so the added ones never replace a system tool.
+#[cfg(target_os = "macos")]
+fn mutation_path(path: Option<&std::ffi::OsStr>) -> OsString {
+    // Without a PATH, start from the system default folders.
+    let mut path = match path {
+        Some(path) if !path.is_empty() => path.to_owned(),
+        _ => OsString::from("/usr/bin:/bin"),
+    };
+    for directory in crate::shell::MACOS_TOOL_DIRECTORIES {
+        if !std::env::split_paths(&path).any(|entry| entry == Path::new(directory)) {
+            path.push(":");
+            path.push(directory);
+        }
+    }
+    path
 }
 
 pub(crate) fn safe_mutation_environment_name(name: &std::ffi::OsStr) -> bool {
@@ -1162,5 +1189,44 @@ mod hardening_tests {
         std::fs::write(root.path().join("f"), "x").unwrap();
         run(&["add", "f"]);
         assert!(!marker.exists());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mutation_commands_add_homebrew_folders_after_the_existing_path() {
+        let root = tempfile::tempdir().unwrap();
+        for (path, expected) in [
+            (
+                Some("/usr/bin:/bin:/usr/sbin:/sbin"),
+                "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+            ),
+            // A user's own order stays, and no folder is listed twice.
+            (
+                Some("/usr/local/bin:/usr/bin"),
+                "/usr/local/bin:/usr/bin:/opt/homebrew/bin",
+            ),
+            (
+                Some("/opt/homebrew/bin/:/usr/local/bin:/usr/bin"),
+                "/opt/homebrew/bin/:/usr/local/bin:/usr/bin",
+            ),
+            (None, "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"),
+            (Some(""), "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"),
+        ] {
+            let command = mutation_command_with_environment(
+                root.path(),
+                &["status"],
+                path.map(|path| ("PATH".into(), path.into())).into_iter(),
+            );
+            let actual = command
+                .get_envs()
+                .find(|(name, _)| *name == "PATH")
+                .and_then(|(_, value)| value);
+            assert_eq!(actual, Some(std::ffi::OsStr::new(expected)), "{path:?}");
+        }
+        // Read-only observations keep their fixed PATH.
+        let observed = configured_command(root.path(), &["status"]).unwrap();
+        assert!(observed
+            .get_envs()
+            .any(|entry| entry == ("PATH".as_ref(), Some("/usr/bin:/bin".as_ref()))));
     }
 }
