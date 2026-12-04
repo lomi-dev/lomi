@@ -558,6 +558,9 @@ pub(crate) fn pull(root: &str, rebase: bool) -> Result<(), String> {
     )?
     .status
     .success();
+    // Like `git pull --rebase`, a branch without commits has nothing to
+    // replay, so it takes the same path as a merge pull.
+    let rebase = rebase && !unborn;
     if rebase {
         let dirty = super::command(&root, &["diff", "--quiet", "HEAD", "--"])?;
         if !dirty.status.success() {
@@ -1510,6 +1513,11 @@ mod tests {
     #[test]
     fn merge_pull_into_branch_without_commits_keeps_local_files() {
         assert_pull_into_branch_without_commits(false);
+    }
+
+    #[test]
+    fn rebase_pull_into_branch_without_commits_fast_forwards() {
+        assert_pull_into_branch_without_commits(true);
     }
 
     #[cfg(unix)]
