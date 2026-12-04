@@ -7,7 +7,7 @@ import { Modal } from "../../ui";
 import { ProviderIcon } from "../../ProviderIcon";
 import { cliNames, type CliAgent } from "../../cli-agents";
 import { loadCliModels } from "../ProviderModelPicker";
-import { applyModelPrefs } from "../providers";
+import { applyModelPrefs, storedModels } from "../providers";
 import ModelsSection from "./ModelsSection";
 import type {
   ApiKind,
@@ -301,10 +301,8 @@ function CliDetail({
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- reload per CLI
   useEffect(() => loadModels(), [cli]);
-  const models = applyModelPrefs(
-    (reported ?? []).map((model) => model.id),
-    entry.modelPrefs,
-  );
+  const ids = (reported ?? []).map((model) => model.id);
+  const models = applyModelPrefs(ids, entry.modelPrefs);
   const save = (change: { label?: string; models?: ModelEntry[] }) =>
     void ctx.run("ai_provider_update", {
       expectedRevision: ctx.settings.revision,
@@ -410,7 +408,9 @@ function CliDetail({
           labels={
             new Map((reported ?? []).map((model) => [model.id, model.label]))
           }
-          onChange={(next) => save({ models: next })}
+          onChange={(next) =>
+            save({ models: storedModels(next, ids, entry.modelPrefs) })
+          }
           onRefresh={() => loadModels(true)}
           refreshing={!reported}
           disabled={ctx.busy}
