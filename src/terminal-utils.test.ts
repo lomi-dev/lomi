@@ -11,6 +11,14 @@ test("paste cannot leave bracketed paste or carry control characters", () => {
   assert.equal(out, "a[201~\nrm -rf x\tb");
 });
 
+test("OSC 7 reads WSL reports as Linux paths", () => {
+  assert.equal(
+    osc7Directory("file://localhost/home/me/proj%20a/src", false),
+    "/home/me/proj a/src",
+  );
+  assert.equal(osc7Directory("file://obcy-host/home/me", false), null);
+});
+
 test("OSC 7 accepts only file://localhost directories", () => {
   assert.equal(
     osc7Directory("file://localhost/Users/a%20b", false),
