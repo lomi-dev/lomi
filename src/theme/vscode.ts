@@ -62,17 +62,10 @@ export function parseVSCodeTheme(value: unknown): VSCodeTheme {
     if (value !== null && value !== "default")
       checkColor(value, `vscode.colors.${key}`);
   }
-  const fontStyle = (style: unknown) => {
-    if (
-      typeof style !== "string" ||
-      style
-        .split(/\s+/)
-        .some(
-          (s) =>
-            s && !["bold", "italic", "underline", "strikethrough"].includes(s),
-        )
-    )
-      throw new Error(t("Invalid VS Code token fontStyle."));
+  // Published themes reset a style with words such as "normal". vscodeSyntax
+  // reads only the words it knows, so keep the text for export.
+  const dropBadFontStyle = (settings: Record<string, unknown>) => {
+    if (typeof settings.fontStyle !== "string") delete settings.fontStyle;
   };
   if (data.tokenColors !== undefined) {
     if (!Array.isArray(data.tokenColors))
@@ -94,7 +87,7 @@ export function parseVSCodeTheme(value: unknown): VSCodeTheme {
       for (const name of ["foreground", "background"])
         if (settings[name] !== undefined)
           checkColor(settings[name], `TextMate ${name}`);
-      if (settings.fontStyle !== undefined) fontStyle(settings.fontStyle);
+      dropBadFontStyle(settings);
     }
   }
   for (const value of Object.values(
@@ -105,7 +98,7 @@ export function parseVSCodeTheme(value: unknown): VSCodeTheme {
       const style = record(value, "Semantic token style");
       if (style.foreground !== undefined)
         checkColor(style.foreground, "Semantic token foreground");
-      if (style.fontStyle !== undefined) fontStyle(style.fontStyle);
+      dropBadFontStyle(style);
       for (const name of ["bold", "italic", "underline", "strikethrough"])
         if (style[name] !== undefined && typeof style[name] !== "boolean")
           throw new Error(
