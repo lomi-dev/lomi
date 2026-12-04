@@ -1,4 +1,4 @@
-use super::Change;
+use super::{strip_git_newline, Change};
 use crate::files::directory;
 #[cfg(unix)]
 use std::collections::HashMap;
@@ -763,10 +763,6 @@ pub(super) fn private_staging_path(path: &Path) -> bool {
     })
 }
 
-fn strip_git_newline(bytes: &[u8]) -> &[u8] {
-    bytes.strip_suffix(b"\n").unwrap_or(bytes)
-}
-
 fn ignore_pattern(path: &str, directory: bool) -> Result<Vec<u8>, String> {
     if path.is_empty() || path.contains(['\r', '\n']) {
         return Err("Choose a valid Git path to ignore.".into());
@@ -1078,6 +1074,43 @@ mod tests {
             String::from_utf8_lossy(&identity).trim(),
             "Lomi Git Test <lomi-git-test@example.invalid>"
         );
+    }
+
+    // Windows does not allow a folder name that ends with a space.
+    #[cfg(unix)]
+    #[test]
+    fn repository_folder_name_keeps_its_trailing_space() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("app ");
+        fs::create_dir(&root).unwrap();
+        checked(&root, &["init", "-b", "main"]);
+        fs::write(root.join("a.txt"), "a\n").unwrap();
+        let changed = |status: super::super::GitStatus| {
+            assert_eq!(
+                directory(&status.root).unwrap(),
+                directory(root_text(&root)).unwrap()
+            );
+            status
+                .changes
+                .into_iter()
+                .map(|change| change.path)
+                .collect::<Vec<_>>()
+        };
+        let status = super::super::status(root_text(&root)).unwrap().unwrap();
+        assert_eq!(changed(status), ["a.txt"]);
+
+        // A sibling repository without the space must not be used instead.
+        let sibling = parent.path().join("app");
+        fs::create_dir(&sibling).unwrap();
+        checked(&sibling, &["init", "-b", "main"]);
+        fs::write(sibling.join("other.txt"), "b\n").unwrap();
+        let status = super::super::status(root_text(&root)).unwrap().unwrap();
+        assert_eq!(changed(status), ["a.txt"]);
+
+        stage(root_text(&root), &["a.txt".into()], true).unwrap();
+        let staged = names(&checked(&root, &["diff", "--cached", "--name-only", "-z"]));
+        assert_eq!(staged, ["a.txt"]);
+        super::super::diff::read(root_text(&root), "a.txt", true).unwrap();
     }
 
     #[test]
