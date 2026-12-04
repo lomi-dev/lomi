@@ -4,6 +4,7 @@ import { ChevronRight, CircleAlert, Minus, Square, X } from "./icons";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { errorMessage, macOS, native } from "./api";
 import { useProtectedTheme } from "./useProtectedTheme";
+import { backdropClose } from "./dialog-backdrop";
 import { t, useT } from "./i18n";
 
 export function DisclosureSummary({ children }: { children: ReactNode }) {
@@ -106,6 +107,7 @@ export function Modal({
   useProtectedTheme(protectTheme);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const pressed = useRef(false);
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -126,9 +128,9 @@ export function Modal({
         event.stopPropagation();
         if (!closeDisabled) onClose();
       }}
-      onClick={(event) => {
-        if (!closeDisabled && event.target === event.currentTarget) onClose();
-      }}
+      {...backdropClose(pressed, () => {
+        if (!closeDisabled) onClose();
+      })}
     >
       <div className="modal-surface">
         <header className="modal-header">
