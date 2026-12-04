@@ -1,3 +1,7 @@
+# macOS /etc/zshrc derives HISTFILE from Lomi's ZDOTDIR.
+if [[ "${HISTFILE-}" == "$ZDOTDIR/.zsh_history" ]]; then
+  HISTFILE=${LOMI_ZDOTDIR:-$HOME}/.zsh_history
+fi
 ZDOTDIR=${LOMI_ZDOTDIR:-$HOME}
 if [[ -f "$ZDOTDIR/.zshrc" ]]; then
   source "$ZDOTDIR/.zshrc"
