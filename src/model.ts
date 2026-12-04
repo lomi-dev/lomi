@@ -1,5 +1,5 @@
 import type { PanelDescriptor } from "@lomi-dev/plugin-sdk";
-import { pathBasename as basename } from "./file-path.ts";
+import { pathBasename as basename, sameFilePath } from "./file-path.ts";
 import { msg, t } from "./i18n.ts";
 import { jsonState, pluginId } from "./plugins/manifest.ts";
 export type PluginPanel = PanelDescriptor;
@@ -1173,14 +1173,20 @@ export function updateDirectories(
   return changed ? { ...session, projects } : session;
 }
 
+/** A tab with the same root wins over one that reaches the file from another root. */
 export function findFileTab(
   workspace: Workspace,
   root: string,
   relative: string,
+  sameRoot = false,
 ): FileTab | undefined {
-  return workspace.tabs
-    .flatMap(filesInTab)
-    .find((file) => file.root === root && file.relative === relative);
+  const files = workspace.tabs.flatMap(filesInTab);
+  return (
+    files.find((file) => file.root === root && file.relative === relative) ??
+    (sameRoot
+      ? undefined
+      : files.find((file) => sameFilePath(file, { root, relative })))
+  );
 }
 
 export function openFileTab(
@@ -1188,9 +1194,10 @@ export function openFileTab(
   workspaceId: string,
   root: string,
   relative: string,
+  sameRoot = false,
 ): Session {
   return updateWorkspace(session, workspaceId, (workspace) => {
-    const file = findFileTab(workspace, root, relative);
+    const file = findFileTab(workspace, root, relative, sameRoot);
     const owner =
       file && workspace.tabs.find((tab) => filesInTab(tab).includes(file));
     if (owner)
