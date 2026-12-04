@@ -192,6 +192,9 @@ export const newThreadTab = (title: string = NEW_CHAT_TITLE): ThreadTab => ({
   title,
   threadId: null,
 });
+// A new chat keeps the name the user gave it before the first message.
+export const firstThreadTitle = (tab: ThreadTab, fromMessage: string) =>
+  tab.title === NEW_CHAT_TITLE ? fromMessage : tab.title;
 export function updateThread(
   session: Session,
   id: string,
