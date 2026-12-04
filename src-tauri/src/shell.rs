@@ -564,3 +564,33 @@ mod quote_tests {
         assert_eq!(quote(r"\';x", "zsh").unwrap(), r"'\'\'';x'");
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod zsh_tests {
+    use super::*;
+
+    #[test]
+    fn zsh_keeps_the_users_history_file() {
+        // macOS /etc/zshrc derives HISTFILE from the ZDOTDIR set by Lomi.
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path().join("home");
+        let integration = directory.path().join("integration");
+        fs::create_dir(&home).unwrap();
+        prepare(&integration).unwrap();
+        let history = || {
+            let output = std::process::Command::new("/bin/zsh")
+                .args(["-l", "-i", "-c", "print -r -- $HISTFILE"])
+                .env("HOME", &home)
+                .env("LOMI_ZDOTDIR", &home)
+                .env("ZDOTDIR", integration.join("zsh"))
+                .env("TERM_PROGRAM", "Lomi")
+                .output()
+                .unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let default = home.join(".zsh_history");
+        assert_eq!(history().trim(), default.to_string_lossy());
+        fs::write(home.join(".zshrc"), "HISTFILE=$HOME/custom\n").unwrap();
+        assert_eq!(history().trim(), home.join("custom").to_string_lossy());
+    }
+}
