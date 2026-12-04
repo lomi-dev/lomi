@@ -516,8 +516,9 @@ function RepositoryControl({
               path: change.path,
               change,
               staged: isStaged,
+              // "UD": only their side deleted it, so it can still be on disk.
               deleted:
-                change.worktree === "D" ||
+                (change.worktree === "D" && change.index !== "U") ||
                 (change.index === "D" && change.worktree === " "),
             };
             return (
