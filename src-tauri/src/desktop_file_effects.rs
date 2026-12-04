@@ -802,15 +802,15 @@ fn request_for_operation(
 
     let host_operation = match operation {
         Operation::NewFile { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::NewFile { name }
         }
         Operation::NewFolder { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::NewFolder { name }
         }
         Operation::Rename { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::Rename { name }
         }
         Operation::Copy {
@@ -945,15 +945,15 @@ fn request_for_local_operation(
 
     let operation = match operation {
         Operation::NewFile { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::NewFile { name }
         }
         Operation::NewFolder { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::NewFolder { name }
         }
         Operation::Rename { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::Rename { name }
         }
         Operation::Copy {
@@ -2663,6 +2663,16 @@ fn resolve_terminal(
     None
 }
 
+fn validate_name(name: &str) -> Result<(), String> {
+    lomi_files::desktop::validate_desktop_name(name).map_err(|_| {
+        if lomi_files::is_private_staging_name(name.as_bytes()) {
+            "Lomi keeps this name for its own temporary files. Choose another name.".into()
+        } else {
+            "Enter a single file or folder name (other than .git).".into()
+        }
+    })
+}
+
 fn desktop_error_message(code: DesktopFileErrorCode) -> String {
     match code {
         DesktopFileErrorCode::NotFound => "The selected file or folder no longer exists.".into(),
@@ -3459,5 +3469,31 @@ mod local_effect_tests {
         assert_eq!(snapshots.len(), 2);
         assert!(snapshots[0].operations[&key].transfer_attempted);
         assert!(snapshots[1].operations.is_empty());
+    }
+
+    #[test]
+    fn a_name_with_a_path_part_gets_the_single_name_message() {
+        let message = "Enter a single file or folder name (other than .git).";
+        for name in [
+            "docs/notes.md",
+            "src/utils/helpers.ts",
+            "a\\b.txt",
+            ".git",
+            ".GIT",
+            ".",
+            "..",
+            "",
+        ] {
+            assert_eq!(validate_name(name), Err(message.into()), "{name:?}");
+        }
+        let staging = "Lomi keeps this name for its own temporary files. Choose another name.";
+        for name in [
+            ".lomi-native-1",
+            ".lomi-desktop-0123456789abcdef0123456789abcdef.tmp",
+        ] {
+            assert_eq!(validate_name(name), Err(staging.into()), "{name:?}");
+        }
+        assert_eq!(validate_name("notes.md"), Ok(()));
+        assert_eq!(validate_name(".gitignore"), Ok(()));
     }
 }
