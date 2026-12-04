@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, errorMessage, native } from "./api";
+import { api, errorMessage } from "./api";
+import { blockApplicationClose } from "./application-close";
 import { msg, useT } from "./i18n";
 import { useThemes } from "./ThemeProvider";
 import { prepareTheme } from "./theme/runtime";
@@ -70,18 +70,15 @@ export default function ThemeEditor({
     if (dirty) setDiscard(true);
     else void close();
   };
-  useEffect(() => {
-    if (!native) return;
-    const stop = getCurrentWindow().onCloseRequested((event) => {
-      if (closing.current.dirty || closing.current.busy) {
-        event.preventDefault();
+  useEffect(
+    () =>
+      blockApplicationClose(() => {
+        if (!closing.current.dirty && !closing.current.busy) return false;
         if (!closing.current.busy) setDiscard(true);
-      }
-    });
-    return () => {
-      void stop.then((stop) => stop()).catch(() => {});
-    };
-  }, []);
+        return true;
+      }),
+    [],
+  );
   useEffect(
     () => () => {
       void themes.cancelPreview();
