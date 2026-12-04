@@ -80,10 +80,19 @@ fn history(
     // Freeze the starting revisions so new commits cannot shift subsequent pages.
     let tips = match tips {
         Some(tips) => tips,
-        None => text(&checked(root, &["rev-list", "--all", "--no-walk"])?)
-            .lines()
-            .map(String::from)
-            .collect(),
+        // Chat snapshots are hidden refs. Git applies --exclude only to a later --all.
+        None => text(&checked(
+            root,
+            &[
+                "rev-list",
+                "--exclude=refs/lomi/chat/*",
+                "--all",
+                "--no-walk",
+            ],
+        )?)
+        .lines()
+        .map(String::from)
+        .collect(),
     };
     for tip in &tips {
         object_id(tip)?;
