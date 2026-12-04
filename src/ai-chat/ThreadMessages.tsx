@@ -1024,7 +1024,7 @@ function ErrorNotice({
               }),
             }));
       // Attachments bind to one message, so only a text-only turn resumes unattended.
-      if (resend && retryAt !== null && threadId && !files.length)
+      if (resend !== null && retryAt !== null && threadId && !files.length)
         action = auto ? (
           <>
             <span aria-live="off">
@@ -1057,7 +1057,8 @@ function ErrorNotice({
       break;
     case "network":
       message = t("Network error.");
-      if (resend)
+      // A message with only files has empty text and can still be sent again.
+      if (resend !== null)
         action = (
           <button
             type="button"
@@ -1080,7 +1081,7 @@ function ErrorNotice({
       <CircleAlert size={14} aria-hidden="true" />
       <span title={raw}>{message}</span>
       {action}
-      {edit && (
+      {edit !== null && (
         <button
           type="button"
           className="thread-link"
