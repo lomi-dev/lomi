@@ -10,6 +10,7 @@ use std::{
 use tauri::Window;
 
 const PAGE_SIZE: usize = 50;
+const PAGE_LIMIT: usize = 16 * 1024 * 1024;
 pub(super) const PATCH_LIMIT: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Serialize)]
@@ -111,15 +112,20 @@ fn history(
         &count,
         &skip,
     ];
-    args.extend(tips.iter().map(String::as_str));
-    args.push("--");
+    // A command line is too short for the tips of a repository with many refs.
+    args.extend(["--stdin", "--"]);
     if let Some(path) = path {
         if !path.is_empty() {
             relative(path)?;
             args.push(path);
         }
     }
-    let bytes = checked(root, &args)?;
+    let mut input = tips.join("\n").into_bytes();
+    input.push(b'\n');
+    let bytes = bounded_bytes_with_input(root, &args, PAGE_LIMIT, input)?;
+    if bytes.len() > PAGE_LIMIT {
+        return Err("The commit history exceeded its output limit.".into());
+    }
     let mut fields = bytes.split(|byte| *byte == 0);
     let mut commits = Vec::new();
     while let Some(id) = fields.next().filter(|id| !id.is_empty()) {
