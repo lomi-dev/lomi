@@ -27,7 +27,7 @@ import {
   subscribeBrowsers,
   subscribeLocalServers,
 } from "./browser-runtime";
-import { errorMessage } from "./api";
+import { errorMessage, macOS } from "./api";
 import { IconButton } from "./ui";
 import { useT } from "./i18n";
 
@@ -162,7 +162,9 @@ export default function BrowserPane({
       onFocusCapture={onFocus}
       onKeyDown={(event) => {
         if (
-          (event.ctrlKey || event.metaKey) &&
+          (macOS
+            ? event.metaKey && !event.ctrlKey
+            : event.ctrlKey || event.metaKey) &&
           event.key.toLowerCase() === "l"
         ) {
           event.preventDefault();

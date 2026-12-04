@@ -291,13 +291,21 @@ pub fn close_controlled(
         .map_err(|_| ErrorCode::OutcomeUnknown)?
 }
 
+// The build fills in the system, so the shortcuts do not depend on what the
+// engine reports to a page.
+fn page_script() -> String {
+    SCRIPT.replace("__MACOS__", &cfg!(target_os = "macos").to_string())
+}
+
 const SCRIPT: &str = r#"(() => {
   const send = signal => window.__TAURI_INTERNALS__.invoke('plugin:browser|signal', { signal }).catch(() => {});
   addEventListener('focus', () => send('focus'));
   addEventListener('pointerdown', () => send('focus'), true);
   addEventListener('keydown', event => {
     if (!event.isTrusted || event.isComposing || event.altKey) return;
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
+    // Ctrl alone belongs to the page on macOS (text keys, web terminals).
+    const mod = __MACOS__ ? event.metaKey && !event.ctrlKey : event.ctrlKey || event.metaKey;
+    if (mod && !event.shiftKey) {
       const signal = { l: 'address', w: 'close', f: 'find' }[event.key.toLowerCase()];
       if (signal) { event.preventDefault(); send(signal); }
     }
@@ -416,7 +424,7 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
         .disable_drag_drop_handler()
         .data_directory(data_directory.clone())
         .data_store_identifier(*b"LomiBrowserWeb01")
-        .initialization_script(SCRIPT)
+        .initialization_script(page_script())
         .on_navigation(move |url| {
             if address(url.as_str()).is_err() {
                 return false;
@@ -1215,6 +1223,13 @@ mod tests {
         assert!(!allowed("https://example.com/"));
         assert!(!allowed("http://tauri.localhost.evil.test/"));
         assert!(!allowed("file:///etc/passwd"));
+    }
+
+    #[test]
+    fn page_script_knows_the_system() {
+        let script = page_script();
+        assert!(!script.contains("__MACOS__"));
+        assert!(script.contains(&format!("= {} ?", cfg!(target_os = "macos"))));
     }
 
     #[test]
