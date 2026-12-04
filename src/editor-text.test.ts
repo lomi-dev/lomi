@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { history, redo, undo } from "@codemirror/commands";
+import { history, isolateHistory, redo, undo } from "@codemirror/commands";
 import { EditorState } from "@codemirror/state";
 import {
   lineEndingHistory,
@@ -21,9 +21,12 @@ function open(content: string) {
   });
 }
 
-function removeLine(state: EditorState, number: number) {
+function removeLine(state: EditorState, number: number, isolate = false) {
   const { from, to } = state.doc.line(number);
-  return state.update({ changes: { from, to: to + 1 } }).state;
+  return state.update({
+    changes: { from, to: to + 1 },
+    annotations: isolate ? isolateHistory.of("full") : [],
+  }).state;
 }
 
 function run(command: typeof undo, state: EditorState) {
@@ -40,6 +43,20 @@ test("undoes and redoes a group of edits with the same line endings", () => {
   for (let round = 0; round < 3; round++) {
     state = run(undo, state);
     assert.equal(writeEditorText(state), mixed);
+    state = run(redo, state);
+    assert.equal(writeEditorText(state), "one\r\ntwo\r\nlast");
+  }
+});
+
+test("undoes and redoes separate edits with the same line endings", () => {
+  let state = removeLine(removeLine(open(mixed), 2, true), 2, true);
+  for (let round = 0; round < 3; round++) {
+    state = run(undo, state);
+    assert.equal(writeEditorText(state), "one\r\nb\ntwo\r\nlast");
+    state = run(undo, state);
+    assert.equal(writeEditorText(state), mixed);
+    state = run(redo, state);
+    assert.equal(writeEditorText(state), "one\r\nb\ntwo\r\nlast");
     state = run(redo, state);
     assert.equal(writeEditorText(state), "one\r\ntwo\r\nlast");
   }
