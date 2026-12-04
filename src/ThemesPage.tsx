@@ -20,7 +20,8 @@ import {
 } from "./icons";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { api, errorMessage, native } from "./api";
+import { api, errorMessage, native, windows } from "./api";
+import { nativePositionToClient } from "./file-drag";
 import { msg, useT } from "./i18n";
 import { useThemes } from "./ThemeProvider";
 import {
@@ -166,15 +167,29 @@ export default function ThemesPage({ active = true }: { active?: boolean }) {
       window.removeEventListener("focus", focused);
     };
   }, [refreshCatalog]);
-  // Settings stays mounted while closed, so take drops only while it is open.
+  // Settings stays mounted while closed, so take drops only while it is
+  // open and only when they land on this page.
   useEffect(() => {
     if (!native || !active) return;
     let current = true;
     const unlisten = getCurrentWebviewWindow().onDragDropEvent(
       ({ payload }) => {
         if (!current) return;
-        setDragging(payload.type === "enter" || payload.type === "over");
-        if (payload.type === "drop") {
+        const position =
+          payload.type === "leave"
+            ? null
+            : nativePositionToClient(
+                payload.position,
+                windows ? "windows" : "",
+              );
+        const over = Boolean(
+          position &&
+          document
+            .elementFromPoint(position.x, position.y)
+            ?.closest(".themes-page"),
+        );
+        setDragging(over && payload.type !== "drop");
+        if (over && payload.type === "drop") {
           if (payload.paths.length !== 1)
             setError(t("Drop one theme file or folder at a time."));
           else void importFolder(payload.paths[0]);
