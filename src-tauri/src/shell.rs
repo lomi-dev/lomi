@@ -564,3 +564,35 @@ mod quote_tests {
         assert_eq!(quote(r"\';x", "zsh").unwrap(), r"'\'\'';x'");
     }
 }
+
+#[cfg(test)]
+mod fish_tests {
+    use super::{executable, quiet_command};
+
+    #[test]
+    fn fish_prompt_sees_the_status_of_the_last_command() {
+        let Some(fish) = executable("fish") else {
+            eprintln!("skipped: fish is not installed");
+            return;
+        };
+        let output = quiet_command(fish)
+            .args([
+                "--no-config",
+                "-C",
+                "function fish_prompt; echo -n \"<$status $pipestatus>\"; end",
+                "-C",
+                include_str!("../shell/fish.fish"),
+                "-c",
+                "false | true | false; fish_prompt; true; fish_prompt",
+            ])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        let prompts: Vec<_> = text
+            .split("\x1b]133;A\x07")
+            .skip(1)
+            .filter_map(|prompt| prompt.split("\x1b]133;B\x07").next())
+            .collect();
+        assert_eq!(prompts, ["<1 1 0 1>", "<0 0>"], "{output:?}");
+    }
+}
