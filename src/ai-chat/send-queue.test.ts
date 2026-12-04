@@ -25,12 +25,9 @@ const base = {
 };
 
 test("enqueue keeps order and remove drops by id", () => {
-  const queue = enqueue(enqueue([], a), b);
-  assert.deepEqual(
-    queue.map((item) => item.id),
-    ["a", "b"],
-  );
-  assert.deepEqual(remove(queue, "a"), [b]);
+  const { queued } = enqueue(enqueue({ queued: [], paused: false }, a), b);
+  assert.deepEqual(queued, [a, b]);
+  assert.deepEqual(remove(queued, "a"), [b]);
 });
 
 test("editable needs an empty composer", () => {
@@ -58,4 +55,10 @@ test("an idle queue without a fresh stop is sent", () => {
     decide({ ...base, wasRunning: false, lastState: "stopped" }),
     "send",
   );
+});
+
+test("a pause ends once the queue was emptied", () => {
+  const emptied = { queued: remove([a], "a"), paused: true };
+  assert.equal(enqueue(emptied, b).paused, false);
+  assert.equal(enqueue({ queued: [a], paused: true }, b).paused, true);
 });

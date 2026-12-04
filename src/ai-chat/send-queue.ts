@@ -9,10 +9,11 @@ export interface QueuedMessage {
 
 export type QueueAction = "send" | "pause" | "none";
 
+/** Adds an entry. A pause belongs to the entries it held, so an emptied queue drops it. */
 export const enqueue = (
-  queue: readonly QueuedMessage[],
+  { queued, paused }: { queued: readonly QueuedMessage[]; paused: boolean },
   item: QueuedMessage,
-) => [...queue, item];
+) => ({ queued: [...queued, item], paused: paused && queued.length > 0 });
 
 export const remove = (queue: readonly QueuedMessage[], id: string) =>
   queue.filter((item) => item.id !== id);
