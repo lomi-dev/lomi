@@ -627,17 +627,19 @@ pub(crate) fn push(root: &str, remote: Option<&str>, force: bool) -> Result<(), 
     Ok(())
 }
 
+fn confirm_change(changes: &[Change], expected: &Change) -> Result<(), String> {
+    let change = changes.iter().find(|change| change.path == expected.path);
+    if change != Some(expected) {
+        return Err("The file status changed. Refresh Source Control and try again.".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn discard(root: &str, expected: &Change) -> Result<(), String> {
     let _operation = super::mutation_guard(root)?;
     super::relative(&expected.path)?;
     let status = super::exact_status(root)?;
-    let change = status
-        .changes
-        .iter()
-        .find(|change| change.path == expected.path);
-    if change != Some(expected) {
-        return Err("The file status changed. Refresh Source Control and try again.".into());
-    }
+    confirm_change(&status.changes, expected)?;
 
     let root = Path::new(&status.root);
     let path = root.join(&expected.path);
