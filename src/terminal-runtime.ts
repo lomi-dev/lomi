@@ -1188,7 +1188,8 @@ export class TerminalRuntime {
       };
       try {
         const requestedCwd = this.snapshot.cwd;
-        this.ownSize = { cols: this.terminal.cols, rows: this.terminal.rows };
+        const size = { cols: this.terminal.cols, rows: this.terminal.rows };
+        this.ownSize = size;
         const started = await api<{
           cwd: string;
           accountId?: string | null;
@@ -1198,8 +1199,7 @@ export class TerminalRuntime {
             id: this.sessionId,
             profileId: this.profile.id,
             cwd: this.snapshot.cwd,
-            cols: this.terminal.cols,
-            rows: this.terminal.rows,
+            ...size,
             agentTicket: this.agentStart
               ? {
                   operationId: this.agentStart.operationId,
