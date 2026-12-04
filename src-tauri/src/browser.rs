@@ -179,6 +179,14 @@ fn address(value: &str) -> Result<tauri::Url, String> {
     lomi_control_protocol::browser::address(value).map_err(str::to_owned)
 }
 
+// Frames also reach the navigation handler. A srcdoc frame gets its document
+// from the markup of its parent page, not from the network, and it has the
+// parent origin. It can still load scripts and images. Agent panels keep their
+// permission rules.
+fn srcdoc_frame(url: &str, automated: bool) -> bool {
+    url == "about:srcdoc" && !automated
+}
+
 fn emit(app: &tauri::AppHandle, event: &str, payload: impl Serialize + Clone) {
     let _ = app.emit_to(
         tauri::EventTarget::Webview {
@@ -419,7 +427,7 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
         .initialization_script(SCRIPT)
         .on_navigation(move |url| {
             if address(url.as_str()).is_err() {
-                return false;
+                return srcdoc_frame(url.as_str(), automated);
             }
             #[cfg(unix)]
             if let Some(control) = &navigation_control {
@@ -1221,5 +1229,13 @@ mod tests {
     fn pages_cannot_report_activity() {
         assert!(serde_json::from_str::<Signal>("\"activity\"").is_err());
         assert!(serde_json::from_str::<Signal>("\"focus\"").is_ok());
+    }
+
+    #[test]
+    fn srcdoc_frames_load_only_in_human_panels() {
+        assert!(srcdoc_frame("about:srcdoc", false));
+        assert!(!srcdoc_frame("about:srcdoc", true));
+        assert!(!srcdoc_frame("data:text/html,x", false));
+        assert!(!srcdoc_frame("file:///etc/passwd", false));
     }
 }
