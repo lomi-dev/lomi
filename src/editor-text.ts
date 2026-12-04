@@ -22,8 +22,11 @@ const restoreEndings = StateEffect.define<LineEndings>();
 export const lineEndings = StateField.define<LineEndings>({
   create: () => ({ separator: "\n", endings: null }),
   update(value, transaction) {
+    // Grouped edits share one undo step and the oldest state comes last.
+    let restored: LineEndings | undefined;
     for (const effect of transaction.effects)
-      if (effect.is(restoreEndings)) return effect.value;
+      if (effect.is(restoreEndings)) restored = effect.value;
+    if (restored) return restored;
     if (!transaction.docChanged || !value.endings) return value;
     const original = value.endings;
     let result: string[] | undefined;
