@@ -535,7 +535,7 @@ fn observed_status(
         }
         return Err(error.trim().to_owned());
     }
-    let root = String::from_utf8_lossy(&probe.stdout).trim().to_string();
+    let root = String::from_utf8_lossy(strip_git_newline(&probe.stdout)).into_owned();
     let root_path = Path::new(&root);
     let canonical = fs::canonicalize(root_path).map_err(|error| error.to_string())?;
     if !budget.visited.insert(canonical.clone()) {
@@ -1009,8 +1009,8 @@ fn exact_status(root: &str) -> Result<GitStatus, String> {
 pub(crate) fn repository(root: &str) -> Result<PathBuf, String> {
     let expected = directory(root)?;
     let found = checked(&expected, &["rev-parse", "--show-toplevel"])?;
-    let found = String::from_utf8_lossy(&found);
-    if directory(found.trim())? != expected {
+    let found = String::from_utf8_lossy(strip_git_newline(&found));
+    if directory(&found)? != expected {
         return Err("The Git repository changed. Refresh Source Control and try again.".into());
     }
     Ok(expected)
