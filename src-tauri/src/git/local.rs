@@ -627,17 +627,20 @@ pub(crate) fn push(root: &str, remote: Option<&str>, force: bool) -> Result<(), 
     Ok(())
 }
 
+fn confirm_change(changes: &[Change], expected: &Change) -> Result<(), String> {
+    // After `git rm --cached`, Git lists the path twice: as a staged deletion and as
+    // an untracked file. Compare with every entry, not only with the first one.
+    if !changes.contains(expected) {
+        return Err("The file status changed. Refresh Source Control and try again.".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn discard(root: &str, expected: &Change) -> Result<(), String> {
     let _operation = super::mutation_guard(root)?;
     super::relative(&expected.path)?;
     let status = super::exact_status(root)?;
-    let change = status
-        .changes
-        .iter()
-        .find(|change| change.path == expected.path);
-    if change != Some(expected) {
-        return Err("The file status changed. Refresh Source Control and try again.".into());
-    }
+    confirm_change(&status.changes, expected)?;
 
     let root = Path::new(&status.root);
     let path = root.join(&expected.path);
@@ -1183,6 +1186,67 @@ mod tests {
             .unwrap_err()
             .contains("symbolic link"));
         assert!(!outside.path().join("tracked.txt").exists());
+    }
+
+    fn kept_after_rm_cached() -> tempfile::TempDir {
+        let root = repository();
+        fs::write(root.path().join("kept.txt"), "committed\n").unwrap();
+        stage(root_text(root.path()), &["kept.txt".into()], true).unwrap();
+        commit(root_text(root.path()), "initial").unwrap();
+        checked(root.path(), &["rm", "--cached", "--", "kept.txt"]);
+        fs::write(root.path().join("kept.txt"), "committed\nadded\n").unwrap();
+        root
+    }
+
+    // Checks only the confirmation, because a full discard would use the real trash.
+    #[test]
+    fn discard_confirms_the_untracked_file_after_rm_cached() {
+        let root = kept_after_rm_cached();
+        let changes = || {
+            super::super::status(root_text(root.path()))
+                .unwrap()
+                .unwrap()
+                .changes
+        };
+        let untracked = Change {
+            path: "kept.txt".into(),
+            original_path: None,
+            index: '?',
+            worktree: '?',
+        };
+        let deleted = Change {
+            path: "kept.txt".into(),
+            original_path: None,
+            index: 'D',
+            worktree: ' ',
+        };
+        let listed = changes();
+        assert!(listed.contains(&untracked) && listed.contains(&deleted));
+        confirm_change(&listed, &untracked).unwrap();
+        assert!(discard(root_text(root.path()), &deleted).is_err());
+
+        // The list is out of date once the file is staged again.
+        stage(root_text(root.path()), &["kept.txt".into()], true).unwrap();
+        assert!(confirm_change(&changes(), &untracked).is_err());
+        assert!(root.path().join("kept.txt").exists());
+    }
+
+    #[test]
+    fn diff_shows_both_sides_after_rm_cached() {
+        let root = kept_after_rm_cached();
+        let diff = |staged| {
+            let diff =
+                super::super::diff::read(root_text(root.path()), "kept.txt", staged).unwrap();
+            serde_json::to_value(diff).unwrap()
+        };
+        let untracked = diff(false);
+        assert_eq!(untracked["patch"], "@@ -0,0 +1,2 @@\n+committed\n+added\n");
+        assert!(untracked["notice"].is_null());
+        let deleted = diff(true);
+        assert!(deleted["patch"]
+            .as_str()
+            .unwrap()
+            .ends_with("@@ -1 +0,0 @@\n-committed\n"));
     }
 
     #[test]
