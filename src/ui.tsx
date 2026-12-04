@@ -108,8 +108,12 @@ export function Modal({
   const titleId = useId();
   useLayoutEffect(() => {
     const element = dialog.current;
-    element?.showModal();
-    initialFocus?.current?.focus();
+    // Inside the closed Settings sheet it would be invisible but still
+    // modal. It stays closed there, and the sheet shows it when it opens.
+    if (!element?.closest(".settings-dialog:not([open])")) {
+      element?.showModal();
+      initialFocus?.current?.focus();
+    }
     // Close before DOM removal so the dialog can restore focus to its trigger.
     return () => element?.close();
   }, [initialFocus]);
