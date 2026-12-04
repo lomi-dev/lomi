@@ -14,7 +14,7 @@ import {
   Terminal,
 } from "./icons";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { errorMessage, windows } from "./api";
+import { errorMessage, macOS, windows } from "./api";
 import { useBackend } from "./workspace-backend";
 import type { FileEntry, GitCommitSummary, GitStatus } from "./api";
 import { basename } from "./model";
@@ -29,7 +29,7 @@ import { useExplorerDrop } from "./explorer-drop";
 import { t, useT } from "./i18n";
 import {
   explorerGitStatuses,
-  gitFilePath,
+  gitStatusKey,
   normalizePath,
   parentPath,
 } from "./explorer-model";
@@ -60,7 +60,7 @@ export default function Explorer(props: Props) {
   useT();
   const backend = useBackend();
   const gitStatuses = useMemo(
-    () => explorerGitStatuses(props.repositories, props.root),
+    () => explorerGitStatuses(props.repositories, props.root, macOS),
     [props.repositories, props.root],
   );
   const gitRevision = JSON.stringify(props.repositories);
@@ -339,7 +339,7 @@ export default function Explorer(props: Props) {
             <div
               className="project-tree-heading"
               data-explorer-directory=""
-              data-git-status={gitStatuses.get(gitFilePath(props.root))}
+              data-git-status={gitStatuses.get(gitStatusKey(props.root, macOS))}
               data-selected={selectedPath === "" ? "true" : undefined}
               onContextMenu={(event) => {
                 select("");
@@ -644,7 +644,7 @@ function Directory(props: DirectoryProps) {
                   type="button"
                   className="tree-entry"
                   data-git-status={props.gitStatuses.get(
-                    gitFilePath(entry.path),
+                    gitStatusKey(entry.path, macOS),
                   )}
                   title={displayPath(entry.path)}
                   aria-expanded={entry.isDirectory ? open : undefined}

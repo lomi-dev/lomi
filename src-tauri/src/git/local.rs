@@ -785,6 +785,29 @@ fn ignore_pattern(path: &str, directory: bool) -> Result<Vec<u8>, String> {
     Ok(pattern)
 }
 
+// With core.precomposeunicode, Git on macOS reads names in composed Unicode
+// form but compares ignore rules byte for byte. Finder and other macOS apps
+// often store "é" as "e" plus a combining mark, so write the form Git sees.
+#[cfg(target_os = "macos")]
+fn git_spelling(repository: &Path, path: &str) -> String {
+    let composed = checked(
+        repository,
+        &["config", "--type=bool", "--get", "core.precomposeunicode"],
+    )
+    .is_ok_and(|value| strip_git_newline(&value) == b"true");
+    if !composed {
+        return path.to_owned();
+    }
+    objc2_foundation::NSString::from_str(path)
+        .precomposedStringWithCanonicalMapping()
+        .to_string()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn git_spelling(_repository: &Path, path: &str) -> String {
+    path.to_owned()
+}
+
 fn append_ignore_pattern(mut existing: Vec<u8>, pattern: &[u8]) -> Result<Vec<u8>, String> {
     let already_present = existing
         .split(|byte| *byte == b'\n')
@@ -974,7 +997,10 @@ pub(crate) fn ignore(project_root: &str, relative: &str, local: bool) -> Result<
         selected.repository.join(".gitignore")
     };
     let (existing, permissions) = read_ignore_file(&target)?;
-    let pattern = ignore_pattern(&selected.relative, selected.is_directory)?;
+    let pattern = ignore_pattern(
+        &git_spelling(&selected.repository, &selected.relative),
+        selected.is_directory,
+    )?;
     let bytes = append_ignore_pattern(existing.clone(), &pattern)?;
     if bytes == existing {
         return Ok(());
@@ -1212,6 +1238,37 @@ mod tests {
         assert_eq!(actual_exclude, expected_exclude);
         assert!(actual_exclude.starts_with(&previous_exclude));
         assert!(ignore(root_text(root.path()), "../outside", false).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ignore_writes_names_in_the_unicode_form_git_reads() {
+        let root = repository();
+        let decomposed = "re\u{301}sume\u{301}.txt";
+        fs::write(root.path().join(decomposed), "draft").unwrap();
+
+        checked(root.path(), &["config", "core.precomposeunicode", "true"]);
+        ignore(root_text(root.path()), decomposed, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.path().join(".gitignore")).unwrap(),
+            "/r\u{e9}sum\u{e9}.txt\n"
+        );
+        assert_eq!(
+            checked(root.path(), &["status", "--porcelain", "-z"]),
+            b"?? .gitignore\0"
+        );
+
+        checked(root.path(), &["config", "core.precomposeunicode", "false"]);
+        fs::remove_file(root.path().join(".gitignore")).unwrap();
+        ignore(root_text(root.path()), decomposed, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.path().join(".gitignore")).unwrap(),
+            format!("/{decomposed}\n")
+        );
+        assert_eq!(
+            checked(root.path(), &["status", "--porcelain", "-z"]),
+            b"?? .gitignore\0"
+        );
     }
 
     #[test]
