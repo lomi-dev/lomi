@@ -4,6 +4,7 @@ import { msg, t, useT } from "../i18n";
 import { Gauge } from "../icons";
 import Select from "../Select";
 import { localChat, useChatBackend, type ChatBackend } from "./chat-backend";
+import { modelEfforts } from "./effort";
 import { cachedCliModels, loadCliModels } from "./ProviderModelPicker";
 import type { ProviderEntry } from "./types";
 
@@ -19,25 +20,22 @@ const effortLabel = (id: string) =>
     ? t(EFFORT_LABELS[id])
     : id.charAt(0).toUpperCase() + id.slice(1);
 
-/** Reasoning efforts the CLI reports for a model; empty for API providers. */
+/** Reasoning efforts the CLI reports for a model; null when the list does not say. */
 export const loadEfforts = (
   cli: CliAgent,
   model: string,
   backend = localChat,
 ) =>
-  loadCliModels(cli, false, backend).then(
-    (models) => models.find((item) => item.id === model)?.efforts ?? [],
+  loadCliModels(cli, false, backend).then((models) =>
+    modelEfforts(models, model),
   );
 
+/** Empty for API providers, which have no efforts. */
 const cachedEfforts = (
   cli: CliAgent | null,
   model: string,
   backend: ChatBackend,
-) =>
-  (cli &&
-    cachedCliModels(cli, backend)?.find((item) => item.id === model)
-      ?.efforts) ||
-  [];
+) => (cli ? modelEfforts(cachedCliModels(cli, backend), model) : []);
 
 export function useEfforts(entry: ProviderEntry | undefined, model: string) {
   const cli = entry?.cli ?? null;
@@ -68,7 +66,7 @@ export default function EffortSelect({
   className,
   id,
 }: {
-  efforts: readonly string[];
+  efforts: readonly string[] | null;
   value: string | null;
   onChange: (effort: string | null) => void;
   disabled: boolean;
@@ -77,7 +75,7 @@ export default function EffortSelect({
   id?: string;
 }) {
   const { t } = useT();
-  if (!efforts.length) return null;
+  if (!efforts?.length) return null;
   return (
     <div className={className}>
       <Gauge className={`${className}-icon`} size={15} aria-hidden />
