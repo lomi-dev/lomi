@@ -1173,6 +1173,16 @@ export function updateDirectories(
   return changed ? { ...session, projects } : session;
 }
 
+export function findFileTab(
+  workspace: Workspace,
+  root: string,
+  relative: string,
+): FileTab | undefined {
+  return workspace.tabs
+    .flatMap(filesInTab)
+    .find((file) => file.root === root && file.relative === relative);
+}
+
 export function openFileTab(
   session: Session,
   workspaceId: string,
@@ -1180,21 +1190,19 @@ export function openFileTab(
   relative: string,
 ): Session {
   return updateWorkspace(session, workspaceId, (workspace) => {
-    for (const tab of workspace.tabs) {
-      const file = filesInTab(tab).find(
-        (file) => file.root === root && file.relative === relative,
-      );
-      if (file)
-        return {
-          ...workspace,
-          activeTabId: tab.id,
-          tabs: workspace.tabs.map((candidate) =>
-            candidate.id === tab.id && candidate.type === "terminal"
-              ? { ...candidate, activePaneId: file.id }
-              : candidate,
-          ),
-        };
-    }
+    const file = findFileTab(workspace, root, relative);
+    const owner =
+      file && workspace.tabs.find((tab) => filesInTab(tab).includes(file));
+    if (owner)
+      return {
+        ...workspace,
+        activeTabId: owner.id,
+        tabs: workspace.tabs.map((candidate) =>
+          candidate.id === owner.id && candidate.type === "terminal"
+            ? { ...candidate, activePaneId: file.id }
+            : candidate,
+        ),
+      };
     const tab: FileTab = {
       type: "file",
       id: newId(),
