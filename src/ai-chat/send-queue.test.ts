@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { decide, editable, enqueue, remove } from "./send-queue.ts";
 
-const a = { id: "a", text: "one", attachments: [] };
+const choice = { instanceId: "p1", model: "m1" };
+const a = { id: "a", text: "one", attachments: [], ...choice };
 const b = {
+  ...choice,
   id: "b",
   text: "two",
   attachments: [
