@@ -750,6 +750,8 @@ export function transferTab(
     !target ||
     !tab ||
     source === target ||
+    // A workspace always keeps at least one tab.
+    source.tabs.length === 1 ||
     target.tabs.some((t) => t.id === tabId) ||
     (beforeId !== null && !target.tabs.some((t) => t.id === beforeId))
   )
