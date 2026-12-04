@@ -617,7 +617,11 @@ export default function ThreadPane({
             onChange={(event) => setRenaming(event.target.value)}
             onBlur={() => void commitRename()}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
+              if (
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229
+              )
+                return;
               if (event.key === "Enter") void commitRename();
               if (event.key === "Escape") setRenaming(undefined);
             }}
