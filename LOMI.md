@@ -371,6 +371,9 @@ or acronym.
 - `src/BrowserPane.tsx` provides browser controls; `src/browser-runtime.ts` positions
   native child webviews and retains them across tab/workspace switches and docking.
   `src-tauri/src/browser.rs` uses the system Tauri engine, with a GTK overlay on Linux.
+  On macOS, `src-tauri/src/browser/load_errors.rs` reports loads that fail before or
+  after commit, because Wry reports neither. The panel then shows the reason and
+  stops loading.
   `src-tauri/src/browser/servers.rs` discovers local HTTP listeners for address
   suggestions; probe only loopback addresses and keep discovery in the main view.
   Stream confirmed addresses without waiting for other probes; share the last results
