@@ -29,7 +29,7 @@ import {
 import { cliTerminalDisplayTitle } from "./cli-terminal-title";
 import { terminalProgramStatusActivity } from "./cli-activity";
 import { IconButton } from "./ui";
-import { actionForEvent, formatShortcut } from "./keybindings";
+import { actionForEvent, formatShortcut, isImeKeyEvent } from "./keybindings";
 import { useKeybindings } from "./KeybindingsProvider";
 import { useTerminalPreferences } from "./TerminalPreferencesProvider";
 import { useT } from "./i18n";
@@ -217,6 +217,7 @@ function LiveTerminal({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
+              if (isImeKeyEvent(event.nativeEvent)) return;
               if (
                 event.key === "Escape" ||
                 actionForEvent(event.nativeEvent, bindings) === "searchTerminal"

@@ -305,6 +305,12 @@ export function shortcutFromEvent(event: KeyEvent): string | null {
   return validShortcut(shortcut) ? shortcut : null;
 }
 
+// Keys that belong to an active IME composition. WebKit can send the key that
+// ends a composition after compositionend, with keyCode 229 and isComposing false.
+export function isImeKeyEvent(event: KeyboardEvent) {
+  return event.isComposing || event.keyCode === 229;
+}
+
 export function actionForEvent(
   event: KeyEvent,
   bindings: Keybindings,
