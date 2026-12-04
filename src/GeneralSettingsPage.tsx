@@ -5,7 +5,7 @@ import { FolderOpen, MessageSquare, Terminal } from "./icons";
 import { locales, msg, setLocale, useT, type Locale } from "./i18n";
 import Select from "./Select";
 import { setWorkMode, workMode, type WorkMode } from "./onboarding-state";
-import { rememberedParent, rememberParent } from "./project-sources";
+import { rememberParent, useRememberedParent } from "./project-sources";
 import {
   SettingRow,
   SettingsNotice,
@@ -31,7 +31,7 @@ const MODES = [
 export default function GeneralSettingsPage() {
   const { t, locale } = useT();
   const [mode, setMode] = useState(workMode);
-  const [parent, setParent] = useState(rememberedParent);
+  const parent = useRememberedParent();
   const [home, setHome] = useState("");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -63,7 +63,6 @@ export default function GeneralSettingsPage() {
       });
       if (typeof picked !== "string") return;
       rememberParent(picked);
-      setParent(picked);
       setStatus(t("Location saved"));
     } catch (reason) {
       setError(errorMessage(reason));
