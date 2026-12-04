@@ -1,3 +1,5 @@
+import type { IBufferLine } from "@xterm/xterm";
+
 export function* inputChunks(text: string, size = 16_384): Generator<string> {
   for (let offset = 0; offset < text.length;) {
     let end = Math.min(offset + size, text.length);
@@ -44,4 +46,19 @@ export function oscLinkAllowed(
   uri: string,
 ): boolean {
   return (event.ctrlKey || event.metaKey) && /^https?:\/\//i.test(uri);
+}
+
+/**
+ * Where the typed text in a row ends. A right prompt (zsh RPROMPT, fish
+ * right prompt) is drawn after a cursor jump, so the cells before it were
+ * never written. Typed blanks are written cells.
+ */
+export function typedEnd(line: IBufferLine, from: number): number {
+  let end = from;
+  for (; end < line.length; end++) {
+    const cell = line.getCell(end);
+    // The second half of a wide character has no text and no width.
+    if (!cell || (!cell.getChars() && cell.getWidth() !== 0)) break;
+  }
+  return end;
 }
