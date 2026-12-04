@@ -16,6 +16,10 @@ export const normalizePath = (path: string, root = path) =>
 export const displayPath = (path: string) =>
   path.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\(?=[a-z]:\\)/i, "");
 
+/** Whether two paths under `root` name the same entry, whatever separator each uses. */
+export const samePath = (a: string, b: string, root: string) =>
+  normalizePath(a, root) === normalizePath(b, root);
+
 export const parentPath = (path: string, root = path) =>
   normalizePath(path, root).split("/").slice(0, -1).join("/");
 
