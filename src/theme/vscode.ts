@@ -32,10 +32,10 @@ function record(value: unknown, path: string): Record<string, unknown> {
     throw new Error(t("{path} must be an object.", { path }));
   return value as Record<string, unknown>;
 }
-function checkColor(value: unknown, path: string) {
-  if (typeof value !== "string" || !hex.test(value))
-    throw new Error(t("{path} must be a hexadecimal color.", { path }));
+function isColor(value: unknown): value is string {
+  return typeof value === "string" && hex.test(value);
 }
+// Published themes contain odd colors. Skip those and use the rest.
 export function parseVSCodeTheme(value: unknown): VSCodeTheme {
   const data = record(value, "vscode");
   if (data.include !== undefined || typeof data.tokenColors === "string")
@@ -54,13 +54,12 @@ export function parseVSCodeTheme(value: unknown): VSCodeTheme {
     typeof data.semanticHighlighting !== "boolean"
   )
     throw new Error(t("vscode.semanticHighlighting must be a boolean."));
-  for (const [key, value] of Object.entries(
-    record(data.colors ?? {}, "vscode.colors"),
-  )) {
+  const colors = record(data.colors ?? {}, "vscode.colors");
+  for (const [key, value] of Object.entries(colors)) {
     if (!/^[a-zA-Z][\w.-]*$/.test(key))
       throw new Error(t("Invalid VS Code color identifier: {key}", { key }));
-    if (value !== null && value !== "default")
-      checkColor(value, `vscode.colors.${key}`);
+    if (value !== null && value !== "default" && !isColor(value))
+      delete colors[key];
   }
   // Published themes reset a style with words such as "normal". vscodeSyntax
   // reads only the words it knows, so keep the text for export.
@@ -85,19 +84,20 @@ export function parseVSCodeTheme(value: unknown): VSCodeTheme {
         );
       const settings = record(token.settings, "TextMate settings");
       for (const name of ["foreground", "background"])
-        if (settings[name] !== undefined)
-          checkColor(settings[name], `TextMate ${name}`);
+        if (!isColor(settings[name])) delete settings[name];
       dropBadFontStyle(settings);
     }
   }
-  for (const value of Object.values(
-    record(data.semanticTokenColors ?? {}, "vscode.semanticTokenColors"),
-  )) {
-    if (typeof value === "string") checkColor(value, "Semantic token color");
-    else {
+  const semanticColors = record(
+    data.semanticTokenColors ?? {},
+    "vscode.semanticTokenColors",
+  );
+  for (const [key, value] of Object.entries(semanticColors)) {
+    if (typeof value === "string") {
+      if (!isColor(value)) delete semanticColors[key];
+    } else {
       const style = record(value, "Semantic token style");
-      if (style.foreground !== undefined)
-        checkColor(style.foreground, "Semantic token foreground");
+      if (!isColor(style.foreground)) delete style.foreground;
       dropBadFontStyle(style);
       for (const name of ["bold", "italic", "underline", "strikethrough"])
         if (style[name] !== undefined && typeof style[name] !== "boolean")
