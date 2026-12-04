@@ -14,7 +14,7 @@ import remarkGfm from "remark-gfm";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, errorMessage } from "./api";
 import type { EditorDocument } from "./editor-runtime";
-import { markdownTarget } from "./markdown";
+import { markdownHeadingId, markdownTarget } from "./markdown";
 import { readAgentPreviewAsset } from "./agent-preview";
 import { useT } from "./i18n";
 
@@ -47,16 +47,7 @@ export default memo(function MarkdownPreview({
           used.add(heading.id);
           return;
         }
-        const base =
-          (heading.textContent ?? "")
-            .toLowerCase()
-            .trim()
-            .replace(/[^\p{L}\p{N}\s_-]/gu, "")
-            .replace(/\s+/g, "-") || "section";
-        let id = base;
-        for (let index = 1; used.has(id); index++) id = `${base}-${index}`;
-        used.add(id);
-        heading.id = id;
+        heading.id = markdownHeadingId(heading.textContent ?? "", used);
         heading.setAttribute("data-markdown-heading", "");
       });
   }, [text]);

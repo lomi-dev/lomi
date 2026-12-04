@@ -22,3 +22,16 @@ export function markdownTarget(href: string, relative: string) {
     return null;
   }
 }
+
+export function markdownHeadingId(title: string, used: Set<string>) {
+  const base =
+    title
+      .toLowerCase()
+      .trim()
+      .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+      .replace(/\s+/g, "-") || "section";
+  let id = base;
+  for (let index = 1; used.has(id); index++) id = `${base}-${index}`;
+  used.add(id);
+  return id;
+}
