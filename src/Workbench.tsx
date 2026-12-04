@@ -207,6 +207,7 @@ import { useTerminalTitleReveal } from "./useTerminalTitleReveal";
 import { defaultTerminalProfile } from "./terminal-preferences";
 import type { ActionId } from "./keybindings";
 import CommandPicker from "./plugins/CommandPicker";
+import { actionFitsPanel } from "./panel-actions";
 import { PluginFills, Slot, SlotProvider } from "./plugins/Slots";
 import { commandAvailable } from "./plugins/host";
 import {
@@ -2983,28 +2984,10 @@ export default function Workbench() {
           !panes(selected.tab.layout).length)
       )
         return;
-      const editorAction = [
-        "saveFile",
-        "findFile",
-        "goToLine",
-        "toggleWordWrap",
-      ].includes(action);
-      if (editorAction && panel?.type !== "file") return;
+      if (!actionFitsPanel(action, panel?.type)) return;
       if (
         ["newTerminal", "splitVertical"].includes(action) &&
         selected?.tab.type !== "terminal"
-      )
-        return;
-      if (
-        panel?.type !== "terminal" &&
-        [
-          "searchTerminal",
-          "commandInput",
-          "commandBlocks",
-          "copyTerminal",
-          "pasteTerminal",
-          "changeEnvironment",
-        ].includes(action)
       )
         return;
       if (
