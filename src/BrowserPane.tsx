@@ -28,6 +28,7 @@ import {
   subscribeLocalServers,
 } from "./browser-runtime";
 import { errorMessage } from "./api";
+import { isImeKeyEvent } from "./keybindings";
 import { IconButton } from "./ui";
 import { useT } from "./i18n";
 
@@ -352,6 +353,7 @@ export default function BrowserPane({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
+              if (isImeKeyEvent(event.nativeEvent)) return;
               if (event.key === "Escape") {
                 event.preventDefault();
                 setSearching(false);
