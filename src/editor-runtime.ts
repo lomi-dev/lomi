@@ -528,7 +528,9 @@ export class EditorDocument {
         lineEndingHistory,
         this.indentation.of(indentation(this.currentIndentation())),
         this.language.of(large ? [] : this.languageExtension),
-        this.wrapping.of([]),
+        this.wrapping.of(
+          this.snapshot.wrapped && !large ? EditorView.lineWrapping : [],
+        ),
         this.editable.of([
           EditorState.readOnly.of(readOnly || this.nativeOperationFrozen),
           EditorView.editable.of(!readOnly && !this.nativeOperationFrozen),
@@ -1289,7 +1291,7 @@ export class EditorDocument {
       large,
       encoding: data.encoding.toUpperCase(),
       lineEnding: lineEndingLabel(this.state),
-      wrapped: false,
+      wrapped: this.snapshot.wrapped && !large,
     });
     this.loadSyntax();
     this.updateCursor();
