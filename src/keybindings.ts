@@ -448,19 +448,9 @@ export function restoreKeybindings(
     )
       result[id] = null;
   // New defaults must not invalidate existing custom shortcuts.
-  for (const { id, group } of actions) {
+  for (const { id } of actions) {
     if (
-      (((group === "Editor" ||
-        [
-          "commandPicker",
-          "terminalOverview",
-          "nextTab",
-          "previousTab",
-          "toggleDictation",
-        ].includes(id) ||
-        isZoomAction(id)) &&
-        !Object.hasOwn(value.bindings, id)) ||
-        migrated.has(id)) &&
+      (!Object.hasOwn(value.bindings, id) || migrated.has(id)) &&
       bindingConflict(result, id, result[id])
     )
       result[id] = null;
