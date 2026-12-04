@@ -128,7 +128,8 @@ export function useExplorerDrop(options: Options) {
     };
     const receive = (event: Event) => {
       const detail = (event as CustomEvent<ExplorerFileDrag>).detail;
-      if (detail.type === "leave" || latest.current.busy || locked.current) {
+      const busy = latest.current.busy || locked.current;
+      if (detail.type === "leave" || (busy && detail.type !== "drop")) {
         clear();
         return;
       }
@@ -148,6 +149,10 @@ export function useExplorerDrop(options: Options) {
       }
       if (detail.type === "drop") {
         clear();
+        if (busy) {
+          latest.current.onError(t("Another file operation is in progress."));
+          return;
+        }
         if (source) {
           if (!validMoveDestination(source, latest.current.root, destination))
             return;
