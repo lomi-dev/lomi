@@ -512,7 +512,8 @@ pub(crate) fn stage(root: &str, paths: &[String], stage: bool) -> Result<(), Str
     } else if has_head {
         vec!["--literal-pathspecs", "restore", "--staged", "--"]
     } else {
-        vec!["--literal-pathspecs", "rm", "--cached", "--"]
+        // Without HEAD, Git refuses edited files unless forced. --cached keeps the file on disk.
+        vec!["--literal-pathspecs", "rm", "--cached", "--force", "--"]
     };
     args.extend(paths.iter().map(String::as_str));
     checked(&root, &args)?;
@@ -1078,6 +1079,32 @@ mod tests {
             String::from_utf8_lossy(&identity).trim(),
             "Lomi Git Test <lomi-git-test@example.invalid>"
         );
+    }
+
+    #[test]
+    fn unstage_before_the_first_commit_keeps_edits_made_after_staging() {
+        let root = repository();
+        let path = root.path().join("edited.txt");
+        fs::write(&path, "staged\n").unwrap();
+        fs::write(root.path().join("other.txt"), "other\n").unwrap();
+        let edited = ["edited.txt".to_string()];
+        stage(
+            root_text(root.path()),
+            &["edited.txt".into(), "other.txt".into()],
+            true,
+        )
+        .unwrap();
+        fs::write(&path, "edited\n").unwrap();
+
+        stage(root_text(root.path()), &edited, false).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "edited\n");
+        assert_eq!(
+            names(&checked(root.path(), &["ls-files", "-z"])),
+            ["other.txt"]
+        );
+
+        stage(root_text(root.path()), &edited, true).unwrap();
+        assert_eq!(checked(root.path(), &["show", ":edited.txt"]), b"edited\n");
     }
 
     #[test]
