@@ -25,6 +25,7 @@ import type { Pane, ShellProfile } from "./model";
 import {
   inputChunks,
   osc7Directory,
+  osc7DirectoryCheck,
   oscLinkAllowed,
   sanitizePaste,
 } from "./terminal-utils";
@@ -436,10 +437,13 @@ export class TerminalRuntime {
       // Shared Host terminals get advisory CWD from the Host stream metadata.
       // Do not let xterm's renderer parser become a second authority source.
       if (this.hostBinding) return true;
-      // Only Lomi's own file://localhost reports of an existing local directory count.
+      // Only Lomi's own file://localhost reports count, and only for a directory
+      // that exists on the host, or for WSL an absolute Linux path.
       const directory = osc7Directory(value, !profile.distro);
       if (directory && directory !== this.snapshot.cwd)
-        void api<string>("validate_directory", { path: directory })
+        void osc7DirectoryCheck(directory, !!profile.distro, (path) =>
+          api<string>("validate_directory", { path }),
+        )
           .then(() => {
             if (this.disposed) return;
             this.update({ cwd: directory });

@@ -38,6 +38,22 @@ export function osc7Directory(
   }
 }
 
+/**
+ * Checks an OSC 7 directory before the terminal adopts it. A WSL report is a
+ * Linux path that the Windows host cannot see, so it is held to what the WSL
+ * launch takes (`wsl --cd`, an absolute Linux path) instead of the host check.
+ */
+export function osc7DirectoryCheck(
+  directory: string,
+  wsl: boolean,
+  validateOnHost: (path: string) => Promise<unknown>,
+): Promise<unknown> {
+  if (!wsl) return validateOnHost(directory);
+  return directory.startsWith("/")
+    ? Promise.resolve()
+    : Promise.reject(new Error("WSL reports need an absolute Linux path."));
+}
+
 /** An OSC 8 link opens only on Ctrl/Cmd+click and only for http(s). */
 export function oscLinkAllowed(
   event: { ctrlKey: boolean; metaKey: boolean },

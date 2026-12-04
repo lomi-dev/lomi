@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   osc7Directory,
+  osc7DirectoryCheck,
   oscLinkAllowed,
   sanitizePaste,
 } from "./terminal-utils.ts";
@@ -17,6 +18,21 @@ test("OSC 7 reads WSL reports as Linux paths", () => {
     "/home/me/proj a/src",
   );
   assert.equal(osc7Directory("file://obcy-host/home/me", false), null);
+});
+
+test("OSC 7 checks WSL Linux paths without the Windows host", async () => {
+  const checked: string[] = [];
+  const missingOnHost = async (path: string) => {
+    checked.push(path);
+    throw new Error("Cannot open directory");
+  };
+  await osc7DirectoryCheck("/home/me/proj/src", true, missingOnHost);
+  await assert.rejects(osc7DirectoryCheck("proj/src", true, missingOnHost));
+  assert.deepEqual(checked, []);
+  await assert.rejects(
+    osc7DirectoryCheck("/home/me/proj/src", false, missingOnHost),
+  );
+  assert.deepEqual(checked, ["/home/me/proj/src"]);
 });
 
 test("OSC 7 accepts only file://localhost directories", () => {
