@@ -346,6 +346,11 @@ function CliDetail({
             onChange={(event) => setLabel(event.target.value)}
             onBlur={saveLabel}
             onKeyDown={(event) => {
+              if (
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229
+              )
+                return;
               if (event.key === "Enter") event.currentTarget.blur();
             }}
           />
