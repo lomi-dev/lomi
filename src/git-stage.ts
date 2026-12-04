@@ -20,6 +20,10 @@ export async function stageChanges(
     if (groups.at(-1)!.size + paths.length > MAX_PATHS) groups.push(new Set());
     for (const path of paths) groups.at(-1)!.add(path);
   }
-  for (const group of groups)
+  for (const [index, group] of groups.entries()) {
+    // A Host refuses the next group until its new index token is read.
+    if (index && backend.remote)
+      await backend.invoke("git_repositories", { root });
     await backend.invoke("git_stage", { root, paths: [...group], stage });
+  }
 }
