@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   osc7Directory,
@@ -20,6 +21,19 @@ test("OSC 7 accepts only file://localhost directories", () => {
   assert.equal(osc7Directory("file:///etc", false), null);
   assert.equal(osc7Directory("https://localhost/etc", false), null);
   assert.equal(osc7Directory("file://localhost/C:/x", true), "C:/x");
+  // Local macOS terminals pass true too, so pwsh paths must survive it.
+  assert.equal(
+    osc7Directory("file://localhost/Users/me/my%20app", true),
+    "/Users/me/my app",
+  );
+});
+
+test("every bundled shell hook sends OSC 7 as file://localhost", () => {
+  const folder = new URL("../src-tauri/shell/", import.meta.url);
+  for (const name of readdirSync(folder)) {
+    const hook = readFileSync(new URL(name, folder), "utf8");
+    assert.match(hook, /file:\/\/localhost/, name);
+  }
 });
 
 test("OSC 8 links need a modifier and http(s)", () => {
