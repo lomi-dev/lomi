@@ -1,4 +1,4 @@
-import { msg, t } from "./i18n";
+import { msg, t } from "./i18n.ts";
 import { keyNames, validShortcut } from "@lomi-dev/plugin-sdk/shortcuts";
 export { validShortcut } from "@lomi-dev/plugin-sdk/shortcuts";
 export const actions = [
@@ -440,30 +440,21 @@ export function restoreKeybindings(
       }
     }
   }
-  // New defaults must not invalidate existing custom shortcuts.
-  for (const { id, group } of actions) {
-    if (
-      (((group === "Editor" ||
-        [
-          "commandPicker",
-          "terminalOverview",
-          "nextTab",
-          "previousTab",
-          "toggleDictation",
-        ].includes(id) ||
-        isZoomAction(id)) &&
-        !Object.hasOwn(value.bindings, id)) ||
-        migrated.has(id)) &&
-      bindingConflict(result, id, result[id])
-    )
-      result[id] = null;
-  }
+  // Plugin defaults yield first, so they never take a built-in key.
   for (const { id } of contributions)
     if (
       !Object.hasOwn(value.bindings, id) &&
       bindingConflict(result, id, result[id])
     )
       result[id] = null;
+  // New defaults must not invalidate existing custom shortcuts.
+  for (const { id } of actions) {
+    if (
+      (!Object.hasOwn(value.bindings, id) || migrated.has(id)) &&
+      bindingConflict(result, id, result[id])
+    )
+      result[id] = null;
+  }
   for (const [id] of Object.entries(result) as [ActionId, string | null][]) {
     const found = [...actions, ...contributions].find(
       (action) => action.id === id,
