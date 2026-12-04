@@ -912,6 +912,7 @@
   "Search results": "Результаты поиска",
   "Searching…": "Поиск…",
   "No results for “{query}”.": "Нет результатов для «{query}».",
+  "Search limit reached. Narrow the query or folder.": "Достигнут лимит поиска. Уточните запрос или папку.",
   "{path}, line {line}, column {column}": "{path}, строка {line}, столбец {column}",
   "{path}, {count} results": {
     "one": "{path}, {count} результат",

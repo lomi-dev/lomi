@@ -912,6 +912,7 @@
   "Search results": "Wyniki wyszukiwania",
   "Searching…": "Wyszukiwanie…",
   "No results for “{query}”.": "Brak wyników dla „{query}”.",
+  "Search limit reached. Narrow the query or folder.": "Osiągnięto limit wyszukiwania. Zawęź zapytanie lub folder.",
   "{path}, line {line}, column {column}": "{path}, wiersz {line}, kolumna {column}",
   "{path}, {count} results": {
     "one": "{path}, {count} wynik",

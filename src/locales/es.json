@@ -900,6 +900,7 @@
   "Search results": "Resultados de búsqueda",
   "Searching…": "Buscando…",
   "No results for “{query}”.": "No hay resultados para “{query}”.",
+  "Search limit reached. Narrow the query or folder.": "Se alcanzó el límite de búsqueda. Acota la consulta o la carpeta.",
   "{path}, line {line}, column {column}": "{path}, línea {line}, columna {column}",
   "{path}, {count} results": {
     "one": "{path}, {count} resultado",

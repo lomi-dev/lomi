@@ -363,9 +363,15 @@ export default function ProjectSearch({
           }
         }}
       >
-        {(busy || (!!query && results?.matches.length === 0)) && (
+        {(busy ||
+          results?.limited ||
+          (!!query && results?.matches.length === 0)) && (
           <p className="tree-message" role="status">
-            {busy ? t("Searching…") : t("No results for “{query}”.", { query })}
+            {busy
+              ? t("Searching…")
+              : results?.limited
+                ? t("Search limit reached. Narrow the query or folder.")
+                : t("No results for “{query}”.", { query })}
           </p>
         )}
         {error && (
