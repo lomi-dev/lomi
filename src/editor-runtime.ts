@@ -1003,9 +1003,12 @@ export class EditorDocument {
   }
 
   save(overwrite = false): Promise<boolean> {
-    if (editorFileOperationsPaused() || (this.untitled && nativeOpenFences > 0))
-      return Promise.reject(new Error("TARGET_BUSY"));
-    if (this.fileOperationsPaused || this.nativeOperationFrozen)
+    if (
+      editorFileOperationsPaused() ||
+      (this.untitled && nativeOpenFences > 0) ||
+      this.fileOperationsPaused ||
+      this.nativeOperationFrozen
+    )
       return Promise.reject(
         new Error(
           t("A file operation is in progress. Please try saving again."),
