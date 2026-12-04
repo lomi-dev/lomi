@@ -242,6 +242,7 @@ import {
   applyFileChange,
   containsPath,
   fileChangeAliases,
+  shortcutLetter,
 } from "./explorer-model";
 import type { FileChange, FileOperation } from "./explorer-model";
 import type { SearchMatch } from "./ProjectSearch";
@@ -2899,7 +2900,7 @@ export default function Workbench() {
         (((macOS
           ? event.metaKey && !event.ctrlKey
           : event.ctrlKey && !event.metaKey) &&
-          ["c", "d", "v", "x"].includes(event.key.toLowerCase())) ||
+          ["c", "d", "v", "x"].includes(shortcutLetter(event))) ||
           (event.key === "F2" && !event.ctrlKey && !event.metaKey));
       if (explorerFileShortcut) return;
       const action = actionForEvent(event, bindings);

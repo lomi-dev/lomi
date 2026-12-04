@@ -82,6 +82,10 @@ export type FileOperation =
   | { kind: "newFile" | "newFolder" | "rename"; name: string }
   | { kind: "copy" | "move"; sourceRoot: string; source: string }
   | { kind: "duplicate" | "trash" | "delete" };
+// Letter of a Ctrl or Cmd file shortcut on an Explorer row. The Workbench
+// leaves these keys to the row, so both must read the letter the same way.
+export const shortcutLetter = (event: { key: string }) =>
+  event.key.toLowerCase();
 export const absoluteFilePath = (file: Pick<FileTab, "root" | "relative">) =>
   normalizePath(joinFilePath(file.root, file.relative));
 export const containsPath = (parent: string, path: string) => {
