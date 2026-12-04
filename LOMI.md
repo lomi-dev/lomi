@@ -154,9 +154,10 @@ or acronym.
   Persisted editor preferences in `editor-preferences.json` are handled through
   `src-tauri/src/editor_preferences.rs`. Apply changes to shared buffers through
   CodeMirror compartments without replacing text, selections, or undo history.
-  The editor status bar changes indentation and language for the current shared
-  buffer only. Keep these overrides across tab/workspace switches and let users
-  restore the defaults; language selection must not rename the file. Load parsers
+  The editor status bar changes indentation, language and word wrap for the
+  current shared buffer only. Keep these overrides across tab/workspace switches
+  and reloads from disk, and let users restore the defaults; language selection
+  must not rename the file. Large files never wrap. Load parsers
   on demand and ignore stale results after language switches or buffer disposal.
 - `src/plugins/` owns trusted local plugin metadata, lifecycle, view/command/fill
   registries, placeholders and Settings management. `@lomi-dev/plugin-sdk` from the separate
