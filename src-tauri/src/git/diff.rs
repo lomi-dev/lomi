@@ -1,7 +1,7 @@
 use super::{
     checked,
     history::{limit_patch, patch_bytes, CommitDiff, PATCH_LIMIT},
-    relative, status,
+    relative, status, user_settings,
 };
 use crate::files::inside;
 use serde::Serialize;
@@ -31,7 +31,9 @@ pub(super) fn read(root: &str, path: &str, staged: bool) -> Result<FileDiff, Str
     let mut notice = conflict
         .then(|| "Unmerged file: comparing our index version with the file on disk.".into());
     if !untracked || staged {
-        let mut args = vec![
+        let settings = user_settings(root);
+        let mut args: Vec<&str> = settings.iter().map(String::as_str).collect();
+        args.extend([
             "--literal-pathspecs",
             "diff",
             "--patch",
@@ -46,7 +48,7 @@ pub(super) fn read(root: &str, path: &str, staged: bool) -> Result<FileDiff, Str
             "--output-indicator-new=+",
             "--output-indicator-old=-",
             "--output-indicator-context= ",
-        ];
+        ]);
         if staged {
             args.push("--cached");
         } else if conflict {

@@ -438,6 +438,136 @@ fn command(root: &Path, args: &[&str]) -> Result<Output, String> {
         .map_err(|error| format!("Cannot read Git: {error}"))
 }
 
+// Observations run without the user's Git configuration. Without these
+// settings, status and diff would list globally ignored files and show every
+// line of a core.autocrlf checkout as changed. These settings only name a
+// regular file or a line-ending mode and never start a program.
+// core.attributesFile is left out: attributes select filter and diff drivers.
+// Values the repository sets are skipped because Git already reads them.
+fn user_settings(root: &Path) -> Vec<String> {
+    user_settings_with(root, |key| std::env::var_os(key))
+}
+
+fn user_settings_with(root: &Path, environment: impl Fn(&str) -> Option<OsString>) -> Vec<String> {
+    const LIMIT: usize = 64 * 1024;
+    let absolute = |key| environment(key).filter(|value| Path::new(value).is_absolute());
+    let home = absolute("HOME").or_else(|| absolute("USERPROFILE").filter(|_| cfg!(windows)));
+    // Git's default ignore file, expanded by Git itself as a command-line value.
+    let default_ignore = match absolute("XDG_CONFIG_HOME") {
+        Some(base) => Some(Path::new(&base).join("git/ignore").display().to_string()),
+        None => home.as_ref().map(|_| "~/.config/git/ignore".to_owned()),
+    }
+    .map(|path| format!("core.excludesFile={path}"));
+    let mut args = Vec::new();
+    if let Some(value) = &default_ignore {
+        args.extend(["-c", value.as_str()]);
+    }
+    args.extend([
+        "config",
+        "--show-scope",
+        "-z",
+        "--type=path",
+        "--get-regexp",
+        "^core\\.(excludesfile|autocrlf|eol)$",
+    ]);
+    let Ok(mut command) = configured_command(root, &args) else {
+        return Vec::new();
+    };
+    command.stderr(Stdio::null());
+    for key in [
+        "HOME",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+    ] {
+        command.env_remove(key);
+    }
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "XDG_CONFIG_HOME",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_GLOBAL",
+    ] {
+        if let Some(value) = absolute(key) {
+            command.env(key, value);
+        }
+    }
+    if let Some(value) = environment("GIT_CONFIG_NOSYSTEM") {
+        command.env("GIT_CONFIG_NOSYSTEM", value);
+    }
+    let Ok((mut child, _guard)) = observation::spawn(&mut command) else {
+        return Vec::new();
+    };
+    let mut bytes = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .map(|stdout| stdout.take(LIMIT as u64 + 1).read_to_end(&mut bytes));
+    if !matches!(read, Some(Ok(_))) || bytes.len() > LIMIT {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Vec::new();
+    }
+    if !child.wait().is_ok_and(|status| status.success()) {
+        return Vec::new();
+    }
+    // `--show-scope -z` prints "scope NUL key LF value NUL" for each value.
+    let fields: Vec<_> = bytes.split(|byte| *byte == 0).collect();
+    let mut user = HashMap::new();
+    let mut repository = HashSet::new();
+    for [scope, entry] in fields.as_chunks::<2>().0 {
+        let Ok(entry) = std::str::from_utf8(entry) else {
+            continue;
+        };
+        let Some((key, value)) = entry.split_once('\n') else {
+            continue;
+        };
+        match *scope {
+            b"system" | b"global" => {
+                user.insert(key, value);
+            }
+            b"local" | b"worktree" => {
+                repository.insert(key);
+            }
+            b"command" => {
+                user.entry(key).or_insert(value);
+            }
+            _ => {}
+        }
+    }
+    let mut settings = Vec::new();
+    for (key, name) in [
+        ("core.excludesfile", "core.excludesFile"),
+        ("core.autocrlf", "core.autocrlf"),
+        ("core.eol", "core.eol"),
+    ] {
+        let Some(value) = user.get(key).filter(|_| !repository.contains(key)) else {
+            continue;
+        };
+        let safe = match key {
+            // An absolute regular file only: a relative path would resolve
+            // inside the project, and a FIFO or device could block Git.
+            "core.excludesfile" => {
+                Path::new(value).is_absolute()
+                    && fs::metadata(value).is_ok_and(|item| item.is_file())
+            }
+            "core.autocrlf" => matches!(
+                value.to_ascii_lowercase().as_str(),
+                "true" | "false" | "input" | "yes" | "no" | "on" | "off" | "1" | "0"
+            ),
+            _ => matches!(
+                value.to_ascii_lowercase().as_str(),
+                "lf" | "crlf" | "native"
+            ),
+        };
+        if safe {
+            settings.extend(["-c".to_owned(), format!("{name}={value}")]);
+        }
+    }
+    settings
+}
+
 pub(crate) fn checked(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let output = command(root, args)?;
     if !output.status.success() {
@@ -544,20 +674,20 @@ fn observed_status(
             .trim()
             .to_owned()
     };
-    let mut changes = parse_status(&checked(
-        root_path,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            if include_untracked {
-                "--untracked-files=all"
-            } else {
-                "--untracked-files=no"
-            },
-            "--ignore-submodules=dirty",
-        ],
-    )?);
+    let settings = user_settings(root_path);
+    let mut args: Vec<&str> = settings.iter().map(String::as_str).collect();
+    args.extend([
+        "status",
+        "--porcelain=v1",
+        "-z",
+        if include_untracked {
+            "--untracked-files=all"
+        } else {
+            "--untracked-files=no"
+        },
+        "--ignore-submodules=dirty",
+    ]);
+    let mut changes = parse_status(&checked(root_path, &args)?);
     changes.retain(|change| {
         !local::private_staging_path(Path::new(&change.path))
             && !change
