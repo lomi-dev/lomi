@@ -284,6 +284,7 @@ export function restartedPane(
   const added = newPane(cwd);
   if (pane.profileId !== undefined) added.profileId = pane.profileId;
   if (selectedProfileId) added.profileId = selectedProfileId;
+  if (pane.customTitle !== undefined) added.customTitle = pane.customTitle;
   return added;
 }
 export function maximumAgentCount(size: LayoutSize): number {
