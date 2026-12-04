@@ -802,15 +802,15 @@ fn request_for_operation(
 
     let host_operation = match operation {
         Operation::NewFile { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::NewFile { name }
         }
         Operation::NewFolder { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::NewFolder { name }
         }
         Operation::Rename { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::Rename { name }
         }
         Operation::Copy {
@@ -945,15 +945,15 @@ fn request_for_local_operation(
 
     let operation = match operation {
         Operation::NewFile { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::NewFile { name }
         }
         Operation::NewFolder { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::NewFolder { name }
         }
         Operation::Rename { name } => {
-            lomi_files::desktop::validate_desktop_name(&name).map_err(desktop_error_message)?;
+            validate_name(&name)?;
             DesktopFileOperation::Rename { name }
         }
         Operation::Copy {
@@ -2663,6 +2663,28 @@ fn resolve_terminal(
     None
 }
 
+fn validate_name(name: &str) -> Result<(), String> {
+    lomi_files::desktop::validate_desktop_name(name).map_err(|_| {
+        if lomi_files::is_private_staging_name(name.as_bytes()) {
+            "Lomi keeps this name for its own temporary files. Choose another name.".into()
+        } else {
+            "Enter a single file or folder name (other than .git).".into()
+        }
+    })
+}
+
+fn operation_error_message(operation: &DesktopFileOperation, code: DesktopFileErrorCode) -> String {
+    match (operation, code) {
+        (
+            DesktopFileOperation::Copy { .. } | DesktopFileOperation::Duplicate,
+            DesktopFileErrorCode::Unsupported,
+        ) => "This item cannot be copied here. Lomi does not copy symbolic links or special \
+              files, also inside folders."
+            .into(),
+        _ => desktop_error_message(code),
+    }
+}
+
 fn desktop_error_message(code: DesktopFileErrorCode) -> String {
     match code {
         DesktopFileErrorCode::NotFound => "The selected file or folder no longer exists.".into(),
@@ -2880,12 +2902,12 @@ pub(crate) fn file_operation_local(
                 if let Err(error) = write_local_trash_journal(&path, &journal) {
                     return Err(format!(
                         "{}. The no-effect recovery intent remains in '{}': {error}",
-                        desktop_error_message(code),
+                        operation_error_message(&request.operation, code),
                         path.display()
                     ));
                 }
             }
-            return Err(desktop_error_message(code));
+            return Err(operation_error_message(&request.operation, code));
         }
         Err(DesktopMutationError::Uncertain) => {
             if let Some((path, journal, key)) = local_trash.as_ref() {
@@ -3135,7 +3157,7 @@ fn execute_request(
             settle_receipt(app, &path, &mut outbox, operation_id, true)?;
         let Some(mut change) = change else {
             let code = match receipt {
-                DesktopReceipt::Failed(code) => desktop_error_message(code),
+                DesktopReceipt::Failed(code) => operation_error_message(&request.operation, code),
                 DesktopReceipt::FailedMessage(message) => message,
                 DesktopReceipt::OutcomeUnknown => {
                     let mut warning = current_warning;
@@ -3459,5 +3481,93 @@ mod local_effect_tests {
         assert_eq!(snapshots.len(), 2);
         assert!(snapshots[0].operations[&key].transfer_attempted);
         assert!(snapshots[1].operations.is_empty());
+    }
+
+    #[test]
+    fn a_name_with_a_path_part_gets_the_single_name_message() {
+        let message = "Enter a single file or folder name (other than .git).";
+        for name in [
+            "docs/notes.md",
+            "src/utils/helpers.ts",
+            "a\\b.txt",
+            ".git",
+            ".GIT",
+            ".",
+            "..",
+            "",
+        ] {
+            assert_eq!(validate_name(name), Err(message.into()), "{name:?}");
+        }
+        let staging = "Lomi keeps this name for its own temporary files. Choose another name.";
+        for name in [
+            ".lomi-native-1",
+            ".lomi-desktop-0123456789abcdef0123456789abcdef.tmp",
+        ] {
+            assert_eq!(validate_name(name), Err(staging.into()), "{name:?}");
+        }
+        assert_eq!(validate_name("notes.md"), Ok(()));
+        assert_eq!(validate_name(".gitignore"), Ok(()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copying_a_symbolic_link_names_the_reason() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join("app")).unwrap();
+        fs::create_dir_all(root.join("dest")).unwrap();
+        fs::write(root.join("app/AGENTS.md"), b"rules").unwrap();
+        std::os::unix::fs::symlink("AGENTS.md", root.join("app/CLAUDE.md")).unwrap();
+        let request = |relative: &str, operation| DesktopMutationRequest {
+            version: 1,
+            operation_id: "00000000-0000-4000-8000-000000000010".into(),
+            root: root.clone(),
+            relative_path: relative.into(),
+            expected_path: Some(root.join(relative)),
+            control_roots: Vec::new(),
+            operation,
+        };
+        let copy = DesktopFileOperation::Copy {
+            source_root: root.clone(),
+            source: "app".into(),
+        };
+        for request in [
+            request("app", DesktopFileOperation::Duplicate),
+            request("app/CLAUDE.md", DesktopFileOperation::Duplicate),
+            request("dest", copy),
+        ] {
+            let Err(DesktopMutationError::Before(code)) =
+                lomi_files::desktop::apply_desktop_mutation(&request, |_| Ok(()))
+            else {
+                panic!("{} was not refused", request.relative_path);
+            };
+            assert_eq!(
+                operation_error_message(&request.operation, code),
+                "This item cannot be copied here. Lomi does not copy symbolic links or \
+                 special files, also inside folders.",
+                "{}",
+                request.relative_path
+            );
+        }
+        assert!(!root.join("dest/app").exists());
+    }
+
+    #[test]
+    fn other_unsupported_operations_keep_the_general_message() {
+        let operation = DesktopFileOperation::Move {
+            source_root: PathBuf::from("/project"),
+            source: "app".into(),
+        };
+        assert_eq!(
+            operation_error_message(&operation, DesktopFileErrorCode::Unsupported),
+            desktop_error_message(DesktopFileErrorCode::Unsupported)
+        );
+        assert_eq!(
+            operation_error_message(
+                &DesktopFileOperation::Duplicate,
+                DesktopFileErrorCode::Exists
+            ),
+            desktop_error_message(DesktopFileErrorCode::Exists)
+        );
     }
 }
