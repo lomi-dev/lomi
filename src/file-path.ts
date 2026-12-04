@@ -34,3 +34,13 @@ export function joinFilePath(root: string, relative: string) {
     relative.replace(/[\\/]/g, separator)
   );
 }
+
+/** Whether two root and relative pairs spell the same full path. */
+export function sameFilePath(
+  a: { root: string; relative: string },
+  b: { root: string; relative: string },
+) {
+  const path = (file: { root: string; relative: string }) =>
+    normalizePath(joinFilePath(file.root, file.relative), file.root);
+  return path(a) === path(b);
+}

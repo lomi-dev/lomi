@@ -8,7 +8,7 @@ import {
   type Session,
   type Workspace,
 } from "./model.ts";
-import { joinFilePath, normalizePath } from "./file-path.ts";
+import { sameFilePath } from "./file-path.ts";
 
 export interface ResolvedExternalFile {
   root: string;
@@ -81,17 +81,6 @@ function focusFile(
   };
 }
 
-function fileIdentity(root: string, relative: string): string {
-  return normalizePath(joinFilePath(root, relative), root);
-}
-
-function sameFile(file: FileTab, location: ResolvedExternalFile): boolean {
-  return (
-    fileIdentity(file.root, file.relative) ===
-    fileIdentity(location.root, location.relative)
-  );
-}
-
 /** Routes an OS-opened file to its project, reusing any existing editor tab. */
 export function openExternalFile(
   session: Session,
@@ -120,7 +109,7 @@ export function openExternalFile(
   for (const workspace of workspaces) {
     for (const tab of workspace.tabs) {
       const file = filesInTab(tab).find((candidate) =>
-        sameFile(candidate, location),
+        sameFilePath(candidate, location),
       );
       if (file)
         return focusFile(session, project.id, workspace.id, tab.id, file.id);
