@@ -9,7 +9,8 @@ end
 
 functions --copy fish_prompt __lomi_user_prompt
 function fish_prompt
+  # Run the user's prompt first: every command here resets $status and $pipestatus.
+  set -l prompt (__lomi_user_prompt | string collect --no-trim-newlines)
   printf '\e]7;file://localhost%s\a\e]133;A\a' (string escape --style=url -- $PWD | string replace -a '%2F' '/')
-  __lomi_user_prompt
-  printf '\e]133;B\a'
+  printf '%s\e]133;B\a' $prompt
 end
