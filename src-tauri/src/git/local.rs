@@ -43,8 +43,10 @@ fn one_config_value(bytes: &[u8]) -> Result<String, String> {
         .map_err(|_| "The configured Git upstream is not valid UTF-8.".into())
 }
 
-fn valid_head_reference(reference: &str) -> bool {
-    reference.starts_with("refs/heads/")
+// Any single full ref, not only `refs/heads/`: `gh pr checkout` tracks
+// `refs/pull/<n>/head`. The checks keep it one ref, never a refspec or glob.
+fn valid_upstream_reference(reference: &str) -> bool {
+    reference.starts_with("refs/")
         && reference.len() <= 1024
         && !reference.ends_with('/')
         && !reference.contains("..")
@@ -80,8 +82,8 @@ fn tracking_target(root: &Path) -> Result<(String, String), String> {
     if remote != "." {
         validate_remote(root, &remote)?;
     }
-    if !valid_head_reference(&reference) {
-        return Err("The configured Git upstream is not a single branch.".into());
+    if !valid_upstream_reference(&reference) {
+        return Err("The configured Git upstream is not a single reference.".into());
     }
     Ok((remote, reference))
 }
