@@ -1039,6 +1039,39 @@ mod tests {
             .collect()
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn commit_runs_a_hook_that_prints_more_than_the_stderr_limit() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = repository();
+        let hooks = root.path().join(".git/disabled-hooks");
+        fs::create_dir_all(&hooks).unwrap();
+        let hook = hooks.join("pre-commit");
+        // About 90 KB of test output on stdout, which Git sends to stderr.
+        // The pause keeps the commit from finishing before an early kill.
+        let script = |status: u8| {
+            format!(
+                "#!/bin/sh\ni=0\nwhile [ $i -lt 4000 ]; do echo \"test case_$i ... ok\"; \
+                 i=$((i+1)); done\nsleep 1\necho 'hook end'\nexit {status}\n"
+            )
+        };
+        fs::write(&hook, script(0)).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(root.path().join("a.txt"), "a").unwrap();
+        stage(root_text(root.path()), &["a.txt".into()], true).unwrap();
+        commit(root_text(root.path()), "hooked").unwrap();
+        let log = checked(root.path(), &["log", "--format=%s"]);
+        assert_eq!(String::from_utf8_lossy(&log), "hooked\n");
+
+        fs::write(&hook, script(1)).unwrap();
+        fs::write(root.path().join("a.txt"), "b").unwrap();
+        stage(root_text(root.path()), &["a.txt".into()], true).unwrap();
+        let error = commit(root_text(root.path()), "rejected").unwrap_err();
+        assert!(error.ends_with("test case_3999 ... ok\nhook end"));
+        assert!(error.len() <= super::super::MUTATION_STDERR_LIMIT);
+    }
+
     #[test]
     fn stage_unstage_and_commit_preserve_literal_names_and_message() {
         let root = repository();
