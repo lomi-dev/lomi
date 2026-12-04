@@ -899,6 +899,11 @@ fn reject_symlink_components(path: &Path) -> Result<(), String> {
     let mut current = PathBuf::new();
     for component in path.components() {
         current.push(component.as_os_str());
+        // Windows rejects a bare verbatim drive (`\\?\C:`) with "Incorrect
+        // function"; it is checked together with the root that follows.
+        if matches!(component, std::path::Component::Prefix(_)) {
+            continue;
+        }
         match fs::symlink_metadata(&current) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err("Git ignore settings cannot be written through a symbolic link.".into())
@@ -1190,18 +1195,18 @@ mod tests {
         let root = repository();
         let selected = root.path().join("assets");
         fs::create_dir(&selected).unwrap();
-        fs::write(selected.join("[draft] file?.txt"), "draft").unwrap();
+        // Windows file names cannot contain `?`.
+        let (name, rule): (&str, &[u8]) = if cfg!(windows) {
+            ("[draft] file.txt", b"/assets/\\[draft\\]\\ file.txt\n")
+        } else {
+            ("[draft] file?.txt", b"/assets/\\[draft\\]\\ file\\?.txt\n")
+        };
+        fs::write(selected.join(name), "draft").unwrap();
 
-        ignore(root_text(root.path()), "assets/[draft] file?.txt", false).unwrap();
-        assert_eq!(
-            fs::read(root.path().join(".gitignore")).unwrap(),
-            b"/assets/\\[draft\\]\\ file\\?.txt\n"
-        );
-        ignore(root_text(root.path()), "assets/[draft] file?.txt", false).unwrap();
-        assert_eq!(
-            fs::read(root.path().join(".gitignore")).unwrap(),
-            b"/assets/\\[draft\\]\\ file\\?.txt\n"
-        );
+        ignore(root_text(root.path()), &format!("assets/{name}"), false).unwrap();
+        assert_eq!(fs::read(root.path().join(".gitignore")).unwrap(), rule);
+        ignore(root_text(root.path()), &format!("assets/{name}"), false).unwrap();
+        assert_eq!(fs::read(root.path().join(".gitignore")).unwrap(), rule);
 
         let exclude = root.path().join(".git/info/exclude");
         let previous_exclude = fs::read(&exclude).unwrap_or_default();
