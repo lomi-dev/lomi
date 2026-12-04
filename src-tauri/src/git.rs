@@ -438,6 +438,136 @@ fn command(root: &Path, args: &[&str]) -> Result<Output, String> {
         .map_err(|error| format!("Cannot read Git: {error}"))
 }
 
+// Observations run without the user's Git configuration. Without these
+// settings, status and diff would list globally ignored files and show every
+// line of a core.autocrlf checkout as changed. These settings only name a
+// regular file or a line-ending mode and never start a program.
+// core.attributesFile is left out: attributes select filter and diff drivers.
+// Values the repository sets are skipped because Git already reads them.
+fn user_settings(root: &Path) -> Vec<String> {
+    user_settings_with(root, |key| std::env::var_os(key))
+}
+
+fn user_settings_with(root: &Path, environment: impl Fn(&str) -> Option<OsString>) -> Vec<String> {
+    const LIMIT: usize = 64 * 1024;
+    let absolute = |key| environment(key).filter(|value| Path::new(value).is_absolute());
+    let home = absolute("HOME").or_else(|| absolute("USERPROFILE").filter(|_| cfg!(windows)));
+    // Git's default ignore file, expanded by Git itself as a command-line value.
+    let default_ignore = match absolute("XDG_CONFIG_HOME") {
+        Some(base) => Some(Path::new(&base).join("git/ignore").display().to_string()),
+        None => home.as_ref().map(|_| "~/.config/git/ignore".to_owned()),
+    }
+    .map(|path| format!("core.excludesFile={path}"));
+    let mut args = Vec::new();
+    if let Some(value) = &default_ignore {
+        args.extend(["-c", value.as_str()]);
+    }
+    args.extend([
+        "config",
+        "--show-scope",
+        "-z",
+        "--type=path",
+        "--get-regexp",
+        "^core\\.(excludesfile|autocrlf|eol)$",
+    ]);
+    let Ok(mut command) = configured_command(root, &args) else {
+        return Vec::new();
+    };
+    command.stderr(Stdio::null());
+    for key in [
+        "HOME",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+    ] {
+        command.env_remove(key);
+    }
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "XDG_CONFIG_HOME",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_GLOBAL",
+    ] {
+        if let Some(value) = absolute(key) {
+            command.env(key, value);
+        }
+    }
+    if let Some(value) = environment("GIT_CONFIG_NOSYSTEM") {
+        command.env("GIT_CONFIG_NOSYSTEM", value);
+    }
+    let Ok((mut child, _guard)) = observation::spawn(&mut command) else {
+        return Vec::new();
+    };
+    let mut bytes = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .map(|stdout| stdout.take(LIMIT as u64 + 1).read_to_end(&mut bytes));
+    if !matches!(read, Some(Ok(_))) || bytes.len() > LIMIT {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Vec::new();
+    }
+    if !child.wait().is_ok_and(|status| status.success()) {
+        return Vec::new();
+    }
+    // `--show-scope -z` prints "scope NUL key LF value NUL" for each value.
+    let fields: Vec<_> = bytes.split(|byte| *byte == 0).collect();
+    let mut user = HashMap::new();
+    let mut repository = HashSet::new();
+    for [scope, entry] in fields.as_chunks::<2>().0 {
+        let Ok(entry) = std::str::from_utf8(entry) else {
+            continue;
+        };
+        let Some((key, value)) = entry.split_once('\n') else {
+            continue;
+        };
+        match *scope {
+            b"system" | b"global" => {
+                user.insert(key, value);
+            }
+            b"local" | b"worktree" => {
+                repository.insert(key);
+            }
+            b"command" => {
+                user.entry(key).or_insert(value);
+            }
+            _ => {}
+        }
+    }
+    let mut settings = Vec::new();
+    for (key, name) in [
+        ("core.excludesfile", "core.excludesFile"),
+        ("core.autocrlf", "core.autocrlf"),
+        ("core.eol", "core.eol"),
+    ] {
+        let Some(value) = user.get(key).filter(|_| !repository.contains(key)) else {
+            continue;
+        };
+        let safe = match key {
+            // An absolute regular file only: a relative path would resolve
+            // inside the project, and a FIFO or device could block Git.
+            "core.excludesfile" => {
+                Path::new(value).is_absolute()
+                    && fs::metadata(value).is_ok_and(|item| item.is_file())
+            }
+            "core.autocrlf" => matches!(
+                value.to_ascii_lowercase().as_str(),
+                "true" | "false" | "input" | "yes" | "no" | "on" | "off" | "1" | "0"
+            ),
+            _ => matches!(
+                value.to_ascii_lowercase().as_str(),
+                "lf" | "crlf" | "native"
+            ),
+        };
+        if safe {
+            settings.extend(["-c".to_owned(), format!("{name}={value}")]);
+        }
+    }
+    settings
+}
+
 pub(crate) fn checked(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let output = command(root, args)?;
     if !output.status.success() {
@@ -544,20 +674,20 @@ fn observed_status(
             .trim()
             .to_owned()
     };
-    let mut changes = parse_status(&checked(
-        root_path,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            if include_untracked {
-                "--untracked-files=all"
-            } else {
-                "--untracked-files=no"
-            },
-            "--ignore-submodules=dirty",
-        ],
-    )?);
+    let settings = user_settings(root_path);
+    let mut args: Vec<&str> = settings.iter().map(String::as_str).collect();
+    args.extend([
+        "status",
+        "--porcelain=v1",
+        "-z",
+        if include_untracked {
+            "--untracked-files=all"
+        } else {
+            "--untracked-files=no"
+        },
+        "--ignore-submodules=dirty",
+    ]);
+    let mut changes = parse_status(&checked(root_path, &args)?);
     changes.retain(|change| {
         !local::private_staging_path(Path::new(&change.path))
             && !change
@@ -1162,5 +1292,227 @@ mod hardening_tests {
         std::fs::write(root.path().join("f"), "x").unwrap();
         run(&["add", "f"]);
         assert!(!marker.exists());
+    }
+
+    #[test]
+    fn user_settings_reject_hostile_values_and_repository_config() {
+        let home = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let marker = root.path().join("program-ran");
+        let touch = format!("touch '{}'", marker.display());
+        let environment = |key: &str| match key {
+            "HOME" => Some(home.path().as_os_str().to_owned()),
+            "GIT_CONFIG_GLOBAL" => Some(home.path().join("gitconfig").into_os_string()),
+            "GIT_CONFIG_NOSYSTEM" => Some("1".into()),
+            _ => None,
+        };
+        let global = |text: &str| fs::write(home.path().join("gitconfig"), text).unwrap();
+        user_git(root.path(), &["init", "-q", "-b", "main"]);
+        for (key, value) in [
+            ("core.fsmonitor", touch.as_str()),
+            ("core.pager", touch.as_str()),
+            ("core.sshCommand", touch.as_str()),
+            ("diff.external", touch.as_str()),
+            ("filter.x.clean", touch.as_str()),
+            ("filter.x.process", touch.as_str()),
+            ("filter.x.required", "true"),
+            ("alias.config", touch.as_str()),
+        ] {
+            user_git(root.path(), &["config", key, value]);
+        }
+        fs::write(root.path().join(".gitattributes"), "* filter=x diff=x\n").unwrap();
+        fs::write(root.path().join("ignore"), "*\n").unwrap();
+        let fifo = home.path().join("fifo");
+        let fifo_name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo_name.as_ptr(), 0o600) }, 0);
+        // An odd but real file name stays one Git argument.
+        let odd = home.path().join("-ignore\n|odd");
+        fs::write(&odd, "*.log\n").unwrap();
+
+        let started = Instant::now();
+        let settings = |text: &str| {
+            global(text);
+            user_settings_with(root.path(), environment)
+        };
+        for file in [
+            fifo.display().to_string(),
+            "/dev/zero".into(),
+            "/dev/tty".into(),
+            home.path().display().to_string(),
+            "ignore".into(),
+            "-ignore".into(),
+            format!("|{touch}"),
+            home.path().join("missing").display().to_string(),
+        ] {
+            let text = format!(
+                "[core]\n\texcludesFile = \"{}\"\n",
+                file.replace('\\', "\\\\")
+            );
+            assert!(settings(&text).is_empty(), "{file}");
+        }
+        for value in [
+            "\"true\\n|touch x\"",
+            "\"-c core.fsmonitor=x\"",
+            "\"input \"",
+        ] {
+            assert!(
+                settings(&format!("[core]\n\tautocrlf = {value}\n\teol = {value}\n")).is_empty()
+            );
+        }
+        assert_eq!(
+            settings(&format!(
+                "[core]\n\texcludesFile = \"{}\"\n\tautocrlf = input\n\teol = CRLF\n\tattributesFile = {}\n\thooksPath = /tmp\n",
+                odd.display().to_string().replace('\n', "\\n"),
+                home.path().join("attributes").display(),
+            )),
+            [
+                "-c".to_owned(),
+                format!("core.excludesFile={}", odd.display()),
+                "-c".into(),
+                "core.autocrlf=input".into(),
+                "-c".into(),
+                "core.eol=CRLF".into(),
+            ]
+        );
+        fs::write(root.path().join("app.log"), "x").unwrap();
+        fs::write(root.path().join("kept.txt"), "x").unwrap();
+        let text = format!(
+            "[core]\n\texcludesFile = \"{}\"\n",
+            odd.display().to_string().replace('\n', "\\n")
+        );
+        global(&text);
+        let mut args: Vec<&str> = Vec::new();
+        let found = user_settings_with(root.path(), environment);
+        args.extend(found.iter().map(String::as_str));
+        args.extend(["status", "--porcelain", "--untracked-files=all"]);
+        let listed = String::from_utf8(checked(root.path(), &args).unwrap()).unwrap();
+        assert!(
+            listed.contains("kept.txt") && !listed.contains("app.log"),
+            "{listed}"
+        );
+
+        // Values the repository sets itself, also through an include, are
+        // left to Git; a repository value never becomes a user value.
+        fs::write(
+            root.path().join(".git/extra"),
+            "[core]\n\tautocrlf = false\n",
+        )
+        .unwrap();
+        user_git(root.path(), &["config", "include.path", "extra"]);
+        user_git(root.path(), &["config", "core.eol", "lf"]);
+        assert_eq!(
+            settings("[core]\n\tautocrlf = true\n\teol = crlf\n"),
+            Vec::<String>::new()
+        );
+        user_git(root.path(), &["config", "--unset", "include.path"]);
+        user_git(root.path(), &["config", "--unset", "core.eol"]);
+        user_git(
+            root.path(),
+            &["config", "core.excludesFile", odd.to_str().unwrap()],
+        );
+        assert!(settings("").is_empty());
+
+        // No home folder and no user configuration.
+        assert!(user_settings_with(root.path(), |_| None).is_empty());
+        fs::remove_file(home.path().join("gitconfig")).unwrap();
+        assert!(user_settings_with(root.path(), environment).is_empty());
+        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(!marker.exists());
+    }
+
+    const USER_SETTINGS_FIXTURE: &str = "LOMI_TEST_USER_GIT_SETTINGS";
+
+    fn user_git(root: &Path, args: &[&str]) -> String {
+        let output = mutation_command(root, args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    fn listed(root: &Path) -> Vec<String> {
+        status(root.to_str().unwrap())
+            .unwrap()
+            .unwrap()
+            .changes
+            .into_iter()
+            .map(|change| change.path)
+            .collect()
+    }
+
+    // Runs itself again in a child process with a throwaway user configuration,
+    // so the test does not change this process's environment.
+    #[test]
+    fn observations_follow_the_users_ignore_and_line_ending_settings() {
+        if std::env::var_os(USER_SETTINGS_FIXTURE).is_none() {
+            let home = tempfile::tempdir().unwrap();
+            fs::write(home.path().join("ignore"), ".DS_Store\n").unwrap();
+            fs::write(
+                home.path().join("gitconfig"),
+                format!(
+                    "[user]\n\tname = T\n\temail = t@example.invalid\n\
+                     [core]\n\texcludesFile = {}\n\tautocrlf = true\n",
+                    home.path().join("ignore").display()
+                ),
+            )
+            .unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "git::hardening_tests::observations_follow_the_users_ignore_and_line_ending_settings",
+                    "--nocapture",
+                ])
+                .env(USER_SETTINGS_FIXTURE, "1")
+                .env("HOME", home.path())
+                .env("GIT_CONFIG_GLOBAL", home.path().join("gitconfig"))
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env_remove("XDG_CONFIG_HOME")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && text.contains("1 passed"),
+                "{text}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().to_str().unwrap();
+        let body: String = (1..=5).map(|line| format!("line {line}\r\n")).collect();
+        user_git(root.path(), &["init", "-q", "-b", "main"]);
+        fs::write(root.path().join("a.txt"), &body).unwrap();
+        user_git(root.path(), &["add", "a.txt"]);
+        user_git(root.path(), &["commit", "-qm", "base"]);
+
+        fs::write(root.path().join(".DS_Store"), "x").unwrap();
+        fs::write(root.path().join("new.txt"), "x").unwrap();
+        let paths = listed(root.path());
+        assert_eq!(paths, ["new.txt"]);
+        local::stage(path, &paths, true).unwrap();
+        assert_eq!(
+            user_git(root.path(), &["status", "--porcelain"]),
+            "A  new.txt\n"
+        );
+
+        fs::write(
+            root.path().join("a.txt"),
+            body.replace("line 3", "line three"),
+        )
+        .unwrap();
+        let patch = serde_json::to_value(diff::read(path, "a.txt", false).unwrap()).unwrap();
+        let patch = patch["patch"].as_str().unwrap();
+        let changed: Vec<_> = patch
+            .lines()
+            .filter(|line| {
+                line.starts_with(['+', '-']) && !line.starts_with("+++") && !line.starts_with("---")
+            })
+            .collect();
+        assert_eq!(changed, ["-line 3", "+line three"], "{patch}");
+
+        fs::write(root.path().join("a.txt"), &body).unwrap();
+        assert_eq!(listed(root.path()), ["new.txt"]);
     }
 }

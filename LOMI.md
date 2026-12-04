@@ -465,6 +465,10 @@ or acronym.
   and closes removed views; migrate shared editor aliases before retaining the
   updated session, preserving dirty text and undo history across renames.
   `src-tauri/src/git.rs` handles Git through argument-based CLI calls.
+  Read-only Git observations run sandboxed without user or system Git
+  configuration. Status and diff take back only core.excludesFile (an
+  absolute regular file), core.autocrlf and core.eol from the user's own
+  configuration; never pass settings that can name a program or a driver.
   `src/FileDiff.tsx` opens Source Control comparisons in separate read-only tabs.
   `src-tauri/src/git/diff.rs` provides full-file context, including new and deleted
   files, with explicit binary and size-limit notices. Diff tabs do not own shells
