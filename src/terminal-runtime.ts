@@ -103,6 +103,7 @@ interface Snapshot {
   searchResult: string;
   searchOpen: boolean;
   composerOpen: boolean;
+  commandDraft: string;
   blocksOpen: boolean;
 }
 export interface TitleProcess {
@@ -323,6 +324,7 @@ export class TerminalRuntime {
       searchResult: "",
       searchOpen: false,
       composerOpen: false,
+      commandDraft: "",
       blocksOpen: false,
     };
     this.terminal = new Terminal({
@@ -737,6 +739,9 @@ export class TerminalRuntime {
   }
   toggleView(view: "searchOpen" | "composerOpen" | "blocksOpen") {
     this.setView(view, !this.snapshot[view]);
+  }
+  setCommandDraft(commandDraft: string) {
+    this.update({ commandDraft });
   }
   private update(patch: Partial<Snapshot>) {
     if (this.disposed) return;
