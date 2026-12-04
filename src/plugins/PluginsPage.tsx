@@ -10,17 +10,13 @@ import { IconButton, Modal } from "../ui";
 import { SettingsNotice, SettingsPage, SettingsSection } from "../settings-ui";
 import { usePlugins } from "./PluginsProvider";
 import type { PluginEntry } from "./host";
-import { msg, useT } from "../i18n";
+import { categories, visiblePlugins } from "./plugin-list";
+import { useT } from "../i18n";
 interface Finished {
   token: string;
   approved: boolean;
   error?: string | null;
 }
-const categories = [
-  { value: "views", label: msg("Views") },
-  { value: "commands", label: msg("Commands") },
-  { value: "fills", label: msg("Interface") },
-] as const;
 export default function PluginsPage() {
   const { t } = useT();
   const plugins = usePlugins(),
@@ -100,34 +96,8 @@ export default function PluginsPage() {
       setPending(token);
     }
   };
-  const query = search.trim().toLowerCase();
-  const installed = plugins.catalog.entries.filter(
-    (entry) => !entry.manifest || !!entry.manifest.entry,
-  );
-  const entries = installed
-    .filter((entry) => {
-      const matchesState =
-        filter === "all" ||
-        (filter === "enabled" && entry.enabled) ||
-        (filter === "disabled" && !!entry.manifest?.entry && !entry.enabled) ||
-        (filter === "attention" &&
-          (entry.error || entry.status?.error || entry.restartRequired));
-      return (
-        matchesState &&
-        (category === "all" ||
-          categories.some(
-            ({ value }) =>
-              value === category &&
-              entry.manifest?.contributes?.[value]?.length,
-          )) &&
-        `${entry.manifest?.name ?? ""} ${entry.id} ${entry.manifest?.description ?? ""}`
-          .toLowerCase()
-          .includes(query)
-      );
-    })
-    .sort((a, b) =>
-      (a.manifest?.name ?? a.id).localeCompare(b.manifest?.name ?? b.id),
-    );
+  const installed = plugins.catalog.entries;
+  const entries = visiblePlugins(installed, search, filter, category);
   const clearFilters = () => {
     setSearch("");
     setFilter("all");
@@ -270,11 +240,13 @@ export default function PluginsPage() {
                 ? t("Needs attention")
                 : entry.restartRequired
                   ? t("Restart required")
-                  : entry.enabled && plugins.catalog.safeMode
-                    ? t("Paused in safe startup")
-                    : entry.enabled
-                      ? t("Enabled")
-                      : t("Disabled");
+                  : !entry.manifest?.entry
+                    ? null
+                    : entry.enabled && plugins.catalog.safeMode
+                      ? t("Paused in safe startup")
+                      : entry.enabled
+                        ? t("Enabled")
+                        : t("Disabled");
               const types = categories
                 .filter(
                   ({ value }) => entry.manifest?.contributes?.[value]?.length,
@@ -306,14 +278,16 @@ export default function PluginsPage() {
                       </p>
                     )}
                   </div>
-                  <span
-                    className={`plugin-state${problem ? " text-error" : ""}`}
-                    data-enabled={
-                      entry.enabled && !plugins.catalog.safeMode && !problem
-                    }
-                  >
-                    {state}
-                  </span>
+                  {state && (
+                    <span
+                      className={`plugin-state${problem ? " text-error" : ""}`}
+                      data-enabled={
+                        entry.enabled && !plugins.catalog.safeMode && !problem
+                      }
+                    >
+                      {state}
+                    </span>
+                  )}
                   <div className="plugin-actions">
                     <IconButton
                       title={t("Details for {name}", { name })}
