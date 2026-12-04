@@ -84,8 +84,15 @@ export type FileOperation =
   | { kind: "duplicate" | "trash" | "delete" };
 // Letter of a Ctrl or Cmd file shortcut on an Explorer row. The Workbench
 // leaves these keys to the row, so both must read the letter the same way.
-export const shortcutLetter = (event: { key: string }) =>
-  event.key.toLowerCase();
+// When the typed character is a letter of a non-Latin script, such as
+// Russian or Greek, use the physical key. Latin letters with diacritics
+// and punctuation stay as they are, so Latin layouts keep their own keys.
+export const shortcutLetter = (event: { key: string; code: string }) =>
+  /^\p{L}$/u.test(event.key) &&
+  !/^\p{Script=Latin}$/u.test(event.key) &&
+  /^Key[A-Z]$/.test(event.code)
+    ? event.code.slice(3).toLowerCase()
+    : event.key.toLowerCase();
 export const absoluteFilePath = (file: Pick<FileTab, "root" | "relative">) =>
   normalizePath(joinFilePath(file.root, file.relative));
 export const containsPath = (parent: string, path: string) => {
