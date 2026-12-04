@@ -1,5 +1,6 @@
 import { useT } from "./i18n";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { backdropClose } from "./dialog-backdrop";
 
 // Settings render as a modal sheet over the workbench. The element stays
 // mounted while closed so pages keep their drafts between openings, and an
@@ -15,6 +16,7 @@ export default function SettingsDialog({
 }) {
   const { t } = useT();
   const dialog = useRef<HTMLDialogElement>(null);
+  const pressed = useRef(false);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -30,9 +32,7 @@ export default function SettingsDialog({
         event.preventDefault();
         onClose();
       }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+      {...backdropClose(pressed, onClose)}
     >
       {children}
     </dialog>
