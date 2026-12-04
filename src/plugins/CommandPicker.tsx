@@ -163,6 +163,17 @@ export default function CommandPicker({
             autoFocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key !== "Enter" ||
+                !query.trim() ||
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229
+              )
+                return;
+              event.preventDefault();
+              rows.find((row) => !row.disabled)?.run();
+            }}
           />
         </div>
         <div className="dialog-content command-picker-list">
