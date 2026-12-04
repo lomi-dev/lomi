@@ -93,6 +93,59 @@ export default function CommandPicker({
         .toLowerCase()
         .includes(query.toLowerCase()),
   );
+  const rows = [
+    ...commands.map((command) => {
+      const entry = catalog.entries.find((e) =>
+        e.manifest?.contributes?.commands?.some((c) => c.id === command.id),
+      );
+      const declared = entry?.manifest?.contributes?.commands?.find(
+        (c) => c.id === command.id,
+      );
+      return {
+        key: command.id,
+        disabled: entry
+          ? !entry.enabled ||
+            catalog.safeMode ||
+            !commandAvailable(declared?.context, pluginHost.context, false)
+          : !builtinAvailable(command.id),
+        run: () => {
+          onClose();
+          if (entry)
+            void pluginHost
+              .execute(command.id)
+              .catch((error) => onError(errorMessage(error)));
+          else onBuiltin(command.id);
+        },
+        content: (
+          <>
+            <span>{t(command.label)}</span>
+            <small>{t(command.group)}</small>
+            <span aria-hidden="true">
+              <Keycaps binding={bindings[command.id]} />
+            </span>
+          </>
+        ),
+      };
+    }),
+    ...views.map(({ entry, view }) => ({
+      key: view.id,
+      disabled: !entry.enabled || catalog.safeMode || !context.workspaceName,
+      run: () => {
+        onClose();
+        void pluginHost
+          .openView(view.id, null)
+          .catch((error) => onError(errorMessage(error)));
+      },
+      content: (
+        <>
+          <span>{t("Open {title}", { title: view.title })}</span>
+          <small>
+            {entry.manifest!.name} · {view.placement}
+          </small>
+        </>
+      ),
+    })),
+  ];
   return (
     <Modal
       title={t("Commands")}
@@ -110,79 +163,38 @@ export default function CommandPicker({
             autoFocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key !== "Enter" ||
+                !query.trim() ||
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229
+              )
+                return;
+              event.preventDefault();
+              rows.find((row) => !row.disabled)?.run();
+            }}
           />
         </div>
         <div className="dialog-content command-picker-list">
-          {commands.length === 0 && views.length === 0 && (
+          {rows.length === 0 && (
             <p className="command-picker-empty" role="status">
               {t("No matching commands. Try another name.")}
             </p>
           )}
-          {commands.map((command) => {
-            const entry = catalog.entries.find((e) =>
-              e.manifest?.contributes?.commands?.some(
-                (c) => c.id === command.id,
-              ),
-            );
-            const declared = entry?.manifest?.contributes?.commands?.find(
-              (c) => c.id === command.id,
-            );
-            const disabled = entry
-              ? !entry.enabled ||
-                catalog.safeMode ||
-                !commandAvailable(declared?.context, pluginHost.context, false)
-              : !builtinAvailable(command.id);
-            return (
-              <button
-                className="button"
-                key={command.id}
-                disabled={disabled}
-                onClick={() => {
-                  onClose();
-                  if (entry)
-                    void pluginHost
-                      .execute(command.id)
-                      .catch((error) => onError(errorMessage(error)));
-                  else onBuiltin(command.id);
-                }}
-              >
-                <span>{t(command.label)}</span>
-                <small>{t(command.group)}</small>
-                <span aria-hidden="true">
-                  <Keycaps binding={bindings[command.id]} />
-                </span>
-              </button>
-            );
-          })}
-          {views.map(({ entry, view }) => (
+          {rows.map((row) => (
             <button
               className="button"
-              key={view.id}
-              disabled={
-                !entry.enabled || catalog.safeMode || !context.workspaceName
-              }
-              onClick={() => {
-                onClose();
-                void pluginHost
-                  .openView(view.id, null)
-                  .catch((error) => onError(errorMessage(error)));
-              }}
+              key={row.key}
+              disabled={row.disabled}
+              onClick={row.run}
             >
-              <span>{t("Open {title}", { title: view.title })}</span>
-              <small>
-                {entry.manifest!.name} · {view.placement}
-              </small>
+              {row.content}
             </button>
           ))}
         </div>
         <footer className="command-picker-footer">
-          <span>
-            {tp(
-              commands.length + views.length,
-              "{count} result",
-              "{count} results",
-            )}
-          </span>
+          <span>{tp(rows.length, "{count} result", "{count} results")}</span>
           <span aria-hidden="true">
             <kbd>Tab</kbd> {t("navigate")} <kbd>Enter</kbd> {t("run")}{" "}
             <kbd>Esc</kbd> {t("close")}
