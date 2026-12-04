@@ -1240,6 +1240,37 @@ mod tests {
         assert!(ignore(root_text(root.path()), "../outside", false).is_err());
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ignore_writes_names_in_the_unicode_form_git_reads() {
+        let root = repository();
+        let decomposed = "re\u{301}sume\u{301}.txt";
+        fs::write(root.path().join(decomposed), "draft").unwrap();
+
+        checked(root.path(), &["config", "core.precomposeunicode", "true"]);
+        ignore(root_text(root.path()), decomposed, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.path().join(".gitignore")).unwrap(),
+            "/r\u{e9}sum\u{e9}.txt\n"
+        );
+        assert_eq!(
+            checked(root.path(), &["status", "--porcelain", "-z"]),
+            b"?? .gitignore\0"
+        );
+
+        checked(root.path(), &["config", "core.precomposeunicode", "false"]);
+        fs::remove_file(root.path().join(".gitignore")).unwrap();
+        ignore(root_text(root.path()), decomposed, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.path().join(".gitignore")).unwrap(),
+            format!("/{decomposed}\n")
+        );
+        assert_eq!(
+            checked(root.path(), &["status", "--porcelain", "-z"]),
+            b"?? .gitignore\0"
+        );
+    }
+
     #[test]
     fn fetch_pull_and_push_use_only_a_temporary_bare_remote() {
         let remote = tempfile::tempdir().unwrap();
