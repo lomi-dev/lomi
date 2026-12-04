@@ -5,6 +5,7 @@ import {
   newTab,
   newThreadTab,
   renameTabItem,
+  restartedPane,
   type Session,
   type Tab,
 } from "./model.ts";
@@ -47,4 +48,33 @@ test("renameTabItem names a tab, a lone pane with its tab, or one split pane", (
       [second.id, "C"],
     ],
   );
+});
+
+test("a restarted terminal keeps its name and shell in the given folder", () => {
+  const named = {
+    type: "terminal" as const,
+    id: "old",
+    cwd: "/w/sub",
+    profileId: "sh",
+    customTitle: "Dev server",
+  };
+  const { id, ...kept } = restartedPane(named, "/w");
+  assert.notEqual(id, "old");
+  assert.deepEqual(kept, {
+    type: "terminal",
+    cwd: "/w",
+    profileId: "sh",
+    customTitle: "Dev server",
+  });
+
+  // A pane without a shell starts with the one the user picked.
+  assert.deepEqual(
+    { ...restartedPane({ ...named, profileId: "" }, "/w", "zsh"), id },
+    { ...kept, id, profileId: "zsh" },
+  );
+  const unnamed = restartedPane(
+    { type: "terminal", id: "old", cwd: "/w" },
+    "/w",
+  );
+  assert.deepEqual(unnamed, { type: "terminal", id: unnamed.id, cwd: "/w" });
 });
