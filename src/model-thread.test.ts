@@ -5,6 +5,7 @@ import {
   layoutPanes,
   mergeTabs,
   minimumLayoutSize,
+  movePaneToTab,
   newPane,
   newTab,
   newThreadTab,
@@ -80,6 +81,21 @@ test("thread tabs round-trip in tabs and nested layouts", () => {
   assert.deepEqual(restore(restored), restored);
 });
 
+test("a saved tab that shares its id with its chat pane stays open", () => {
+  const shared = { ...nested, id: "t1", activePaneId: "t1" };
+  shared.layout = { ...nested.layout, second: thread("t1") };
+  const restored = restore(session(6, [thread("t0"), shared]));
+  const workspace = restored.projects[0].workspaces[0];
+  const tab = workspace.tabs[1];
+  assert.ok(tab.type === "terminal");
+  assert.notEqual(tab.id, "t1");
+  assert.equal(workspace.activeTabId, tab.id);
+  // The chat pane keeps its id, which its draft is stored under.
+  assert.equal(tab.activePaneId, "t1");
+  assert.deepEqual(layoutPanes(tab.layout)[1], thread("t1"));
+  assert.deepEqual(restore(restored), restored);
+});
+
 test("updateThread patches tabs and panes", () => {
   const s = restore(session(6, [thread("t1"), nested]));
   const a = updateThread(s, "t1", { title: "Z" });
@@ -143,7 +159,8 @@ test("a thread tab accepts merges as a layout container", () => {
   const tab = out.tabs[0];
   assert.equal(tab.type, "terminal");
   if (tab.type !== "terminal") return;
-  assert.equal(tab.id, "c1");
+  assert.notEqual(tab.id, "c1");
+  assert.equal(out.activeTabId, tab.id);
   assert.equal(tab.profileId, "sh");
   assert.equal(tab.activePaneId, "c2");
   assert.equal(tab.layout.type, "split");
@@ -157,6 +174,35 @@ test("a thread tab accepts merges as a layout container", () => {
       ["c2", "b".repeat(32)],
     ],
   );
+});
+
+test("panels still move between tabs after a merge into a thread tab", () => {
+  const size = { width: 1600, height: 900 };
+  const other = newTab("/p", "sh", "A", 2);
+  const source = newTab("/p", "sh", "C");
+  const merged = mergeTabs(
+    ws([other, chat("c1"), source]),
+    source.id,
+    "c1",
+    "right",
+    size,
+  );
+  for (const [tabId, paneId] of [
+    [other.id, layoutPanes(other.layout)[0].id],
+    [merged.activeTabId, "c1"],
+  ]) {
+    const moved = movePaneToTab(
+      merged,
+      tabId,
+      paneId,
+      { type: "new-tab", beforeId: null },
+      size,
+    );
+    assert.equal(moved.tabs.length, 3);
+    const tab = moved.tabs[2];
+    assert.equal(moved.activeTabId, tab.id);
+    assert.equal(tab.type === "terminal" ? tab.activePaneId : tab.id, paneId);
+  }
 });
 
 test("thread merges are refused below chat minimums", () => {

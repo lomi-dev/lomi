@@ -971,13 +971,13 @@ export function mergeTabs(
     !canMergeTabs(source, found, side, size)
   )
     return workspace;
-  // A standalone thread becomes a layout container that keeps its pane id.
+  // A standalone thread keeps its id as a pane, so its container needs its own.
   const target: TerminalTab =
     found.type === "terminal"
       ? found
       : {
           type: "terminal",
-          id: found.id,
+          id: newId(),
           title: found.title,
           ...(found.customTitle !== undefined
             ? { customTitle: found.customTitle }
@@ -1013,7 +1013,7 @@ export function mergeTabs(
     tabs: workspace.tabs
       .filter((tab) => tab.id !== source.id)
       .map((tab) =>
-        tab.id === target.id
+        tab === found
           ? {
               ...target,
               layout,
@@ -1653,9 +1653,19 @@ export function restoreSession(value: unknown, info: AppInfo): Session {
                 ),
               }
             : {}),
-          activeTabId: tabs.some((tab) => tab.id === workspace.activeTabId)
-            ? (workspace.activeTabId as string)
-            : tabs[0].id,
+          // A merged chat tab used to share its id with its chat pane. The pane
+          // kept the id above, so the pane finds the tab that was open.
+          activeTabId: (
+            tabs.find((tab) => tab.id === workspace.activeTabId) ??
+            tabs.find(
+              (tab) =>
+                tab.type === "terminal" &&
+                layoutPanes(tab.layout).some(
+                  (pane) => pane.id === workspace.activeTabId,
+                ),
+            ) ??
+            tabs[0]
+          ).id,
         };
       });
       if (!workspaces.length)
