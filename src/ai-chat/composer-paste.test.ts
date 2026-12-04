@@ -31,3 +31,17 @@ test("pasted images are attached and other files are not", () => {
   );
   assert.deepEqual(pastedImages(paste([], { "text/plain": "text" })), []);
 });
+
+test("cells copied from a spreadsheet paste as text, not as a picture", () => {
+  const excel = {
+    "text/plain": "Item\tPrice\r\nTea\t4\r\n",
+    "text/html":
+      "<html xmlns:x='urn:schemas-microsoft-com:office:excel'><body>" +
+      "<table><tr><td>Item</td><td>Price</td></tr></table></body></html>",
+    "text/rtf": "{\\rtf1}",
+  };
+  assert.deepEqual(pastedImages(paste([png()], excel)), []);
+  // A table without any text keeps its picture.
+  const empty = { ...excel, "text/plain": " \r\n" };
+  assert.equal(pastedImages(paste([png()], empty)).length, 1);
+});
