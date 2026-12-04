@@ -343,7 +343,9 @@ fn size(cols: u16, rows: u16) -> Result<(u16, u16), String> {
     if cols == 0 || rows == 0 || cols > 1000 || rows > 1000 {
         return Err("Terminal dimensions must be between 1 and 1000 cells.".into());
     }
-    Ok((rows, cols))
+    // lomi-terminal needs at least 2 rows and 2 columns. A pane that fits one cell (large
+    // font, low pane) still starts its shell, which then draws for 2.
+    Ok((rows.max(2), cols.max(2)))
 }
 
 fn spawn_profile(command: &CommandBuilder, rows: u16, cols: u16) -> Result<SpawnProfile, String> {
@@ -1427,10 +1429,15 @@ mod local_runtime_tests {
     }
 
     fn start_local_shell() -> LocalTerminal {
-        start_shell(Terminals::default(), None)
+        start_shell(Terminals::default(), None, 80, 24)
     }
 
-    fn start_shell(terminals: Terminals, attach: Option<AttachSession>) -> LocalTerminal {
+    fn start_shell(
+        terminals: Terminals,
+        attach: Option<AttachSession>,
+        cols: u16,
+        rows: u16,
+    ) -> LocalTerminal {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         let cwd = root.to_str().unwrap().to_owned();
@@ -1472,8 +1479,8 @@ mod local_runtime_tests {
                     id: "local-terminal".into(),
                     profile_id: "local-test-shell".into(),
                     cwd: cwd.clone(),
-                    cols: 80,
-                    rows: 24,
+                    cols,
+                    rows,
                     agent_ticket: None,
                     cli_launch: None,
                     attach,
@@ -1556,6 +1563,32 @@ mod local_runtime_tests {
         assert!(bytes.len() > lomi_terminal::OWNER_HIGH_WATER);
         assert_eq!(code, Some(7));
         assert!(terminal.terminals.get("local-terminal").is_err());
+    }
+
+    #[test]
+    fn a_pane_one_cell_high_or_wide_runs_at_the_smallest_size() {
+        // A large font in a low pane fits one row, but lomi-terminal needs two.
+        let terminal = start_shell(Terminals::default(), None, 80, 1);
+        let (id, epoch) = terminal.terminals.session_ids("local-terminal").unwrap();
+        let state = terminal.terminals.service().state(id, epoch).unwrap();
+        assert_eq!((state.cols, state.rows), (80, 2));
+        let (rows, cols) = size(1, 24).unwrap();
+        terminal
+            .terminals
+            .get("local-terminal")
+            .unwrap()
+            .resize(rows, cols)
+            .unwrap();
+        terminal
+            .terminals
+            .write("local-terminal", "stty size; exit 0\n")
+            .unwrap();
+        let (bytes, code) = drain(&terminal);
+        let output = String::from_utf8_lossy(&bytes);
+        assert!(output.contains("24 2"), "{output}");
+        // The raised size is this app's own, not one another device set.
+        assert!(!output.contains("<size"), "{output}");
+        assert_eq!(code, Some(0));
     }
 
     #[test]
@@ -1668,6 +1701,8 @@ mod local_runtime_tests {
                 session_id: id,
                 session_epoch: epoch,
             }),
+            80,
+            24,
         );
         assert!(terminals.shows(id));
         terminal
