@@ -5,6 +5,7 @@ import {
   layoutPanes,
   mergeTabs,
   minimumLayoutSize,
+  movePaneToTab,
   newPane,
   newTab,
   newThreadTab,
@@ -158,6 +159,35 @@ test("a thread tab accepts merges as a layout container", () => {
       ["c2", "b".repeat(32)],
     ],
   );
+});
+
+test("panels still move between tabs after a merge into a thread tab", () => {
+  const size = { width: 1600, height: 900 };
+  const other = newTab("/p", "sh", "A", 2);
+  const source = newTab("/p", "sh", "C");
+  const merged = mergeTabs(
+    ws([other, chat("c1"), source]),
+    source.id,
+    "c1",
+    "right",
+    size,
+  );
+  for (const [tabId, paneId] of [
+    [other.id, layoutPanes(other.layout)[0].id],
+    [merged.activeTabId, "c1"],
+  ]) {
+    const moved = movePaneToTab(
+      merged,
+      tabId,
+      paneId,
+      { type: "new-tab", beforeId: null },
+      size,
+    );
+    assert.equal(moved.tabs.length, 3);
+    const tab = moved.tabs[2];
+    assert.equal(moved.activeTabId, tab.id);
+    assert.equal(tab.type === "terminal" ? tab.activePaneId : tab.id, paneId);
+  }
 });
 
 test("thread merges are refused below chat minimums", () => {
