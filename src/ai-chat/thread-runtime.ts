@@ -512,7 +512,8 @@ function assistantItem(
     usage: message.usage ?? null,
     changes: message.changes ?? null,
     attachments: [],
-    resend: failed ? userText : null,
+    // Null when the user message is not loaded: there is nothing to send again.
+    resend: failed && (userText || userFiles.length) ? userText : null,
     createdMs: message.createdMs,
     resendAttachments: failed ? userFiles : undefined,
   };

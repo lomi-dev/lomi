@@ -303,7 +303,7 @@ export interface ChatItem {
   usage: Usage | null;
   changes: TurnChanges | null;
   attachments: Attachment[];
-  /** Text of the user message that produced a failed reply. */
+  /** Text of the user message behind a failed reply ("" for files only); null when nothing can be resent. */
   resend: string | null;
   /** Epoch ms the message was stored. */
   createdMs: number;
