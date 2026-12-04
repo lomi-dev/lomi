@@ -16,8 +16,26 @@ export default function SettingsDialog({
 }) {
   const { t } = useT();
   const dialog = useRef<HTMLDialogElement>(null);
+  const restore = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    if (dialog.current) syncSettingsSheet(dialog.current, open);
+    const element = dialog.current;
+    if (!element) return;
+    // showModal() on a page dialog focuses its close button, so one Space
+    // would close it. Give focus back to the field in a page dialog.
+    const active = element.ownerDocument.activeElement;
+    if (
+      !open &&
+      element.open &&
+      active instanceof HTMLElement &&
+      element.contains(active) &&
+      active.closest("dialog") !== element
+    )
+      restore.current = active;
+    syncSettingsSheet(element, open);
+    if (open && restore.current) {
+      if (restore.current.isConnected) restore.current.focus();
+      restore.current = null;
+    }
   }, [open]);
   return (
     <dialog
