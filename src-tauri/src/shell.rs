@@ -27,6 +27,10 @@ pub fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
+// Finder-launched applications do not inherit a terminal's Homebrew PATH.
+#[cfg(target_os = "macos")]
+pub(crate) const MACOS_TOOL_DIRECTORIES: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
+
 fn executable(program: &str) -> Option<PathBuf> {
     let program_path = Path::new(program);
     if program_path.is_absolute() && is_local_shell(program_path) {
@@ -34,12 +38,8 @@ fn executable(program: &str) -> Option<PathBuf> {
     }
     let directories = env::var_os("PATH").unwrap_or_default();
     let directories = env::split_paths(&directories);
-    // Finder-launched applications do not inherit a terminal's Homebrew PATH.
     #[cfg(target_os = "macos")]
-    let directories = directories.chain([
-        PathBuf::from("/opt/homebrew/bin"),
-        PathBuf::from("/usr/local/bin"),
-    ]);
+    let directories = directories.chain(MACOS_TOOL_DIRECTORIES.map(PathBuf::from));
     for directory in directories {
         let path = directory.join(program);
         if is_local_shell(&path) {
