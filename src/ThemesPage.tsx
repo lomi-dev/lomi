@@ -81,7 +81,7 @@ function ThemePreview({ mode }: { mode: "system" | "light" | "dark" }) {
   );
 }
 
-export default function ThemesPage() {
+export default function ThemesPage({ active = true }: { active?: boolean }) {
   const { t, tp } = useT();
   const themes = useThemes();
   const [catalog, setCatalog] = useState<ThemeCatalog>({
@@ -160,27 +160,36 @@ export default function ThemesPage() {
     window.addEventListener("focus", focused);
     const changes = listen("plugins-changed", focused);
     void changes.catch((error) => setError(errorMessage(error)));
-    const unlisten = native
-      ? getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
-          if (!mounted.current) return;
-          setDragging(payload.type === "enter" || payload.type === "over");
-          if (payload.type === "drop") {
-            if (payload.paths.length !== 1)
-              setError(t("Drop one theme file or folder at a time."));
-            else void importFolder(payload.paths[0]);
-          }
-        })
-      : Promise.resolve(() => {});
-    void unlisten.catch((error) => {
-      if (mounted.current) setError(errorMessage(error));
-    });
     return () => {
       mounted.current = false;
       void changes.then((stop) => stop()).catch(() => {});
       window.removeEventListener("focus", focused);
+    };
+  }, [refreshCatalog]);
+  // Settings stays mounted while closed, so take drops only while it is open.
+  useEffect(() => {
+    if (!native || !active) return;
+    let current = true;
+    const unlisten = getCurrentWebviewWindow().onDragDropEvent(
+      ({ payload }) => {
+        if (!current) return;
+        setDragging(payload.type === "enter" || payload.type === "over");
+        if (payload.type === "drop") {
+          if (payload.paths.length !== 1)
+            setError(t("Drop one theme file or folder at a time."));
+          else void importFolder(payload.paths[0]);
+        }
+      },
+    );
+    void unlisten.catch((error) => {
+      if (current) setError(errorMessage(error));
+    });
+    return () => {
+      current = false;
+      setDragging(false);
       void unlisten.then((stop) => stop()).catch(() => {});
     };
-  }, [refreshCatalog, importFolder, t]);
+  }, [active, importFolder, t]);
   const select = (id: string | null) =>
     void run(
       () =>
