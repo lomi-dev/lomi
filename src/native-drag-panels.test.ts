@@ -31,6 +31,19 @@ test("a native drag leaves an Explorer for a chat", () => {
   );
 });
 
+test("a native drag leaves a chat for an Explorer", () => {
+  assert.deepEqual(
+    moveDrag(
+      { explorer: null, chat: "chat" },
+      { explorer: "files", chat: null },
+    ),
+    {
+      now: { explorer: "files", chat: null },
+      left: { explorer: null, chat: "chat" },
+    },
+  );
+});
+
 test("a native drag that stays over a panel leaves nothing", () => {
   assert.deepEqual(
     moveDrag(

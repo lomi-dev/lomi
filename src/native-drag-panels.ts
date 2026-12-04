@@ -9,7 +9,7 @@ export type DragPanels<T> = { explorer: T | null; chat: T | null };
 export function moveDrag<T>(was: DragPanels<T>, hit: DragPanels<T>) {
   const now = {
     explorer: hit.explorer,
-    chat: hit.explorer ? was.chat : hit.chat,
+    chat: hit.explorer ? null : hit.chat,
   };
   return {
     now,
