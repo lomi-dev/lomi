@@ -264,6 +264,8 @@ export class TerminalRuntime {
   private atPrompt = false;
   private activeBlock?: CommandBlock;
   private nextCommand?: string;
+  private commandEndedSinceExecute = false;
+  private nextCommandStale = false;
   private eof = false;
   private exitCode: number | null | undefined;
   private activityOverride: CliActivity | null | undefined;
@@ -459,8 +461,10 @@ export class TerminalRuntime {
         };
       }
       if (event === "C") this.startBlock();
-      if (event === "D")
+      if (event === "D") {
+        this.commandEndedSinceExecute = true;
         this.finishBlock(status === undefined ? undefined : Number(status));
+      }
       return true;
     });
     const shouldNotify = createAgentNotificationGate();
@@ -1855,6 +1859,10 @@ export class TerminalRuntime {
   }
 
   send(data: string, human = true) {
+    // After a command ends, a typed Enter submits new text, so text from
+    // execute() that the shell has not started by now is stale.
+    if (human && this.commandEndedSinceExecute && /[\r\n]/.test(data))
+      this.nextCommandStale = true;
     if (human && this.pasteOutput) {
       this.pasteOutput.push(data);
       return;
@@ -1915,9 +1923,11 @@ export class TerminalRuntime {
       reportError(t("The command input exceeds 1 MiB."));
       return;
     }
-    this.nextCommand = command;
     this.terminal.paste(sanitizePaste(command));
     this.send("\r");
+    this.nextCommand = command;
+    this.commandEndedSinceExecute = false;
+    this.nextCommandStale = false;
     this.terminal.focus();
   }
 
@@ -2026,7 +2036,8 @@ export class TerminalRuntime {
       return;
     const buffer = this.terminal.buffer.active;
     const prompt = this.promptEnd;
-    let command = this.nextCommand;
+    const sent = this.nextCommand;
+    let command = this.nextCommandStale ? undefined : sent;
     this.nextCommand = undefined;
     if (!command && prompt && !prompt.marker.isDisposed) {
       const lines: string[] = [];
@@ -2045,6 +2056,9 @@ export class TerminalRuntime {
         );
       }
       command = lines.join("\n").trim();
+      // The sent text has no line breaks from wrapped rows.
+      if (sent?.replace(/\s/g, "") === command.replace(/\s/g, ""))
+        command = sent;
     }
     if (!command) return;
     const block: CommandBlock = {
