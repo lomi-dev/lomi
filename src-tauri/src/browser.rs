@@ -1226,6 +1226,13 @@ mod tests {
     }
 
     #[test]
+    fn page_script_knows_the_system() {
+        let script = page_script();
+        assert!(!script.contains("__MACOS__"));
+        assert!(script.contains(&format!("= {} ?", cfg!(target_os = "macos"))));
+    }
+
+    #[test]
     fn pages_cannot_report_activity() {
         assert!(serde_json::from_str::<Signal>("\"activity\"").is_err());
         assert!(serde_json::from_str::<Signal>("\"focus\"").is_ok());
