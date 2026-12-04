@@ -1,5 +1,5 @@
-import { api, native } from "./api";
-import { t } from "./i18n";
+import { api, native } from "./api.ts";
+import { t } from "./i18n.ts";
 
 export type ReleaseClosePreparation = () => Promise<void>;
 
