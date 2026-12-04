@@ -16,6 +16,7 @@ import {
   SquarePlus,
 } from "./icons";
 import { errorMessage } from "./api";
+import { stageChanges } from "./git-stage";
 import type { GitChange, GitCommitSummary, GitStatus } from "./api";
 import GitHistory from "./GitHistory";
 import ContextMenu from "./ContextMenu";
@@ -395,21 +396,7 @@ function RepositoryControl({
       setRemoteStatus("");
     }, t("Loading remotes…"));
   const stage = (changes: GitChange[], stage: boolean) =>
-    run(() =>
-      backend.invoke("git_stage", {
-        root: status!.root,
-        paths: [
-          ...new Set(
-            changes.flatMap((change) =>
-              !stage && change.originalPath
-                ? [change.path, change.originalPath]
-                : [change.path],
-            ),
-          ),
-        ],
-        stage,
-      }),
-    );
+    run(() => stageChanges(backend, status!.root, changes, stage));
   const actions = useGitFileActions({
     root: status?.root ?? "",
     onDiff,
