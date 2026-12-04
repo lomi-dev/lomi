@@ -209,3 +209,79 @@ pub async fn watch_explorer_directories(
     .await
     .map_err(|error| error.to_string())?
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::watch_directories;
+    use std::{
+        fs,
+        os::unix::fs::symlink,
+        path::Path,
+        sync::mpsc::{self, Receiver},
+        time::{Duration, Instant},
+    };
+
+    fn reported(changes: &Receiver<Vec<String>>, relative: &str) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            match changes.recv_timeout(left) {
+                Ok(changed) if changed.iter().any(|path| path == relative) => return true,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+
+    fn settle(changes: &Receiver<Vec<String>>) {
+        std::thread::sleep(Duration::from_secs(1));
+        while changes.try_recv().is_ok() {}
+    }
+
+    fn watch(root: &Path, relative: &str) -> (super::DirectoryWatch, Receiver<Vec<String>>) {
+        let (send, changes) = mpsc::channel();
+        let watch = watch_directories(
+            root.to_str().unwrap(),
+            vec![relative.into()],
+            move |changed| {
+                let _ = send.send(changed);
+            },
+        )
+        .unwrap();
+        settle(&changes);
+        (watch, changes)
+    }
+
+    #[test]
+    fn retargeted_folder_link_keeps_updating() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        fs::create_dir_all(root.join("releases/v1")).unwrap();
+        fs::create_dir_all(root.join("releases/v2")).unwrap();
+        symlink("releases/v1", root.join("current")).unwrap();
+        let (_watch, changes) = watch(root, "current");
+
+        fs::remove_file(root.join("current")).unwrap();
+        symlink("releases/v2", root.join("current")).unwrap();
+        assert!(reported(&changes, "current"), "link change");
+        settle(&changes);
+        fs::write(root.join("current/new.txt"), "").unwrap();
+        assert!(reported(&changes, "current"), "file in new target");
+    }
+
+    #[test]
+    fn folder_replaced_by_link_keeps_updating() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        fs::create_dir_all(root.join("out")).unwrap();
+        fs::create_dir_all(root.join("build/out")).unwrap();
+        let (_watch, changes) = watch(root, "out");
+
+        fs::remove_dir(root.join("out")).unwrap();
+        symlink("build/out", root.join("out")).unwrap();
+        assert!(reported(&changes, "out"), "folder replaced by link");
+        settle(&changes);
+        fs::write(root.join("out/new.txt"), "").unwrap();
+        assert!(reported(&changes, "out"), "file in link target");
+    }
+}
