@@ -1082,6 +1082,32 @@ mod tests {
     }
 
     #[test]
+    fn unstage_before_the_first_commit_keeps_edits_made_after_staging() {
+        let root = repository();
+        let path = root.path().join("edited.txt");
+        fs::write(&path, "staged\n").unwrap();
+        fs::write(root.path().join("other.txt"), "other\n").unwrap();
+        let edited = ["edited.txt".to_string()];
+        stage(
+            root_text(root.path()),
+            &["edited.txt".into(), "other.txt".into()],
+            true,
+        )
+        .unwrap();
+        fs::write(&path, "edited\n").unwrap();
+
+        stage(root_text(root.path()), &edited, false).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "edited\n");
+        assert_eq!(
+            names(&checked(root.path(), &["ls-files", "-z"])),
+            ["other.txt"]
+        );
+
+        stage(root_text(root.path()), &edited, true).unwrap();
+        assert_eq!(checked(root.path(), &["show", ":edited.txt"]), b"edited\n");
+    }
+
+    #[test]
     fn discard_restores_only_the_confirmed_file_and_checks_paths() {
         let root = repository();
         for name in ["first file.txt", "other-file.txt"] {
