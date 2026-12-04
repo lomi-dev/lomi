@@ -56,3 +56,9 @@ test("an idle queue without a fresh stop is sent", () => {
     "send",
   );
 });
+
+test("a pause ends once the queue was emptied", () => {
+  const emptied = { queued: remove([a], "a"), paused: true };
+  assert.equal(enqueue(emptied, b).paused, false);
+  assert.equal(enqueue({ queued: [a], paused: true }, b).paused, true);
+});
