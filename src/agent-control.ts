@@ -51,13 +51,13 @@ import {
   layoutPanes,
   removePane,
   newFileTab,
+  newNamedTerminalTab,
   openFileTab,
   openDiffTab,
   openCommitTab,
   updateTab,
   updateFile,
   type FilePreviewView,
-  type TerminalTab,
   type BrowserTab,
   type AndroidTab,
   type Session,
@@ -2531,19 +2531,13 @@ export function useAgentControlBridge(
                 operationId: command.operationId,
                 nonce: command.nonce,
               });
-              const tab: TerminalTab = {
-                type: "terminal",
+              const tab = newNamedTerminalTab({
                 id: action.tabId,
-                title: action.title,
-                customTitle: action.title,
+                paneId: action.panelId,
+                cwd: action.cwd,
                 profileId: action.profileId,
-                activePaneId: action.panelId,
-                layout: {
-                  type: "terminal",
-                  id: action.panelId,
-                  cwd: action.cwd,
-                },
-              };
+                title: action.title,
+              });
               domain.current.setCurrent({
                 ...before,
                 activeProjectId: command.projectId,
