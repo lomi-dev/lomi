@@ -7,6 +7,7 @@ import { api, errorMessage } from "./api";
 import Keycaps from "./Keycaps";
 import Select from "./Select";
 import {
+  assignShortcut,
   bindingConflict,
   formatShortcut,
   shortcutFromEvent,
@@ -114,8 +115,12 @@ export default function KeybindsSettingsPage({ active }: { active: boolean }) {
     }
   };
 
-  const conflictMessage = (id: ActionId, shortcut: string | null) => {
-    const conflict = bindingConflict(preferences.bindings, id, shortcut);
+  const conflictMessage = (
+    bindings: Keybindings,
+    id: ActionId,
+    shortcut: string | null,
+  ) => {
+    const conflict = bindingConflict(bindings, id, shortcut);
     return conflict
       ? t(
           "{shortcut} is already assigned to “{conflict}”. Change or remove that keybinding first.",
@@ -125,12 +130,18 @@ export default function KeybindsSettingsPage({ active }: { active: boolean }) {
   };
 
   const assign = (id: ActionId, shortcut: string | null) => {
-    const conflict = conflictMessage(id, shortcut);
+    const next = assignShortcut(
+      preferences.bindings,
+      preferences.actions,
+      id,
+      shortcut,
+    );
+    const conflict = conflictMessage(next, id, shortcut);
     if (conflict) {
       setError(conflict);
       return;
     }
-    void persist({ ...preferences.bindings, [id]: shortcut });
+    void persist(next);
   };
 
   const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -160,18 +171,18 @@ export default function KeybindsSettingsPage({ active }: { active: boolean }) {
   };
   const saveDraft = async () => {
     if (!draft?.action || !draft.shortcut) return;
-    const conflict = conflictMessage(draft.action, draft.shortcut);
+    const next = assignShortcut(
+      preferences.bindings,
+      preferences.actions,
+      draft.action,
+      draft.shortcut,
+    );
+    const conflict = conflictMessage(next, draft.action, draft.shortcut);
     if (conflict) {
       setError(conflict);
       return;
     }
-    if (
-      await persist({
-        ...preferences.bindings,
-        [draft.action]: draft.shortcut,
-      })
-    )
-      setDraft(null);
+    if (await persist(next)) setDraft(null);
   };
 
   return (
