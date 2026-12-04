@@ -298,3 +298,26 @@ pub fn cancel_project_search(
     state.0.fetch_add(1, Ordering::SeqCst);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_reports_limited_when_it_stops_at_the_match_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = directory.path().canonicalize().unwrap();
+        std::fs::write(folder.join("a.txt"), "needle\n".repeat(MATCH_LIMIT)).unwrap();
+        let root = folder.to_str().unwrap();
+        let options = SearchOptions::default();
+
+        let full = search(root, "", "needle", &options, || false).unwrap();
+        assert_eq!(full.matches.len(), MATCH_LIMIT);
+        assert!(!full.limited);
+
+        std::fs::write(folder.join("b.txt"), "needle\n").unwrap();
+        let cut = search(root, "", "needle", &options, || false).unwrap();
+        assert_eq!(cut.matches.len(), MATCH_LIMIT);
+        assert!(cut.limited);
+    }
+}
