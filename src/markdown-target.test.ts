@@ -25,3 +25,23 @@ test("markdown links resolve to files inside the project", () => {
   ] as const)
     assert.equal(file(href, relative), expected, `${href} in ${relative}`);
 });
+
+test("markdown links that leave the project have no target", () => {
+  for (const [href, relative] of [
+    ["../README.md", "README.md"],
+    ["../../LICENSE", "README.md"],
+    ["../../README.md", "docs/a.md"],
+    ["../../README.md", "docs\\a.md"],
+    ["../logo.png?raw=1#part", "README.md"],
+    ["../два%20слова.md", "README.md"],
+    ["%2e%2E/README.md", "README.md"],
+    [".%2e/README.md", "README.md"],
+    ["..\\README.md", "README.md"],
+    ["docs/../../README.md", "README.md"],
+    ["/../README.md", "docs/a.md"],
+    ["../project/README.md", "README.md"],
+    ["../_/README.md", "README.md"],
+    [`../${"_".repeat(13)}/README.md`, "README.md"],
+  ] as const)
+    assert.equal(file(href, relative), null, `${href} in ${relative}`);
+});
