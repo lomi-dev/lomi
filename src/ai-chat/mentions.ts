@@ -4,9 +4,13 @@ export interface MentionToken {
   query: string;
 }
 
-/** The `@query` token ending at the caret, or null. */
-export function mentionQuery(text: string, caret: number): MentionToken | null {
-  for (let i = caret - 1; i >= 0; i--) {
+/** The `@query` token between `from` and the caret, or null. */
+export function mentionQuery(
+  text: string,
+  caret: number,
+  from = 0,
+): MentionToken | null {
+  for (let i = caret - 1; i >= from; i--) {
     const ch = text[i];
     if (/\s/.test(ch)) return null;
     if (ch === "@") {
