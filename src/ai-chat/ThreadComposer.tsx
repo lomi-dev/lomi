@@ -35,6 +35,7 @@ import {
 import ComposerQuestion from "./ComposerQuestion";
 import { docToText, textToDoc } from "./composer-doc";
 import { FileMention, SlashCommand } from "./composer-nodes";
+import { pastedImages } from "./composer-paste";
 import { mentionQuery, rankFiles } from "./mentions";
 import { spaceForInsert } from "../stt/stt-insert";
 import { threadCommands, type CommandSource } from "./thread-runtime";
@@ -293,9 +294,7 @@ export default function ThreadComposer({
   function onPaste(event: ClipboardEvent) {
     const data = event.clipboardData;
     if (!data) return false;
-    const images = Array.from(data.files).filter((file) =>
-      file.type.startsWith("image/"),
-    );
+    const images = pastedImages(data);
     if (images.length) {
       event.preventDefault();
       onPasteImages(images);
