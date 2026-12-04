@@ -1275,6 +1275,94 @@ mod tests {
         );
     }
 
+    // The two upstreams `gh pr checkout` writes for a pull request from a fork:
+    // the fork's URL with its branch, or `origin` with `refs/pull/<n>/head`.
+    #[test]
+    fn pull_follows_gh_pr_checkout_upstreams() {
+        for (url_remote, rebase) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (remote, source, client) = pull_pair();
+            let fork = tempfile::tempdir().unwrap();
+            checked(fork.path(), &["init", "--bare", "-b", "main"]);
+            let fork_url = root_text(fork.path());
+            checked(source.path(), &["switch", "-c", "feature"]);
+            fs::write(source.path().join("pr.txt"), "first\n").unwrap();
+            stage(root_text(source.path()), &["pr.txt".into()], true).unwrap();
+            commit(root_text(source.path()), "pr commit 1").unwrap();
+            checked(source.path(), &["push", "--", fork_url, "feature"]);
+            checked(source.path(), &["push", "origin", "HEAD:refs/pull/7/head"]);
+
+            let (upstream_remote, upstream_ref) = if url_remote {
+                (fork_url, "refs/heads/feature")
+            } else {
+                ("origin", "refs/pull/7/head")
+            };
+            let fetch_spec = format!("{upstream_ref}:feature");
+            checked(
+                client.path(),
+                &["fetch", "--", upstream_remote, &fetch_spec],
+            );
+            checked(client.path(), &["switch", "feature"]);
+            checked(
+                client.path(),
+                &["config", "branch.feature.remote", upstream_remote],
+            );
+            checked(
+                client.path(),
+                &["config", "branch.feature.merge", upstream_ref],
+            );
+
+            fs::write(source.path().join("pr.txt"), "second\n").unwrap();
+            stage(root_text(source.path()), &["pr.txt".into()], true).unwrap();
+            commit(root_text(source.path()), "pr commit 2").unwrap();
+            checked(source.path(), &["push", "--", fork_url, "feature"]);
+            checked(source.path(), &["push", "origin", "HEAD:refs/pull/7/head"]);
+
+            pull(root_text(client.path()), rebase).unwrap();
+            assert_eq!(
+                fs::read_to_string(client.path().join("pr.txt")).unwrap(),
+                "second\n",
+                "url_remote={url_remote} rebase={rebase}"
+            );
+            assert_eq!(
+                checked(client.path(), &["rev-parse", "HEAD"]),
+                checked(source.path(), &["rev-parse", "HEAD"])
+            );
+            drop(remote);
+        }
+    }
+
+    #[test]
+    fn pull_refuses_unsafe_or_missing_upstreams_with_their_reason() {
+        let (_remote, _source, client) = pull_pair();
+        let set = |remote: &str, reference: &str| {
+            checked(client.path(), &["config", "branch.main.remote", remote]);
+            checked(client.path(), &["config", "branch.main.merge", reference]);
+            pull(root_text(client.path()), false).unwrap_err()
+        };
+        assert!(set("gone", "refs/heads/main").contains("upstream remote"));
+        assert!(set("-gone/x", "refs/heads/main").contains("upstream remote"));
+        #[cfg(unix)]
+        {
+            let marker = client.path().join(".git/ext-ran");
+            let url = format!("ext::sh -c touch% {}", marker.display());
+            let error = set(&url, "refs/heads/main");
+            assert!(error.contains("not allowed"), "{error}");
+            assert!(!marker.exists());
+        }
+        for reference in [
+            "main",
+            "refs/heads/*",
+            "refs/heads/main:refs/heads/x",
+            "+refs/heads/main",
+            "refs/heads/../main",
+        ] {
+            assert!(
+                set("origin", reference).contains("not a single reference"),
+                "{reference}"
+            );
+        }
+    }
+
     fn pull_pair() -> (tempfile::TempDir, tempfile::TempDir, tempfile::TempDir) {
         let remote = tempfile::tempdir().unwrap();
         let source = repository();
