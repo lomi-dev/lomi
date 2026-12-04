@@ -64,3 +64,9 @@ test("a package without code is neither enabled nor disabled", () => {
     [],
   );
 });
+
+test("the Themes type finds packages that bring themes", () => {
+  assert.deepEqual(names(visiblePlugins([tools, night], "", "all", "themes")), [
+    "acme.night",
+  ]);
+});

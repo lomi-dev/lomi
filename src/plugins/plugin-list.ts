@@ -4,6 +4,7 @@ export const categories = [
   { value: "views", label: msg("Views") },
   { value: "commands", label: msg("Commands") },
   { value: "fills", label: msg("Interface") },
+  { value: "themes", label: msg("Themes") },
 ] as const;
 /** Installed packages that match the search text and both filters, by name.
  *  Theme-only packages stay listed: this page is where they are uninstalled. */

@@ -240,11 +240,13 @@ export default function PluginsPage() {
                 ? t("Needs attention")
                 : entry.restartRequired
                   ? t("Restart required")
-                  : entry.enabled && plugins.catalog.safeMode
-                    ? t("Paused in safe startup")
-                    : entry.enabled
-                      ? t("Enabled")
-                      : t("Disabled");
+                  : !entry.manifest?.entry
+                    ? null
+                    : entry.enabled && plugins.catalog.safeMode
+                      ? t("Paused in safe startup")
+                      : entry.enabled
+                        ? t("Enabled")
+                        : t("Disabled");
               const types = categories
                 .filter(
                   ({ value }) => entry.manifest?.contributes?.[value]?.length,
@@ -276,14 +278,16 @@ export default function PluginsPage() {
                       </p>
                     )}
                   </div>
-                  <span
-                    className={`plugin-state${problem ? " text-error" : ""}`}
-                    data-enabled={
-                      entry.enabled && !plugins.catalog.safeMode && !problem
-                    }
-                  >
-                    {state}
-                  </span>
+                  {state && (
+                    <span
+                      className={`plugin-state${problem ? " text-error" : ""}`}
+                      data-enabled={
+                        entry.enabled && !plugins.catalog.safeMode && !problem
+                      }
+                    >
+                      {state}
+                    </span>
+                  )}
                   <div className="plugin-actions">
                     <IconButton
                       title={t("Details for {name}", { name })}
