@@ -196,7 +196,7 @@ export default function SettingsPanel({
             </Suspense>
           ) : page === "themes" ? (
             <Suspense fallback={<SettingsLoading title={t("Themes")} />}>
-              <ThemesPage />
+              <ThemesPage active={active} />
             </Suspense>
           ) : (
             <KeybindsSettingsPage active={active} />
