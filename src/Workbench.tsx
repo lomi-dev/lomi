@@ -3327,7 +3327,9 @@ export default function Workbench() {
       settingsActive={settings.active}
       onClose={() => setCommandPicker(false)}
       onBuiltin={(id) => {
-        setCommandPicker(false);
+        // While the modal is open the page is inert, and closing it restores
+        // the old focus. Close it before the command so its focus stays.
+        flushSync(() => setCommandPicker(false));
         executeBuiltin.current(id);
       }}
       onError={setError}
