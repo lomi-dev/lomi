@@ -3127,7 +3127,7 @@ export default function Workbench() {
           : await api<string>("validate_directory", { path });
       if (selectionRevision !== projectSelectionRevision.current) return;
       change((state) => {
-        const found = projectForPath(state.projects, normalized);
+        const found = projectForPath(state.projects, normalized, path);
         if (workspaceId) {
           const workspace = found?.workspaces.find(
             (workspace) => workspace.id === workspaceId,
