@@ -1,11 +1,22 @@
-import { api, native } from "./api";
-import { t } from "./i18n";
+import { api, native } from "./api.ts";
+import { t } from "./i18n.ts";
 
 export type ReleaseClosePreparation = () => Promise<void>;
 
 let pendingPreparation: string | undefined;
 let preparing = false;
 let agentControlPrepared = false;
+const closeBlockers = new Set<() => boolean>();
+
+/**
+ * Lets a view outside the editor close guard keep unsaved work. A blocker
+ * that returns true has shown its own prompt. Closing then stops before
+ * any guard.
+ */
+export function blockApplicationClose(blocked: () => boolean) {
+  closeBlockers.add(blocked);
+  return () => void closeBlockers.delete(blocked);
+}
 
 async function releasePreparation() {
   if (pendingPreparation) {
@@ -31,6 +42,7 @@ export async function prepareApplicationClose(
 ): Promise<ReleaseClosePreparation | null> {
   if (preparing)
     throw new Error(t("Application shutdown is already in progress."));
+  if ([...closeBlockers].some((blocked) => blocked())) return null;
   preparing = true;
   let protection:
     ReturnType<NonNullable<typeof protectWhileStopping>> | undefined;
