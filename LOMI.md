@@ -102,7 +102,10 @@ or acronym.
   closed. It does not enter the persisted workspace model or allocate a shell.
   `src/SettingsPanel.tsx` uses the main view's shared preference providers;
   inactive views retain their drafts and runtimes. Escape, the close button, the
-  backdrop and the close shortcut return to the workspace or Welcome. Native settings requests target
+  backdrop and the close shortcut return to the workspace or Welcome. Like
+  `Modal`, the sheet closes from the backdrop only when the press and the
+  release both land on it (`src/dialog-backdrop.ts`), so a text selection
+  dragged past its edge keeps it open. Native settings requests target
   main with revisioned events and a subscribe-before-ready backlog handoff.
 - `src/Workbench.tsx` coordinates projects, workspaces, tabs, and persistence.
   Workspaces, Explorer, and Source Control have independently assigned sidebar sides; opposite
