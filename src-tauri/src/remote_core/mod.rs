@@ -287,7 +287,10 @@ fn keyring_service() -> String {
     let origin = option_env!("LOMI_HOST_IDENTITY_ORIGIN").unwrap_or_default();
     let digest = Sha256::digest(origin.as_bytes());
     let tag: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
-    format!("dev.lomi.desktop.remote-core.directory.v1.{tag}")
+    // Ad-hoc signed debug builds get their own items: a release build cannot read an item
+    // whose access list names another code signature, so a shared item locks it out.
+    let build = if cfg!(debug_assertions) { ".debug" } else { "" };
+    format!("dev.lomi.desktop.remote-core.directory.v1.{tag}{build}")
 }
 
 struct Actor {
