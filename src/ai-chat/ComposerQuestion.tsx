@@ -84,7 +84,9 @@ export default function ComposerQuestion({
     );
   }
   function onKey(event: KeyboardEvent) {
-    if (event.nativeEvent.isComposing) return;
+    // macOS WebKit sends the Enter that confirms a conversion after
+    // compositionend, with keyCode 229 and isComposing false.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     const typing = (event.target as HTMLElement).tagName === "INPUT";
     const digit = Number(event.key);
     if (!typing && digit >= 1 && digit <= item.options.length) {
