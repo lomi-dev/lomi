@@ -275,6 +275,18 @@ export const newPane = (cwd: string): Pane => ({
   id: newId(),
   cwd,
 });
+/** The fresh terminal that takes the place of a restarted one. */
+export function restartedPane(
+  pane: Pane,
+  cwd: string,
+  selectedProfileId?: string,
+): Pane {
+  const added = newPane(cwd);
+  if (pane.profileId !== undefined) added.profileId = pane.profileId;
+  if (selectedProfileId) added.profileId = selectedProfileId;
+  if (pane.customTitle !== undefined) added.customTitle = pane.customTitle;
+  return added;
+}
 export function maximumAgentCount(size: LayoutSize): number {
   if (
     !Number.isFinite(size?.width) ||
