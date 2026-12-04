@@ -48,6 +48,9 @@ export function applyModelPrefs(
   return out.slice(0, 500);
 }
 
+/** Ids lomi-chat `listed_models` offers in place of a list the CLI could not report. */
+const standInModels = new Set(["default", "opus", "sonnet", "haiku"]);
+
 /**
  * Stored models after an edit of the list shown for `ids`. Without a reported list,
  * fetched models keep their stored place; with one, vanished models are dropped.
@@ -57,7 +60,7 @@ export function storedModels(
   ids: readonly string[],
   prefs: readonly ModelEntry[],
 ): ModelEntry[] {
-  if (ids.length) return [...edited];
+  if (ids.some((id) => !standInModels.has(id))) return [...edited];
   const shown = new Set(edited.map((model) => model.id));
   const rest = [...edited];
   const out = prefs.flatMap((model) =>
