@@ -1,4 +1,4 @@
-import { msg, t } from "./i18n";
+import { msg, t } from "./i18n.ts";
 import { keyNames, validShortcut } from "@lomi-dev/plugin-sdk/shortcuts";
 export { validShortcut } from "@lomi-dev/plugin-sdk/shortcuts";
 export const actions = [
