@@ -544,7 +544,7 @@ export class EditorDocument {
           autocapitalize: "off",
           autocorrect: "off",
         }),
-        this.appearance.of(editorAppearance(this.snapshot.large)),
+        this.appearance.of(editorAppearance(large)),
       ],
     });
   }
