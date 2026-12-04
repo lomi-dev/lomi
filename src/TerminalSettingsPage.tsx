@@ -175,6 +175,8 @@ function Control({
         }
       }}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+          return;
         if (event.key === "Enter") event.currentTarget.blur();
         if (event.key === "Escape") {
           event.preventDefault();
@@ -546,6 +548,11 @@ export default function TerminalSettingsPage() {
               onChange={(event) => setFontDraft(event.target.value)}
               onBlur={() => void saveCustomFont()}
               onKeyDown={(event) => {
+                if (
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229
+                )
+                  return;
                 if (event.key === "Enter") event.currentTarget.blur();
                 if (event.key === "Escape") {
                   event.preventDefault();
