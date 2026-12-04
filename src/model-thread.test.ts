@@ -143,7 +143,8 @@ test("a thread tab accepts merges as a layout container", () => {
   const tab = out.tabs[0];
   assert.equal(tab.type, "terminal");
   if (tab.type !== "terminal") return;
-  assert.equal(tab.id, "c1");
+  assert.notEqual(tab.id, "c1");
+  assert.equal(out.activeTabId, tab.id);
   assert.equal(tab.profileId, "sh");
   assert.equal(tab.activePaneId, "c2");
   assert.equal(tab.layout.type, "split");

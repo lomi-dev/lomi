@@ -971,13 +971,13 @@ export function mergeTabs(
     !canMergeTabs(source, found, side, size)
   )
     return workspace;
-  // A standalone thread becomes a layout container that keeps its pane id.
+  // A standalone thread keeps its id as a pane, so its container needs its own.
   const target: TerminalTab =
     found.type === "terminal"
       ? found
       : {
           type: "terminal",
-          id: found.id,
+          id: newId(),
           title: found.title,
           ...(found.customTitle !== undefined
             ? { customTitle: found.customTitle }
@@ -1013,7 +1013,7 @@ export function mergeTabs(
     tabs: workspace.tabs
       .filter((tab) => tab.id !== source.id)
       .map((tab) =>
-        tab.id === target.id
+        tab === found
           ? {
               ...target,
               layout,
