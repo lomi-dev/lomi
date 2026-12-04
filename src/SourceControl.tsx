@@ -17,6 +17,7 @@ import {
 } from "./icons";
 import { errorMessage } from "./api";
 import type { GitChange, GitCommitSummary, GitStatus } from "./api";
+import { isStaged } from "./git-change";
 import GitHistory from "./GitHistory";
 import ContextMenu from "./ContextMenu";
 import { useGitFileActions } from "./GitFileActions";
@@ -244,7 +245,7 @@ export default function SourceControl({
                   <div id={listId} hidden={collapsed}>
                     {repository.changes.flatMap((change) => {
                       const entries: { staged: boolean; code: string }[] = [];
-                      if (![" ", "?", "!"].includes(change.index))
+                      if (isStaged(change))
                         entries.push({ staged: true, code: change.index });
                       if (![" ", "!"].includes(change.worktree))
                         entries.push({ staged: false, code: change.worktree });
@@ -438,9 +439,7 @@ function RepositoryControl({
         </p>
       </div>
     );
-  const staged = status.changes.filter(
-    (change) => ![" ", "?", "!"].includes(change.index),
-  );
+  const staged = status.changes.filter(isStaged);
   const unstaged = status.changes.filter(
     (change) => ![" ", "!"].includes(change.worktree),
   );
