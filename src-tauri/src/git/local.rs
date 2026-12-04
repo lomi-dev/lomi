@@ -31,6 +31,23 @@ fn validate_remote(root: &Path, remote: &str) -> Result<(), String> {
     Ok(())
 }
 
+// `git fetch` reads a value that names no remote as a URL or path, and
+// `gh pr checkout` stores a fork's URL this way. A named remote can hold the
+// same URLs, and `protocol.ext.allow=never` covers both. A bare word that
+// names no remote is treated as a deleted remote.
+fn validate_upstream_remote(root: &Path, remote: &str) -> Result<(), String> {
+    if remote == "." || remotes(root)?.iter().any(|name| name == remote) {
+        return Ok(());
+    }
+    if remote.starts_with('-')
+        || remote.chars().any(char::is_control)
+        || !remote.contains(['/', '\\', ':'])
+    {
+        return Err("The upstream remote of this branch is not configured. Set the upstream in a terminal, then try again.".into());
+    }
+    Ok(())
+}
+
 fn one_config_value(bytes: &[u8]) -> Result<String, String> {
     let Some(value) = bytes.strip_suffix(b"\0") else {
         return Err("The configured Git upstream is invalid.".into());
@@ -79,9 +96,7 @@ fn tracking_target(root: &Path) -> Result<(String, String), String> {
         root,
         &["config", "--null", "--get-all", &merge_key],
     )?)?;
-    if remote != "." {
-        validate_remote(root, &remote)?;
-    }
+    validate_upstream_remote(root, &remote)?;
     if !valid_upstream_reference(&reference) {
         return Err("The configured Git upstream is not a single reference.".into());
     }
