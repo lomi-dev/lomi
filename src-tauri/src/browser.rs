@@ -29,7 +29,8 @@ static DOWNLOAD_WRITES: std::sync::OnceLock<
 // Page downloads behave like Chrome/Firefox: any file type lands in Downloads
 // without a prompt, a taken name gets a " (n)" suffix, and the finished file
 // carries the OS "downloaded from the internet" mark, so Gatekeeper/SmartScreen
-// check it before it runs. Audit 2026-12: D1-2 (owner decision).
+// check it before it runs. A mark that WebKit already set on macOS stays.
+// Audit 2026-12: D1-2 (owner decision).
 fn unique_download_path(
     folder: &std::path::Path,
     name: &std::ffi::OsStr,
@@ -69,7 +70,7 @@ fn mark_downloaded(path: &std::path::Path) {
                 value.as_ptr().cast(),
                 value.len(),
                 0,
-                libc::XATTR_NOFOLLOW,
+                libc::XATTR_NOFOLLOW | libc::XATTR_CREATE,
             );
         }
     }
@@ -82,6 +83,122 @@ fn mark_downloaded(path: &std::path::Path) {
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     let _ = path;
+}
+
+// Picks the file a download is written to and retains its write admission.
+// An error carries a message only when the page should show it.
+fn admit_download(
+    folder: std::path::PathBuf,
+    name: &std::ffi::OsStr,
+) -> Result<std::path::PathBuf, Option<String>> {
+    let raw_target = folder.join(name);
+    let admission = crate::project_write_guard::admit(&[&raw_target]).map_err(Some)?;
+    if !folder.is_dir() {
+        let _directory_admission =
+            crate::project_write_guard::admit(&[&folder]).map_err(|_| None)?;
+        std::fs::create_dir_all(&folder).map_err(|_| None)?;
+    }
+    let folder = folder.canonicalize().map_err(|_| None)?;
+    let target = unique_download_path(&folder, name).ok_or(None)?;
+    let mut pending = DOWNLOAD_WRITES
+        .get_or_init(Mutex::default)
+        .lock()
+        .map_err(|_| None)?;
+    if target.exists() || pending.contains_key(&target) || pending.len() >= 128 {
+        return Err(None);
+    }
+    pending.insert(target.clone(), admission);
+    Ok(target)
+}
+
+fn end_downloads(targets: &[std::path::PathBuf]) {
+    if let Ok(mut pending) = DOWNLOAD_WRITES.get_or_init(Mutex::default).lock() {
+        for target in targets {
+            pending.remove(target);
+        }
+    }
+}
+
+#[derive(Default)]
+struct UrlDownloads {
+    running: usize,
+    refused: usize,
+    targets: Vec<std::path::PathBuf>,
+}
+
+#[derive(Default)]
+struct PageDownloads(HashMap<tauri::Url, UrlDownloads>);
+
+impl PageDownloads {
+    fn started(&mut self, url: tauri::Url, target: std::path::PathBuf) {
+        let downloads = self.0.entry(url).or_default();
+        downloads.running += 1;
+        downloads.targets.push(target);
+    }
+
+    // A refused download can also end with a failure. Count it, so it does not
+    // end a running download of the same URL. Some refused downloads send no end
+    // event, so counts without a running download are dropped when there are many.
+    fn refused(&mut self, url: tauri::Url) {
+        if self.0.len() >= 128 && !self.0.contains_key(&url) {
+            self.0.retain(|_, downloads| downloads.running > 0);
+        }
+        self.0.entry(url).or_default().refused += 1;
+    }
+
+    // The end event has no path on macOS or after a failure, and the Windows path
+    // is not the canonical target. Without a path, downloads of one URL look the
+    // same, so their admissions stay until the last one ends.
+    fn finished(
+        &mut self,
+        url: &tauri::Url,
+        path: Option<std::path::PathBuf>,
+        success: bool,
+    ) -> Option<std::path::PathBuf> {
+        let downloads = match self.0.get_mut(url) {
+            Some(downloads) if !success && downloads.refused > 0 => {
+                downloads.refused -= 1;
+                if downloads.running == 0 && downloads.refused == 0 {
+                    self.0.remove(url);
+                }
+                return None;
+            }
+            Some(downloads) if downloads.running > 0 => downloads,
+            _ => {
+                if let Some(path) = &path {
+                    end_downloads(std::slice::from_ref(path));
+                }
+                return path;
+            }
+        };
+        downloads.running -= 1;
+        let mut ended = Vec::new();
+        let reported = path.as_ref().and_then(|path| {
+            downloads
+                .targets
+                .iter()
+                .position(|target| dunce::simplified(target) == dunce::simplified(path))
+        });
+        let target = match reported {
+            Some(index) => {
+                ended.push(downloads.targets.remove(index));
+                path
+            }
+            None => {
+                let target = downloads.targets.first().cloned();
+                if !downloads.targets.is_empty() {
+                    downloads.targets.rotate_left(1);
+                }
+                path.or(target)
+            }
+        };
+        if downloads.running == 0 {
+            ended.append(&mut downloads.targets);
+            self.0.remove(url);
+        }
+        end_downloads(&ended);
+        target.map(|target| dunce::simplified(&target).to_owned())
+    }
 }
 
 #[derive(Default)]
@@ -395,6 +512,7 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
     let title_id = id.clone();
     let load_id = id.clone();
     let download_id = id.clone();
+    let downloads = Mutex::new(PageDownloads::default());
     #[cfg(unix)]
     let navigation_control = control.clone();
     #[cfg(unix)]
@@ -488,64 +606,42 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
                 return false;
             }
             match event {
-                DownloadEvent::Requested { destination, .. } => {
-                    let Ok(folder) = webview.app_handle().path().download_dir() else {
-                        return false;
+                DownloadEvent::Requested { url, destination } => {
+                    let admitted = match (
+                        webview.app_handle().path().download_dir(),
+                        destination.file_name(),
+                    ) {
+                        (Ok(folder), Some(name)) => admit_download(folder, name),
+                        _ => Err(None),
                     };
-                    let Some(name) = destination.file_name().map(|name| name.to_owned()) else {
-                        return false;
-                    };
-                    let raw_target = folder.join(&name);
-                    let admission = match crate::project_write_guard::admit(&[&raw_target]) {
-                        Ok(guard) => guard,
+                    *destination = match admitted {
+                        Ok(target) => target,
                         Err(message) => {
-                            update(webview.app_handle(), &download_id, |page| {
-                                page.download = message
-                            });
+                            if let Ok(mut downloads) = downloads.lock() {
+                                downloads.refused(url);
+                            }
+                            if let Some(message) = message {
+                                update(webview.app_handle(), &download_id, |page| {
+                                    page.download = message
+                                });
+                            }
                             return false;
                         }
                     };
-                    if !folder.is_dir() {
-                        let Ok(_directory_admission) =
-                            crate::project_write_guard::admit(&[&folder])
-                        else {
-                            return false;
-                        };
-                        if std::fs::create_dir_all(&folder).is_err() {
-                            return false;
-                        }
+                    if let Ok(mut downloads) = downloads.lock() {
+                        downloads.started(url, destination.clone());
                     }
-                    let Ok(folder) = folder.canonicalize() else {
-                        return false;
-                    };
-                    let Some(target) = unique_download_path(&folder, &name) else {
-                        return false;
-                    };
-                    *destination = target;
-                    let Ok(mut pending) = DOWNLOAD_WRITES.get_or_init(Mutex::default).lock() else {
-                        return false;
-                    };
-                    if destination.exists()
-                        || pending.contains_key(destination)
-                        || pending.len() >= 128
-                    {
-                        return false;
-                    }
-                    pending.insert(destination.clone(), admission);
-                    drop(pending);
                     update(webview.app_handle(), &download_id, |page| {
                         page.download = "Downloading…".into();
                     });
                 }
-                DownloadEvent::Finished { path, success, .. } => {
-                    if let Some(path) = &path {
-                        if success {
-                            mark_downloaded(path);
-                        }
-                        if let Ok(mut pending) = DOWNLOAD_WRITES.get_or_init(Mutex::default).lock()
-                        {
-                            pending.remove(path);
-                        }
+                DownloadEvent::Finished { url, path, success } => {
+                    let path = match downloads.lock() {
+                        Ok(mut downloads) => downloads.finished(&url, path, success),
+                        Err(_) => path,
+                    };
+                    if let Some(path) = path.as_ref().filter(|_| success) {
+                        mark_downloaded(path);
                     }
                     update(webview.app_handle(), &download_id, |page| {
                         page.download = if success {
@@ -1205,6 +1301,116 @@ mod tests {
             .output()
             .unwrap();
         assert!(String::from_utf8_lossy(&out.stdout).starts_with("0081;"));
+        // WebKit marks the file itself. That mark stays.
+        let xattr = std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "com.apple.quarantine", "0083;0;WebKit;"])
+            .arg(&file)
+            .status()
+            .unwrap();
+        assert!(xattr.success());
+        mark_downloaded(&file);
+        let out = std::process::Command::new("/usr/bin/xattr")
+            .args(["-p", "com.apple.quarantine"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).starts_with("0083;"));
+    }
+
+    fn writing(target: &std::path::Path) -> bool {
+        let pending = DOWNLOAD_WRITES.get_or_init(Mutex::default).lock().unwrap();
+        pending.contains_key(target)
+    }
+
+    #[test]
+    fn a_download_can_start_again_after_an_end_without_a_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let url: tauri::Url = "https://example.com/a.zip".parse().unwrap();
+        let mut page = PageDownloads::default();
+        for success in [true, false, true] {
+            let target = admit_download(dir.path().into(), OsStr::new("a.zip")).unwrap();
+            page.started(url.clone(), target.clone());
+            assert!(writing(&target));
+            let shown = page.finished(&url, None, success);
+            assert_eq!(shown.unwrap(), dunce::simplified(&target));
+            assert!(!writing(&target));
+        }
+    }
+
+    #[test]
+    fn an_end_path_in_another_form_ends_the_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let url: tauri::Url = "https://example.com/b.zip".parse().unwrap();
+        let mut page = PageDownloads::default();
+        let target = admit_download(dir.path().into(), OsStr::new("b.zip")).unwrap();
+        page.started(url.clone(), target.clone());
+        let path = dunce::simplified(&target).to_owned();
+        assert_eq!(page.finished(&url, Some(path.clone()), true), Some(path));
+        assert!(!writing(&target));
+    }
+
+    #[test]
+    fn downloads_of_one_url_keep_their_admission_until_the_last_one_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let url: tauri::Url = "https://example.com/c.zip".parse().unwrap();
+        let mut page = PageDownloads::default();
+        let start = |page: &mut PageDownloads| {
+            let target = admit_download(dir.path().into(), OsStr::new("c.zip")).unwrap();
+            std::fs::write(&target, "").unwrap();
+            page.started(url.clone(), target.clone());
+            target
+        };
+        let first = start(&mut page);
+        let second = start(&mut page);
+        assert_ne!(first, second);
+        page.refused(url.clone());
+        assert_eq!(page.finished(&url, None, false), None);
+        page.finished(&url, None, false);
+        assert!(writing(&first) && writing(&second));
+        page.finished(&url, None, true);
+        assert!(!writing(&first) && !writing(&second));
+
+        // A path names the file that ended, also after an end without one.
+        let third = start(&mut page);
+        let fourth = start(&mut page);
+        page.finished(&url, Some(fourth.clone()), true);
+        assert!(writing(&third) && !writing(&fourth));
+        page.finished(&url, None, false);
+        assert!(!writing(&third));
+        assert!(page.0.is_empty());
+    }
+
+    #[test]
+    fn a_refusal_before_the_first_download_does_not_end_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let url: tauri::Url = "https://example.com/d.zip".parse().unwrap();
+        let mut page = PageDownloads::default();
+        page.refused(url.clone());
+        let target = admit_download(dir.path().into(), OsStr::new("d.zip")).unwrap();
+        page.started(url.clone(), target.clone());
+        assert_eq!(page.finished(&url, None, false), None);
+        assert!(writing(&target));
+        page.finished(&url, None, true);
+        assert!(!writing(&target));
+        assert!(page.0.is_empty());
+
+        // A refused download never ends with a success.
+        page.refused(url.clone());
+        assert_eq!(page.finished(&url, None, true), None);
+        assert_eq!(page.finished(&url, None, false), None);
+        assert!(page.0.is_empty());
+    }
+
+    #[test]
+    fn refusals_without_an_end_event_stay_bounded() {
+        let url = |n: usize| -> tauri::Url { format!("blob:https://e.com/{n}").parse().unwrap() };
+        let mut page = PageDownloads::default();
+        page.started(url(0), "running".into());
+        for n in 0..1000 {
+            page.refused(url(n));
+            assert!(page.0.len() <= 128);
+        }
+        assert_eq!(page.0[&url(0)].running, 1);
     }
 
     #[test]
