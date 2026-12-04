@@ -5,9 +5,8 @@ export const categories = [
   { value: "commands", label: msg("Commands") },
   { value: "fills", label: msg("Interface") },
 ] as const;
-export const installedPlugins = (entries: PluginEntry[]) =>
-  entries.filter((entry) => !entry.manifest || !!entry.manifest.entry);
-/** Installed packages that match the search text and both filters, by name. */
+/** Installed packages that match the search text and both filters, by name.
+ *  Theme-only packages stay listed: this page is where they are uninstalled. */
 export const visiblePlugins = (
   entries: PluginEntry[],
   search: string,
@@ -15,7 +14,7 @@ export const visiblePlugins = (
   category: string,
 ) => {
   const query = search.trim().toLowerCase();
-  return installedPlugins(entries)
+  return entries
     .filter((entry) => {
       const matchesState =
         filter === "all" ||

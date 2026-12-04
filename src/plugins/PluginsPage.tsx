@@ -10,7 +10,7 @@ import { IconButton, Modal } from "../ui";
 import { SettingsNotice, SettingsPage, SettingsSection } from "../settings-ui";
 import { usePlugins } from "./PluginsProvider";
 import type { PluginEntry } from "./host";
-import { categories, installedPlugins, visiblePlugins } from "./plugin-list";
+import { categories, visiblePlugins } from "./plugin-list";
 import { useT } from "../i18n";
 interface Finished {
   token: string;
@@ -96,13 +96,8 @@ export default function PluginsPage() {
       setPending(token);
     }
   };
-  const installed = installedPlugins(plugins.catalog.entries);
-  const entries = visiblePlugins(
-    plugins.catalog.entries,
-    search,
-    filter,
-    category,
-  );
+  const installed = plugins.catalog.entries;
+  const entries = visiblePlugins(installed, search, filter, category);
   const clearFilters = () => {
     setSearch("");
     setFilter("all");
