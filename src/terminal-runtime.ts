@@ -24,6 +24,7 @@ import { newId } from "./model";
 import type { Pane, ShellProfile } from "./model";
 import {
   inputChunks,
+  openableUrl,
   osc7Directory,
   oscLinkAllowed,
   sanitizePaste,
@@ -334,7 +335,9 @@ export class TerminalRuntime {
         allowNonHttpProtocols: false,
         activate: (event, uri) => {
           if (!oscLinkAllowed(event, uri)) return;
-          void openUrl(uri).catch((error) => reportError(errorMessage(error)));
+          void openUrl(openableUrl(uri)).catch((error) =>
+            reportError(errorMessage(error)),
+          );
         },
         hover: (_event, uri) => {
           this.host.title = uri;
@@ -388,7 +391,9 @@ export class TerminalRuntime {
       new WebLinksAddon((event, uri) => {
         if (!(event.ctrlKey || event.metaKey)) return;
         if (/^https?:\/\//i.test(uri))
-          void openUrl(uri).catch((error) => reportError(errorMessage(error)));
+          void openUrl(openableUrl(uri)).catch((error) =>
+            reportError(errorMessage(error)),
+          );
       }),
     );
     classifyTerminalInput(this.terminal, (data, human) =>

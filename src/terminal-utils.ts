@@ -15,6 +15,12 @@ export function sanitizePaste(text: string): string {
   return text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
 }
 
+/** The opener scope matches `http://*` and `https://*` case-sensitively, but
+ * a URL scheme is case-insensitive, so `HTTP://` is opened as `http://`. */
+export function openableUrl(uri: string): string {
+  return uri.replace(/^https?(?=:\/\/)/i, (scheme) => scheme.toLowerCase());
+}
+
 /** The directory of a `file://localhost/...` OSC 7 report (Lomi's shell integration); anything else is untrusted. */
 export function osc7Directory(
   value: string,
