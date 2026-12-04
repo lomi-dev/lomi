@@ -1805,11 +1805,13 @@ export function useAgentControlBridge(
                   Date.now() >= Number(action.notAfterMillis)
                 )
                   throw new Error("DEADLINE_EXCEEDED");
+                // Agent reads and edits accept only tabs with the project root.
                 let next = openFileTab(
                   before,
                   action.workspaceId,
                   project.path,
                   action.relativePath,
+                  true,
                 );
                 next = {
                   ...next,

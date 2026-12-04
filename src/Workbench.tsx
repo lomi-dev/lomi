@@ -113,6 +113,7 @@ import {
   updateBrowser,
   addWorkspace,
   filesInTab,
+  findFileTab,
   fileTabs,
   layoutPanes,
   updateFilePosition,
@@ -4378,15 +4379,11 @@ export default function Workbench() {
           .flatMap((project) => project.workspaces)
           .find((candidate) => candidate.id === workspace.id)?.activeTabId;
         const opened = openFileTab(state, workspace.id, root, normalized);
-        const file = match
-          ? opened.projects
-              .flatMap((project) => project.workspaces)
-              .find((candidate) => candidate.id === workspace.id)
-              ?.tabs.flatMap(filesInTab)
-              .find(
-                (file) => file.root === root && file.relative === normalized,
-              )
-          : undefined;
+        const target = opened.projects
+          .flatMap((project) => project.workspaces)
+          .find((candidate) => candidate.id === workspace.id);
+        const file =
+          match && target ? findFileTab(target, root, normalized) : undefined;
         const next = file
           ? updateFilePreviewView(opened, file.id, "editor")
           : opened;
@@ -4398,11 +4395,10 @@ export default function Workbench() {
             }));
       });
       if (match && request === fileOpenRequest.current) {
-        const file = currentSession.current?.projects
+        const target = currentSession.current?.projects
           .flatMap((project) => project.workspaces)
-          .find((candidate) => candidate.id === workspace.id)
-          ?.tabs.flatMap(filesInTab)
-          .find((file) => file.root === root && file.relative === normalized);
+          .find((candidate) => candidate.id === workspace.id);
+        const file = target && findFileTab(target, root, normalized);
         if (file) {
           const document = await openEditorDocument(file);
           if (
