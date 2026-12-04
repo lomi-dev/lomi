@@ -1566,6 +1566,32 @@ mod local_runtime_tests {
     }
 
     #[test]
+    fn a_pane_one_cell_high_or_wide_runs_at_the_smallest_size() {
+        // A large font in a low pane fits one row, but lomi-terminal needs two.
+        let terminal = start_shell(Terminals::default(), None, 80, 1);
+        let (id, epoch) = terminal.terminals.session_ids("local-terminal").unwrap();
+        let state = terminal.terminals.service().state(id, epoch).unwrap();
+        assert_eq!((state.cols, state.rows), (80, 2));
+        let (rows, cols) = size(1, 24).unwrap();
+        terminal
+            .terminals
+            .get("local-terminal")
+            .unwrap()
+            .resize(rows, cols)
+            .unwrap();
+        terminal
+            .terminals
+            .write("local-terminal", "stty size; exit 0\n")
+            .unwrap();
+        let (bytes, code) = drain(&terminal);
+        let output = String::from_utf8_lossy(&bytes);
+        assert!(output.contains("24 2"), "{output}");
+        // The raised size is this app's own, not one another device set.
+        assert!(!output.contains("<size"), "{output}");
+        assert_eq!(code, Some(0));
+    }
+
+    #[test]
     fn only_a_size_another_device_set_is_reported_before_its_output() {
         let terminal = start_local_shell();
         let (rows, cols) = size(101, 41).unwrap();
