@@ -139,6 +139,7 @@ import {
   removeTabs,
   removeWorkspace,
   resizeSplit,
+  restartedPane,
   restoreSession,
   splitPane,
   tabsToClose,
@@ -4323,14 +4324,13 @@ export default function Workbench() {
       let activePaneId = tab.activePaneId;
       const layout = mapLayout(tab.layout, (pane) => {
         if (pane.id !== id) return pane;
-        const added = newPane(
+        const added = restartedPane(
+          pane,
           useProjectDirectory || pane.profileId === ""
             ? project.path
             : pane.cwd,
+          selectedProfileId,
         );
-        if (pane.type === "terminal" && pane.profileId !== undefined)
-          added.profileId = pane.profileId;
-        if (selectedProfileId) added.profileId = selectedProfileId;
         if (sharedHostBackend)
           stageSharedHostCreate(added.id, { kind: "create" });
         if (activePaneId === id) activePaneId = added.id;
