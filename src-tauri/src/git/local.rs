@@ -512,7 +512,8 @@ pub(crate) fn stage(root: &str, paths: &[String], stage: bool) -> Result<(), Str
     } else if has_head {
         vec!["--literal-pathspecs", "restore", "--staged", "--"]
     } else {
-        vec!["--literal-pathspecs", "rm", "--cached", "--"]
+        // Without HEAD, Git refuses edited files unless forced. --cached keeps the file on disk.
+        vec!["--literal-pathspecs", "rm", "--cached", "--force", "--"]
     };
     args.extend(paths.iter().map(String::as_str));
     checked(&root, &args)?;
