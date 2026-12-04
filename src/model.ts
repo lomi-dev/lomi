@@ -373,6 +373,13 @@ export function newProject(
     activeWorkspaceId: workspace.id,
   };
 }
+/** The saved project that `selectProject` opens for a folder. */
+export function projectForPath(
+  projects: Project[],
+  normalized: string,
+): Project | undefined {
+  return projects.find((project) => project.path === normalized);
+}
 export function addWorkspace(
   session: Session,
   path: string,

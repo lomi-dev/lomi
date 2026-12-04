@@ -135,6 +135,7 @@ import {
   openDiffTab,
   openFileTab,
   panes,
+  projectForPath,
   removePane,
   removeTabs,
   removeWorkspace,
@@ -3126,9 +3127,7 @@ export default function Workbench() {
           : await api<string>("validate_directory", { path });
       if (selectionRevision !== projectSelectionRevision.current) return;
       change((state) => {
-        const found = state.projects.find(
-          (project) => project.path === normalized,
-        );
+        const found = projectForPath(state.projects, normalized);
         if (workspaceId) {
           const workspace = found?.workspaces.find(
             (workspace) => workspace.id === workspaceId,
