@@ -18,7 +18,15 @@ pub(super) fn read(root: &str, path: &str, staged: bool) -> Result<FileDiff, Str
     relative(path)?;
     let status = status(root)?.ok_or("This directory is not a Git repository.")?;
     let root = Path::new(&status.root);
-    let change = status.changes.iter().find(|change| change.path == path);
+    // After `git rm --cached`, Git lists the path twice. Use the entry for this side.
+    let change = status.changes.iter().find(|change| {
+        change.path == path
+            && if staged {
+                !matches!(change.index, ' ' | '?')
+            } else {
+                change.worktree != ' '
+            }
+    });
     let untracked = change.is_some_and(|change| change.worktree == '?');
     let conflict = change.is_some_and(|change| {
         change.index == 'U'
