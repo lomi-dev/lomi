@@ -781,7 +781,8 @@ or acronym.
 - Keep terminal pages free of permanent pane toolbars and environment selectors,
   except for the centered terminal title and its maximize/restore control.
   Search, command input, command blocks, and environment selection are shown
-  only when requested through their configurable shortcuts.
+  only when requested through their configurable shortcuts. Unsent command
+  input text lives in the terminal runtime, so it survives a tab switch.
 
 ## Development and validation
 

@@ -109,7 +109,8 @@ function LiveTerminal({
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [regex, setRegex] = useState(false);
   const composer = snapshot.composerOpen;
-  const [command, setCommand] = useState("");
+  const command = snapshot.commandDraft;
+  const setCommand = (text: string) => runtime.setCommandDraft(text);
   const blocks = snapshot.blocksOpen;
   const setBlocks = (open: boolean) => runtime.setView("blocksOpen", open);
 
