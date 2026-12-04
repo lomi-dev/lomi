@@ -436,6 +436,11 @@ function LiveTerminal({
             onChange={(event) => setCommand(event.target.value)}
             onKeyDown={(event) => {
               if (
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229
+              )
+                return;
+              if (
                 actionForEvent(event.nativeEvent, bindings) === "runCommand"
               ) {
                 event.preventDefault();
