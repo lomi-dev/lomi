@@ -184,7 +184,9 @@ export interface ThreadTab {
   customTitle?: string;
   threadId: string | null;
 }
-export const newThreadTab = (title: string = msg("New chat")): ThreadTab => ({
+// The stored title of a chat tab the user has not named.
+export const NEW_CHAT_TITLE = msg("New chat");
+export const newThreadTab = (title: string = NEW_CHAT_TITLE): ThreadTab => ({
   type: "thread",
   id: newId(),
   title,
@@ -1456,7 +1458,7 @@ export function restoreSession(value: unknown, info: AppInfo): Session {
     return {
       type: "thread",
       id: id(node.id),
-      title: string(node.title, "New chat"),
+      title: string(node.title, NEW_CHAT_TITLE),
       threadId: node.threadId,
       ...(typeof node.customTitle === "string"
         ? { customTitle: node.customTitle }
