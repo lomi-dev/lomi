@@ -31,6 +31,23 @@ fn validate_remote(root: &Path, remote: &str) -> Result<(), String> {
     Ok(())
 }
 
+// `git fetch` reads a value that names no remote as a URL or path, and
+// `gh pr checkout` stores a fork's URL this way. A named remote can hold the
+// same URLs, and `protocol.ext.allow=never` covers both. A bare word that
+// names no remote is treated as a deleted remote.
+fn validate_upstream_remote(root: &Path, remote: &str) -> Result<(), String> {
+    if remote == "." || remotes(root)?.iter().any(|name| name == remote) {
+        return Ok(());
+    }
+    if remote.starts_with('-')
+        || remote.chars().any(char::is_control)
+        || !remote.contains(['/', '\\', ':'])
+    {
+        return Err("The upstream remote of this branch is not configured. Set the upstream in a terminal, then try again.".into());
+    }
+    Ok(())
+}
+
 fn one_config_value(bytes: &[u8]) -> Result<String, String> {
     let Some(value) = bytes.strip_suffix(b"\0") else {
         return Err("The configured Git upstream is invalid.".into());
@@ -43,8 +60,10 @@ fn one_config_value(bytes: &[u8]) -> Result<String, String> {
         .map_err(|_| "The configured Git upstream is not valid UTF-8.".into())
 }
 
-fn valid_head_reference(reference: &str) -> bool {
-    reference.starts_with("refs/heads/")
+// Any single full ref, not only `refs/heads/`: `gh pr checkout` tracks
+// `refs/pull/<n>/head`. The checks keep it one ref, never a refspec or glob.
+fn valid_upstream_reference(reference: &str) -> bool {
+    reference.starts_with("refs/")
         && reference.len() <= 1024
         && !reference.ends_with('/')
         && !reference.contains("..")
@@ -77,11 +96,9 @@ fn tracking_target(root: &Path) -> Result<(String, String), String> {
         root,
         &["config", "--null", "--get-all", &merge_key],
     )?)?;
-    if remote != "." {
-        validate_remote(root, &remote)?;
-    }
-    if !valid_head_reference(&reference) {
-        return Err("The configured Git upstream is not a single branch.".into());
+    validate_upstream_remote(root, &remote)?;
+    if !valid_upstream_reference(&reference) {
+        return Err("The configured Git upstream is not a single reference.".into());
     }
     Ok((remote, reference))
 }
@@ -1256,6 +1273,94 @@ mod tests {
             String::from_utf8_lossy(&remote_head).trim(),
             String::from_utf8_lossy(&local_head).trim()
         );
+    }
+
+    // The two upstreams `gh pr checkout` writes for a pull request from a fork:
+    // the fork's URL with its branch, or `origin` with `refs/pull/<n>/head`.
+    #[test]
+    fn pull_follows_gh_pr_checkout_upstreams() {
+        for (url_remote, rebase) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (remote, source, client) = pull_pair();
+            let fork = tempfile::tempdir().unwrap();
+            checked(fork.path(), &["init", "--bare", "-b", "main"]);
+            let fork_url = root_text(fork.path());
+            checked(source.path(), &["switch", "-c", "feature"]);
+            fs::write(source.path().join("pr.txt"), "first\n").unwrap();
+            stage(root_text(source.path()), &["pr.txt".into()], true).unwrap();
+            commit(root_text(source.path()), "pr commit 1").unwrap();
+            checked(source.path(), &["push", "--", fork_url, "feature"]);
+            checked(source.path(), &["push", "origin", "HEAD:refs/pull/7/head"]);
+
+            let (upstream_remote, upstream_ref) = if url_remote {
+                (fork_url, "refs/heads/feature")
+            } else {
+                ("origin", "refs/pull/7/head")
+            };
+            let fetch_spec = format!("{upstream_ref}:feature");
+            checked(
+                client.path(),
+                &["fetch", "--", upstream_remote, &fetch_spec],
+            );
+            checked(client.path(), &["switch", "feature"]);
+            checked(
+                client.path(),
+                &["config", "branch.feature.remote", upstream_remote],
+            );
+            checked(
+                client.path(),
+                &["config", "branch.feature.merge", upstream_ref],
+            );
+
+            fs::write(source.path().join("pr.txt"), "second\n").unwrap();
+            stage(root_text(source.path()), &["pr.txt".into()], true).unwrap();
+            commit(root_text(source.path()), "pr commit 2").unwrap();
+            checked(source.path(), &["push", "--", fork_url, "feature"]);
+            checked(source.path(), &["push", "origin", "HEAD:refs/pull/7/head"]);
+
+            pull(root_text(client.path()), rebase).unwrap();
+            assert_eq!(
+                fs::read_to_string(client.path().join("pr.txt")).unwrap(),
+                "second\n",
+                "url_remote={url_remote} rebase={rebase}"
+            );
+            assert_eq!(
+                checked(client.path(), &["rev-parse", "HEAD"]),
+                checked(source.path(), &["rev-parse", "HEAD"])
+            );
+            drop(remote);
+        }
+    }
+
+    #[test]
+    fn pull_refuses_unsafe_or_missing_upstreams_with_their_reason() {
+        let (_remote, _source, client) = pull_pair();
+        let set = |remote: &str, reference: &str| {
+            checked(client.path(), &["config", "branch.main.remote", remote]);
+            checked(client.path(), &["config", "branch.main.merge", reference]);
+            pull(root_text(client.path()), false).unwrap_err()
+        };
+        assert!(set("gone", "refs/heads/main").contains("upstream remote"));
+        assert!(set("-gone/x", "refs/heads/main").contains("upstream remote"));
+        #[cfg(unix)]
+        {
+            let marker = client.path().join(".git/ext-ran");
+            let url = format!("ext::sh -c touch% {}", marker.display());
+            let error = set(&url, "refs/heads/main");
+            assert!(error.contains("not allowed"), "{error}");
+            assert!(!marker.exists());
+        }
+        for reference in [
+            "main",
+            "refs/heads/*",
+            "refs/heads/main:refs/heads/x",
+            "+refs/heads/main",
+            "refs/heads/../main",
+        ] {
+            assert!(
+                set("origin", reference).contains("not a single reference"),
+                "{reference}"
+            );
+        }
     }
 
     fn pull_pair() -> (tempfile::TempDir, tempfile::TempDir, tempfile::TempDir) {
