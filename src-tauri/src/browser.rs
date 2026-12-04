@@ -111,6 +111,96 @@ fn admit_download(
     Ok(target)
 }
 
+fn end_downloads(targets: &[std::path::PathBuf]) {
+    if let Ok(mut pending) = DOWNLOAD_WRITES.get_or_init(Mutex::default).lock() {
+        for target in targets {
+            pending.remove(target);
+        }
+    }
+}
+
+#[derive(Default)]
+struct UrlDownloads {
+    running: usize,
+    refused: usize,
+    targets: Vec<std::path::PathBuf>,
+}
+
+#[derive(Default)]
+struct PageDownloads(HashMap<tauri::Url, UrlDownloads>);
+
+impl PageDownloads {
+    fn started(&mut self, url: tauri::Url, target: std::path::PathBuf) {
+        let downloads = self.0.entry(url).or_default();
+        downloads.running += 1;
+        downloads.targets.push(target);
+    }
+
+    // A refused download can also end with a failure. Count it, so it does not
+    // end a running download of the same URL. Some refused downloads send no end
+    // event, so counts without a running download are dropped when there are many.
+    fn refused(&mut self, url: tauri::Url) {
+        if self.0.len() >= 128 && !self.0.contains_key(&url) {
+            self.0.retain(|_, downloads| downloads.running > 0);
+        }
+        self.0.entry(url).or_default().refused += 1;
+    }
+
+    // The end event has no path on macOS or after a failure, and the Windows path
+    // is not the canonical target. Without a path, downloads of one URL look the
+    // same, so their admissions stay until the last one ends.
+    fn finished(
+        &mut self,
+        url: &tauri::Url,
+        path: Option<std::path::PathBuf>,
+        success: bool,
+    ) -> Option<std::path::PathBuf> {
+        let downloads = match self.0.get_mut(url) {
+            Some(downloads) if !success && downloads.refused > 0 => {
+                downloads.refused -= 1;
+                if downloads.running == 0 && downloads.refused == 0 {
+                    self.0.remove(url);
+                }
+                return None;
+            }
+            Some(downloads) if downloads.running > 0 => downloads,
+            _ => {
+                if let Some(path) = &path {
+                    end_downloads(std::slice::from_ref(path));
+                }
+                return path;
+            }
+        };
+        downloads.running -= 1;
+        let mut ended = Vec::new();
+        let reported = path.as_ref().and_then(|path| {
+            downloads
+                .targets
+                .iter()
+                .position(|target| dunce::simplified(target) == dunce::simplified(path))
+        });
+        let target = match reported {
+            Some(index) => {
+                ended.push(downloads.targets.remove(index));
+                path
+            }
+            None => {
+                let target = downloads.targets.first().cloned();
+                if !downloads.targets.is_empty() {
+                    downloads.targets.rotate_left(1);
+                }
+                path.or(target)
+            }
+        };
+        if downloads.running == 0 {
+            ended.append(&mut downloads.targets);
+            self.0.remove(url);
+        }
+        end_downloads(&ended);
+        target.map(|target| dunce::simplified(&target).to_owned())
+    }
+}
+
 #[derive(Default)]
 pub struct Browsers {
     creation: tauri::async_runtime::Mutex<()>,
@@ -422,6 +512,7 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
     let title_id = id.clone();
     let load_id = id.clone();
     let download_id = id.clone();
+    let downloads = Mutex::new(PageDownloads::default());
     #[cfg(unix)]
     let navigation_control = control.clone();
     #[cfg(unix)]
@@ -515,7 +606,7 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
                 return false;
             }
             match event {
-                DownloadEvent::Requested { destination, .. } => {
+                DownloadEvent::Requested { url, destination } => {
                     let admitted = match (
                         webview.app_handle().path().download_dir(),
                         destination.file_name(),
@@ -526,6 +617,9 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
                     *destination = match admitted {
                         Ok(target) => target,
                         Err(message) => {
+                            if let Ok(mut downloads) = downloads.lock() {
+                                downloads.refused(url);
+                            }
                             if let Some(message) = message {
                                 update(webview.app_handle(), &download_id, |page| {
                                     page.download = message
@@ -534,19 +628,20 @@ async fn create(window: &Window, slot: &Slot) -> Result<Webview, String> {
                             return false;
                         }
                     };
+                    if let Ok(mut downloads) = downloads.lock() {
+                        downloads.started(url, destination.clone());
+                    }
                     update(webview.app_handle(), &download_id, |page| {
                         page.download = "Downloading…".into();
                     });
                 }
-                DownloadEvent::Finished { path, success, .. } => {
-                    if let Some(path) = &path {
-                        if success {
-                            mark_downloaded(path);
-                        }
-                        if let Ok(mut pending) = DOWNLOAD_WRITES.get_or_init(Mutex::default).lock()
-                        {
-                            pending.remove(path);
-                        }
+                DownloadEvent::Finished { url, path, success } => {
+                    let path = match downloads.lock() {
+                        Ok(mut downloads) => downloads.finished(&url, path, success),
+                        Err(_) => path,
+                    };
+                    if let Some(path) = path.as_ref().filter(|_| success) {
+                        mark_downloaded(path);
                     }
                     update(webview.app_handle(), &download_id, |page| {
                         page.download = if success {
