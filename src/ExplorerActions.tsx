@@ -14,6 +14,7 @@ import {
   parentPath,
   repositoryForPath,
   gitFilePath,
+  shortcutLetter,
 } from "./explorer-model";
 import type { FileOperation } from "./explorer-model";
 import ContextMenu from "./ContextMenu";
@@ -229,7 +230,8 @@ export function useExplorerActions(props: Props) {
     const fileMod = macOS
       ? event.metaKey && !event.ctrlKey
       : event.ctrlKey && !event.metaKey;
-    const clipboardKey = ["x", "c", "v"].includes(event.key.toLowerCase());
+    const letter = shortcutLetter(event);
+    const clipboardKey = ["x", "c", "v"].includes(letter);
     if (
       clipboardKey &&
       (event.ctrlKey || event.metaKey) &&
@@ -257,10 +259,10 @@ export function useExplorerActions(props: Props) {
     if (macOS && event.key === "Backspace" && event.metaKey)
       action = () => ask(entry, event.altKey ? "delete" : "trash");
     if (fileMod && !event.altKey && !event.shiftKey && clipboardKeys) {
-      if (event.key.toLowerCase() === "x") action = () => copy(entry, true);
-      if (event.key.toLowerCase() === "c") action = () => copy(entry, false);
-      if (event.key.toLowerCase() === "v") action = () => paste(entry);
-      if (event.key.toLowerCase() === "d" && entry.relativePath)
+      if (letter === "x") action = () => copy(entry, true);
+      if (letter === "c") action = () => copy(entry, false);
+      if (letter === "v") action = () => paste(entry);
+      if (letter === "d" && entry.relativePath)
         action = () =>
           run(() => operate(entry.relativePath, { kind: "duplicate" }));
     }
