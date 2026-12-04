@@ -233,6 +233,11 @@ export default function SettingsNavigation({
             setActiveResult(0);
           }}
           onKeyDown={(event) => {
+            if (
+              event.nativeEvent.isComposing ||
+              event.nativeEvent.keyCode === 229
+            )
+              return;
             if (event.key === "Escape" && searching) {
               event.preventDefault();
               event.stopPropagation();
