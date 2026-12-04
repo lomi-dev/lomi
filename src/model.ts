@@ -351,6 +351,31 @@ export function newTab(
     activePaneId: terminals[0].id,
   };
 }
+/** A terminal tab with one named pane and fixed IDs, as Agent Control
+ * creates it. The pane carries the tab's name, so the tab strip and the
+ * workspace list show the same name. */
+export function newNamedTerminalTab(tab: {
+  id: string;
+  paneId: string;
+  cwd: string;
+  profileId: string;
+  title: string;
+}): TerminalTab {
+  return {
+    type: "terminal",
+    id: tab.id,
+    title: tab.title,
+    customTitle: tab.title,
+    profileId: tab.profileId,
+    activePaneId: tab.paneId,
+    layout: {
+      type: "terminal",
+      id: tab.paneId,
+      cwd: tab.cwd,
+      customTitle: tab.title,
+    },
+  };
+}
 export function newWorkspace(
   cwd: string,
   profileId: string,
