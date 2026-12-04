@@ -1696,6 +1696,7 @@ export function useAgentControlBridge(
                         prepared.root,
                         action.view.relativePath,
                         action.view.staged,
+                        true,
                       )
                     : openCommitTab(
                         before,
@@ -1703,6 +1704,7 @@ export function useAgentControlBridge(
                         prepared.root,
                         action.view.commit,
                         action.view.commit.slice(0, 7),
+                        true,
                       );
                 const project = next.projects.find(
                   (p) => p.id === command.projectId,
