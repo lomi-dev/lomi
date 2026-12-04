@@ -75,6 +75,10 @@ export default function ThemeEditor({
       blockApplicationClose(() => {
         if (!closing.current.dirty && !closing.current.busy) return false;
         if (!closing.current.busy) setDiscard(true);
+        // Settings stays mounted while closed: show the editor and its prompt.
+        void api("open_settings").catch((error) =>
+          setError(errorMessage(error)),
+        );
         return true;
       }),
     [],
