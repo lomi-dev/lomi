@@ -1,12 +1,17 @@
 const fenceOpen = /^ {0,3}(`{3,}|~{3,})/;
 // Lines that may continue a list, quote, table or indented block after a blank line.
 const continuation = /^(?:[-*+]\s|\d+[.)]\s|>|\||\s{2,}|\t)/;
+// Also matches inside quotes and lists, where definitions are valid too.
+const definition = /^[\s>*+\-\d.)]*\[(?:\\.|[^\[\]\\])+\]:/;
 
 /**
  * Splits markdown at top-level blank lines so settled blocks can be memoized.
  * Separators stay attached to the preceding block: `splitBlocks(t).join("") === t`.
+ * Finished text that defines a link reference or footnote stays in one block,
+ * because the definition applies to all of it. Streaming text is always split,
+ * so a delta never re-parses the whole reply.
  */
-export function splitBlocks(text: string): string[] {
+export function splitBlocks(text: string, streaming = false): string[] {
   const lines = text.split(/(?<=\n)/);
   const blocks: string[] = [];
   let start = 0;
@@ -29,6 +34,7 @@ export function splitBlocks(text: string): string[] {
       !(open[1][0] === "`" && body.slice(open[0].length).includes("`"))
     )
       fence = { char: open[1][0], length: open[1].length };
+    else if (!streaming && definition.test(body)) return [text];
     if (body.trim() || i === lines.length - 1) continue;
     let next = i + 1;
     let blanks = 0;
