@@ -33,6 +33,21 @@ export function docToText(doc: DocNode): string {
   return (doc.content ?? []).map(inlineText).join("\n");
 }
 
+/** Offset in `docToText(doc)` where the last pill ends; 0 without pills. */
+export function lastPillEnd(doc: DocNode): number {
+  let offset = 0;
+  let end = 0;
+  (doc.content ?? []).forEach((paragraph, i) => {
+    if (i) offset++;
+    for (const node of paragraph.content ?? []) {
+      offset += inlineText(node).length;
+      if (node.type === "fileMention" || node.type === "slashCommand")
+        end = offset;
+    }
+  });
+  return end;
+}
+
 /** Plain-text document: one paragraph per line, no pills. */
 export function textToDoc(text: string): DocNode {
   return {
