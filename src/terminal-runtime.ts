@@ -1225,6 +1225,12 @@ export class TerminalRuntime {
             accountLabel: started.accountLabel ?? null,
           });
         directoryListener(this.paneId, cwd);
+        // A fit during the start resized only xterm: the shell still has the start size.
+        if (
+          !this.foreign &&
+          (size.cols !== this.terminal.cols || size.rows !== this.terminal.rows)
+        )
+          this.forceResize = true;
         this.scheduleFit();
       } catch (error) {
         this.update({ status: "error", error: errorMessage(error) });
