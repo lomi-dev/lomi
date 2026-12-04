@@ -88,11 +88,35 @@ pub(crate) fn safe_mutation_environment_name(name: &std::ffi::OsStr) -> bool {
         && key != "LD_PRELOAD"
 }
 
+// Hooks write their normal output to stderr, so a passing hook may print more
+// than the limit. Stderr only feeds error messages: keep its last `limit`
+// bytes and keep reading, so Git runs on and the deadline still bounds it.
+fn retain_tail(output: &mut Vec<u8>, bytes: &[u8], limit: usize) {
+    output.extend_from_slice(bytes);
+    if output.len() > limit {
+        output.drain(..output.len() - limit);
+    }
+}
+
 #[cfg(windows)]
 fn read_limited<R: Read>(reader: R, limit: usize) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     reader.take((limit + 1) as u64).read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+#[cfg(windows)]
+fn read_tail<R: Read>(mut reader: R, limit: usize) -> std::io::Result<Vec<u8>> {
+    let mut output = Vec::new();
+    let mut bytes = [0; 8192];
+    loop {
+        match reader.read(&mut bytes) {
+            Ok(0) => return Ok(output),
+            Ok(count) => retain_tail(&mut output, &bytes[..count], limit),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 fn run_mutation_command(command: &mut Command, deadline: Duration) -> Result<Output, String> {
@@ -155,6 +179,7 @@ fn drain_nonblocking<R: Read>(
     output: &mut Vec<u8>,
     limit: usize,
     retain: bool,
+    keep_tail: bool,
 ) -> Result<bool, &'static str> {
     use std::io::ErrorKind;
     let mut bytes = [0; 8192];
@@ -162,7 +187,9 @@ fn drain_nonblocking<R: Read>(
         match stream.read(&mut bytes) {
             Ok(0) => return Ok(true),
             Ok(count) => {
-                if retain {
+                if retain && keep_tail {
+                    retain_tail(output, &bytes[..count], limit);
+                } else if retain {
                     if output.len() + count > limit {
                         return Err("Git output exceeded its safety limit");
                     }
@@ -213,6 +240,7 @@ fn run_mutation_command_unix(
                 &mut stdout_bytes,
                 MUTATION_STDOUT_LIMIT,
                 retain,
+                false,
             ) {
                 Ok(done) => stdout_done = done,
                 Err(reason) => {
@@ -226,6 +254,7 @@ fn run_mutation_command_unix(
                 &mut stderr_bytes,
                 MUTATION_STDERR_LIMIT,
                 retain,
+                true,
             ) {
                 Ok(done) => stderr_done = done,
                 Err(reason) => {
@@ -282,7 +311,7 @@ fn run_mutation_command_windows(
         read_limited(stdout, MUTATION_STDOUT_LIMIT)
     }));
     let mut stderr_reader = Some(thread::spawn(move || {
-        read_limited(stderr, MUTATION_STDERR_LIMIT)
+        read_tail(stderr, MUTATION_STDERR_LIMIT)
     }));
     let started = Instant::now();
     let mut exited_at = None;
