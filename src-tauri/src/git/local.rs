@@ -1301,6 +1301,26 @@ mod tests {
     }
 
     #[test]
+    fn pull_without_upstream_explains_the_missing_upstream() {
+        let (_remote, _source, client) = pull_pair();
+        let root = root_text(client.path());
+        let message = "Check out a branch with a configured upstream before pulling.";
+        checked(client.path(), &["switch", "-c", "feature"]);
+        assert_eq!(pull(root, false).unwrap_err(), message);
+        assert_eq!(pull(root, true).unwrap_err(), message);
+        checked(client.path(), &["switch", "--detach", "main"]);
+        assert_eq!(pull(root, false).unwrap_err(), message);
+
+        checked(client.path(), &["switch", "main"]);
+        let config = client.path().join(".git/config");
+        let mut text = fs::read_to_string(&config).unwrap();
+        text.push_str("[broken\n");
+        fs::write(&config, text).unwrap();
+        let error = pull(root, false).unwrap_err();
+        assert!(error.contains("bad config line"), "{error}");
+    }
+
+    #[test]
     fn pull_merge_and_rebase_preserve_ignored_and_untracked_collisions() {
         for rebase in [false, true] {
             let (_remote, source, client) = pull_pair();
