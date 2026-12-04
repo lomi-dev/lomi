@@ -131,6 +131,8 @@ export async function pauseEditorFileOperations() {
       resume?.();
     } finally {
       fileOperationFence = false;
+      // Tabs that could not open during the operation retry now.
+      notify();
     }
   };
 }

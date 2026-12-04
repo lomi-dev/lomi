@@ -16,7 +16,13 @@ import {
   type FilePreviewView,
 } from "./model";
 import { errorMessage } from "./api";
-import { loadedEditor, openEditorDocument } from "./editor-service";
+import {
+  editorFileOperationsPaused,
+  editorRevision,
+  loadedEditor,
+  openEditorDocument,
+  subscribeEditors,
+} from "./editor-service";
 import type { EditorDocument } from "./editor-runtime";
 import { useKeybindings } from "./KeybindingsProvider";
 import { useEditorPreferences } from "./EditorPreferencesProvider";
@@ -66,21 +72,39 @@ function TextFileEditor(props: Props) {
   const [document, setDocument] = useState(() => loadedEditor(props.tab));
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [busyRevision, setBusyRevision] = useState<number>();
   useEffect(() => {
     if (!ready) return;
     let current = true;
     setError("");
+    setBusyRevision(undefined);
     void openEditorDocument(props.tab)
       .then((document) => {
         if (current) setDocument(document);
       })
       .catch((error) => {
-        if (current) setError(errorMessage(error));
+        if (!current) return;
+        const message = errorMessage(error);
+        if (message !== "TARGET_BUSY") setError(message);
+        else {
+          setError(t("Wait for the current file operation to finish."));
+          setBusyRevision(editorRevision());
+        }
       });
     return () => {
       current = false;
     };
   }, [props.tab.id, props.tab.root, props.tab.relative, attempt, ready]);
+  useEffect(() => {
+    if (busyRevision === undefined) return;
+    // Open again once a paused file operation, such as Git Pull, ends.
+    const retry = () => {
+      if (editorRevision() !== busyRevision && !editorFileOperationsPaused())
+        setAttempt((value) => value + 1);
+    };
+    retry();
+    return subscribeEditors(retry);
+  }, [busyRevision]);
   if (!document)
     return (
       <div className="empty-message editor-loading" role="status">
