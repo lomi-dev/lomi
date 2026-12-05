@@ -613,6 +613,7 @@ export default function Workspaces({
                         unreadPanes.has(entry.item.id)
                       }
                       generating={entry.generating}
+                      remote
                       active={entry.active}
                       onSelect={() => onRemoteItem?.(entry, "select")}
                       onReveal={() => onRemoteItem?.(entry, "reveal")}
@@ -831,6 +832,7 @@ function WorkspaceOpenItem({
   activity,
   unread,
   generating,
+  remote,
   active,
   onSelect,
   onReveal,
@@ -845,6 +847,8 @@ function WorkspaceOpenItem({
   unread: boolean;
   /** A remote chat turn is running on the Host. */
   generating?: boolean;
+  /** A pane of a Host workspace: its screen carries no prompt marks. */
+  remote?: boolean;
   active: boolean;
   onSelect: () => void;
   onReveal: () => void;
@@ -864,11 +868,15 @@ function WorkspaceOpenItem({
   const title =
     item.type === "terminal"
       ? (item.customTitle ??
-        cliTerminalDisplayTitle(
-          snapshot?.title,
-          snapshot?.foregroundProgram,
-          agent,
-        ) ??
+        // A Host pane cannot tell a shell prompt's window title from a program's, so only
+        // a CLI the Host detected names it; otherwise it is numbered like a local shell.
+        (remote && !agent
+          ? null
+          : cliTerminalDisplayTitle(
+              snapshot?.title,
+              snapshot?.foregroundProgram,
+              agent,
+            )) ??
         t("Terminal {number}", { number: (terminalIndex ?? 0) + 1 }))
       : tabTitle(item);
   const ownerTabTitle = tabTitle(ownerTab);
