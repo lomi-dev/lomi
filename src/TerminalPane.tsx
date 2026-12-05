@@ -49,6 +49,16 @@ interface Props {
   sharedHost?: SharedHostTerminalBinding;
 }
 
+const subscribeWindowFocus = (change: () => void) => {
+  window.addEventListener("focus", change);
+  window.addEventListener("blur", change);
+  return () => {
+    window.removeEventListener("focus", change);
+    window.removeEventListener("blur", change);
+  };
+};
+const windowHasFocus = () => document.hasFocus();
+
 export default function TerminalPane(props: Props) {
   const { t } = useT();
   const { bindings } = useKeybindings();
@@ -87,11 +97,17 @@ function LiveTerminal({
     terminalFor(pane, profile, undefined, undefined, sharedHost),
   );
   runtime.configureSharedHostBinding(sharedHost);
+  const windowFocused = useSyncExternalStore(
+    subscribeWindowFocus,
+    windowHasFocus,
+  );
   useEffect(() => {
-    runtime.setSharedHostFocused(active);
+    // Only the pane being typed in holds the Host's control lease: a window in the
+    // background gives it back, so another device (the web) can type in that terminal.
+    runtime.setSharedHostFocused(active && windowFocused);
     // An unmounted pane (another tab or workspace) gives its Host control lease back.
     return () => runtime.setSharedHostFocused(false);
-  }, [active, runtime]);
+  }, [active, windowFocused, runtime]);
   const snapshot = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot);
   const terminalAgents = useSyncExternalStore(
     subscribeTerminalAgents,
