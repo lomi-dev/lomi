@@ -542,7 +542,7 @@ pub fn run() {
                 shared_host::shared_host_workspace_bindings,
                 shared_host::shared_host_set_workspace_sharing,
                 shared_host::shared_host_detach_view,
-                shared_host::shared_host_unshown_terminals,
+                shared_host::shared_host_layout,
                 shared_host::shared_host_running,
                 shared_host::shared_host_sign_in,
                 shared_host::shared_host_stop_all,

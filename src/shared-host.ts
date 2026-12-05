@@ -10,6 +10,7 @@ import type {
   WorkspaceContextContract,
 } from "../../lomi-remote/packages/remote-contracts/generated/index.js";
 import { validateShape } from "@lomi/remote-contracts";
+import type { HostLayoutTab, SharedTerminal } from "./shared-layout.ts";
 import type { LocalResult as LocalResultContract } from "../../lomi-remote/packages/remote-contracts/generated/local-response.js";
 import type {
   LocalAuthProvider,
@@ -263,22 +264,26 @@ export function sharedHostRunning() {
   return api<boolean>("shared_host_running");
 }
 
-export type UnshownHostTerminal = {
-  sessionId: string;
-  sessionEpoch: string;
-  name: string;
-};
-/** Terminals of a shared workspace that another device opened and no tab here shows. */
-export function sharedHostUnshownTerminals(workspaceId: string) {
-  return api<UnshownHostTerminal[]>("shared_host_unshown_terminals", {
-    workspaceId,
-  });
+export type {
+  HostLayoutNode,
+  HostLayoutTab,
+  SharedTerminal,
+} from "./shared-layout.ts";
+export {
+  hostLayoutSignature,
+  hostTabEntries,
+  layoutSignature,
+  localTabEntries,
+} from "./shared-layout.ts";
+/** The Host's tabs of a shared workspace (only live sessions count). */
+export function sharedHostLayout(workspaceId: string) {
+  return api<HostLayoutTab[]>("shared_host_layout", { workspaceId });
 }
 
 export function setSharedHostWorkspaceSharing(
   workspaceId: string,
   shared: boolean,
-  terminals: string[] = [],
+  terminals: SharedTerminal[] = [],
 ) {
   return api<SharedHostWorkspaceSummary>("shared_host_set_workspace_sharing", {
     workspaceId,
@@ -644,12 +649,15 @@ export function sharedHostRpc<Method extends RpcMethod>(
 export async function sharedHostRawRpc(
   call: RpcCall,
   events?: Channel<SharedHostEvent>,
+  /** The Host workspace ID, for calls (chat tabs) that carry no workspace context. */
+  workspaceId?: string,
 ): Promise<RpcResponseContract> {
   const request: RpcRequestContract = {
     v: 2,
     type: "request",
     requestId: crypto.randomUUID(),
     timeoutMs: 30_000,
+    ...(workspaceId ? { workspaceId } : {}),
     call,
   };
   const eventChannel = events ?? new Channel<SharedHostEvent>();
@@ -665,4 +673,29 @@ export async function sharedHostRawRpc(
   if (response.type === "result" && response.result.method !== call.method)
     throw new Error("Local host returned an unexpected response.");
   return response;
+}
+
+export type HostChatTab = { tabId: string; threadId: string | null };
+type ChatTabCall = Extract<RpcCall, { method: `chat.tab${string}` }>;
+
+/** Runs a `chat.tabs.list` / `chat.tab.*` call on the embedded Host; every answer is the full
+ * tab list. A refusal throws an error whose message is the Host's error code. */
+export async function sharedHostChatTabs(
+  workspaceId: string,
+  call: ChatTabCall,
+): Promise<HostChatTab[]> {
+  const response = await sharedHostRawRpc(call, undefined, workspaceId);
+  if (response.type === "error") throw new Error(response.error.code);
+  const result = response.result;
+  if (
+    result.method !== "chat.tabs.list" &&
+    result.method !== "chat.tab.open" &&
+    result.method !== "chat.tab.bind" &&
+    result.method !== "chat.tab.close"
+  )
+    throw new Error("Local host returned an unexpected response.");
+  return result.params.tabs.map((tab) => ({
+    tabId: tab.tabId,
+    threadId: tab.threadId ?? null,
+  }));
 }

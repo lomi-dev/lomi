@@ -378,11 +378,12 @@ impl Terminals {
         self.service.clone()
     }
 
-    /// Whether a tab of this app shows `session` (Host terminals opened elsewhere do not).
-    pub(crate) fn shows(&self, session: TerminalSessionId) -> bool {
-        self.sessions
-            .lock()
-            .is_ok_and(|sessions| sessions.values().any(|s| s.id == session))
+    /// The frontend id of the terminal showing this session here.
+    pub(crate) fn frontend_id(&self, session: TerminalSessionId) -> Option<String> {
+        let sessions = self.sessions.lock().ok()?;
+        sessions
+            .iter()
+            .find_map(|(id, s)| (s.id == session).then(|| id.clone()))
     }
 
     /// Whether the shared service still runs this session (any device may show it).

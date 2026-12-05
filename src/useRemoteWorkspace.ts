@@ -415,27 +415,51 @@ export function useRemoteWorkspace(target: RemoteTarget | undefined) {
     move(paneId: string, targetPaneId: string, side: TabDropSide) {
       const source = pane(paneId);
       const target = pane(targetPaneId);
-      if (
-        !source ||
-        !target ||
-        source.tabId !== target.tabId ||
-        (side !== "left" && side !== "right")
-      ) {
-        setMessage(
-          t("This shared terminal move does not fit a horizontal split."),
-        );
-        return;
-      }
+      if (!source || !target || paneId === targetPaneId) return;
       void act(
         {
           kind: "move",
           paneId,
           tabId: source.tabId,
+          targetTabId: target.tabId,
           targetPaneId,
-          placement: side === "left" ? "before" : "after",
+          placement: side === "left" || side === "top" ? "before" : "after",
+          axis: side === "top" || side === "bottom" ? "vertical" : "horizontal",
         },
         t("Move active panel"),
       );
+    },
+    /** Moves every terminal of tab `tabId` into tab `targetTabId`, beside its active pane. */
+    async merge(tabId: string, targetTabId: string, side: TabDropSide) {
+      const moving = panes.current.filter((entry) => entry.tabId === tabId);
+      const target = workspaceRef.current?.tabs.find(
+        (tab) => tab.id === targetTabId,
+      );
+      let anchor =
+        (target?.type === "terminal" && target.activePaneId) ||
+        panes.current.find((entry) => entry.tabId === targetTabId)?.paneId;
+      if (!anchor || tabId === targetTabId) return;
+      const axis =
+        side === "top" || side === "bottom" ? "vertical" : "horizontal";
+      for (const [index, entry] of moving.entries()) {
+        await act(
+          {
+            kind: "move",
+            paneId: entry.paneId,
+            tabId,
+            targetTabId,
+            targetPaneId: anchor,
+            // Later panes follow the first one, keeping their order.
+            placement:
+              index === 0 && (side === "left" || side === "top")
+                ? "before"
+                : "after",
+            axis,
+          },
+          t("Move active panel"),
+        );
+        anchor = entry.paneId;
+      }
     },
     selectTab(tabId: string) {
       selectPane(tabId);

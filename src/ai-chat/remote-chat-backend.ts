@@ -58,6 +58,12 @@ const SEND_TIMEOUT_MS = 30_000;
 const STREAM_LINGER_MS = 30_000;
 const ATTACH_WAIT_MS = 1500;
 
+/** The Host answered `chat.tabs.list` as a Host without chat tabs. */
+export const chatTabsUnsupported = (cause: unknown) =>
+  cause instanceof HostChatError &&
+  (cause.code === "INVALID_ARGUMENT" ||
+    cause.code === "UNSUPPORTED_CAPABILITY");
+
 class HostChatError extends Error {
   constructor(
     message: string,
@@ -716,6 +722,25 @@ export class RemoteChatBackend implements ChatBackend {
       window.addEventListener("focus", onFocus);
       input.click();
     });
+  }
+
+  /** `chat.tabs.list` and `chat.tab.*`: every answer is the Host's full tab list. */
+  async chatTabs(
+    method:
+      "chat.tabs.list" | "chat.tab.open" | "chat.tab.bind" | "chat.tab.close",
+    params: { tabId?: string; threadId?: string | null } = {},
+  ): Promise<Array<{ tabId: string; threadId: string | null }>> {
+    const result =
+      method === "chat.tabs.list"
+        ? await this.rpc(method, {})
+        : await this.mutate(method, {
+            operationId: crypto.randomUUID(),
+            ...params,
+          });
+    return (result.tabs as Json[]).map((tab) => ({
+      tabId: tab.tabId,
+      threadId: tab.threadId ?? null,
+    }));
   }
 
   private rpcChannel() {

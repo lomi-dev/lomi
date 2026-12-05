@@ -94,6 +94,33 @@ export const REMOTE_DIFF_TAB = "remote-git-diff";
 export const REMOTE_COMMIT_TAB = "remote-git-commit";
 export const remoteChatTabId = (threadId: string) => `remote-chat:${threadId}`;
 
+/** A chat tab of the Host (`chat.tabs.list`). */
+export type HostChatTab = { tabId: string; threadId: string | null };
+/** The one place mapping Host chat tabs to UI tab ids: a bound tab is named by its thread
+ * (the id survives its first send), a new one by its Host tab id. */
+export const remoteHostChatTabId = (tab: HostChatTab) =>
+  tab.threadId
+    ? remoteChatTabId(tab.threadId)
+    : `${REMOTE_NEW_CHAT_TAB}:${tab.tabId}`;
+export const hostChatTabFor = (tabs: readonly HostChatTab[], id: string) =>
+  tabs.find((tab) => remoteHostChatTabId(tab) === id);
+/** The thread tabs of the Host's chat tabs, in Host order, titled from the directory. */
+export function remoteHostChatTabs(
+  tabs: readonly HostChatTab[],
+  chats: ReadonlyArray<{ threadId: string; title: string }>,
+): ThreadTab[] {
+  return tabs.map((tab) => {
+    const title = chats.find((chat) => chat.threadId === tab.threadId)?.title;
+    return {
+      type: "thread",
+      id: remoteHostChatTabId(tab),
+      title: msg("New chat"),
+      ...(title ? { customTitle: title } : {}),
+      threadId: tab.threadId,
+    };
+  });
+}
+
 /**
  * The tabs a remote workspace shows beside its terminals: the Host's chat threads (minus
  * the ones closed on this device, plus one just created that the directory has not

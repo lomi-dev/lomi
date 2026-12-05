@@ -1,18 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   REMOTE_COMMIT_TAB,
   REMOTE_DIFF_TAB,
   REMOTE_NEW_CHAT_TAB,
   REMOTE_PREVIEW_TAB,
+  hostChatTabFor,
   remoteChatTabId,
+  remoteHostChatTabId,
+  remoteHostChatTabs,
   remoteSideTabs,
+  type HostChatTab,
 } from "./remote-workspace-model";
 import type {
   DirectoryWorkspace,
   HostTunnel,
 } from "../../remote-web/src/core/tunnel";
 import type { WorkspaceContext } from "../../remote-web/src/explorer";
-import { remoteChatBackend } from "./ai-chat/remote-chat-backend";
+import {
+  chatTabsUnsupported,
+  remoteChatBackend,
+} from "./ai-chat/remote-chat-backend";
 import { deleteDraft } from "./ai-chat/thread-runtime";
 import type { CommitTab, DiffTab, ThreadTab } from "./model";
 import { basename } from "./model";
@@ -86,6 +93,11 @@ export function useRemotePanels(
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [created, setCreated] = useState<string>();
   const [newChat, setNewChat] = useState(false);
+  // The Host's chat tabs (undefined until read) and whether this Host keeps none.
+  const [hostChats, setHostChats] = useState<HostChatTab[]>();
+  const [noHostChats, setNoHostChats] = useState(false);
+  // Counts own mutations: a poll that started before one must not overwrite its result.
+  const hostChatEpoch = useRef(0);
 
   // Another workspace starts with no panel state.
   useEffect(
@@ -95,6 +107,8 @@ export function useRemotePanels(
       setClosed(new Set());
       setCreated(undefined);
       setNewChat(false);
+      setHostChats(undefined);
+      setNoHostChats(false);
       setPreview(undefined);
       setDiff(undefined);
       setCommit(undefined);
@@ -155,20 +169,75 @@ export function useRemotePanels(
   }, [chatBackend, hasContext, attempt, tunnel]);
 
   const canReadChat = chatCaps.has("chat.read");
-  const tabs = remoteSideTabs(
-    canReadChat ? (source?.directory?.chats ?? []) : [],
-    closed,
-    {
-      created: canReadChat ? created : undefined,
-      newChat: newChat && canReadChat,
-      preview: preview?.name,
-      diff,
-      commit,
-    },
-  );
+  // Chat tabs follow the Host's list (shared with its other devices) when it keeps one.
+  const hostMode = canReadChat && !noHostChats && !!hostChats;
+  useEffect(() => {
+    if (!chatBackend || !hasContext || !tunnel || !canReadChat || noHostChats)
+      return;
+    let alive = true;
+    const poll = async () => {
+      const epoch = hostChatEpoch.current;
+      try {
+        const list = await chatBackend.chatTabs("chat.tabs.list");
+        if (alive && epoch === hostChatEpoch.current) setHostChats(list);
+      } catch (cause) {
+        if (alive && chatTabsUnsupported(cause)) setNoHostChats(true);
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 3000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [chatBackend, hasContext, attempt, tunnel, canReadChat, noHostChats]);
+  /** Sends one tab change; the Host's answer (or, after a failure, the next poll) is the truth. */
+  const mutateChatTabs = async (
+    method: "chat.tab.open" | "chat.tab.bind" | "chat.tab.close",
+    params: { tabId: string; threadId?: string },
+    optimistic: (tabs: HostChatTab[]) => HostChatTab[],
+  ) => {
+    if (!chatBackend) return;
+    hostChatEpoch.current++;
+    setHostChats((previous) => optimistic(previous ?? []));
+    try {
+      const list = await chatBackend.chatTabs(method, params);
+      hostChatEpoch.current++;
+      setHostChats(list);
+    } catch {
+      hostChatEpoch.current++;
+    }
+  };
+  const tabs = [
+    ...(hostMode
+      ? remoteHostChatTabs(hostChats, source?.directory?.chats ?? [])
+      : []),
+    ...remoteSideTabs(
+      !hostMode && canReadChat ? (source?.directory?.chats ?? []) : [],
+      closed,
+      {
+        created: !hostMode && canReadChat ? created : undefined,
+        newChat: !hostMode && newChat && canReadChat,
+        preview: preview?.name,
+        diff,
+        commit,
+      },
+    ),
+  ];
   const shown = tabs.find((tab) => tab.id === active);
 
   const openThread = (threadId: string) => {
+    if (hostMode) {
+      const existing = hostChats.find((tab) => tab.threadId === threadId);
+      if (!existing)
+        void mutateChatTabs(
+          "chat.tab.open",
+          { tabId: crypto.randomUUID(), threadId },
+          (list) => list,
+        );
+      setActive(remoteChatTabId(threadId));
+      return;
+    }
     setCreated(threadId);
     setClosed((previous) => {
       const next = new Set(previous);
@@ -179,6 +248,15 @@ export function useRemotePanels(
   };
   const startChat = () => {
     if (!canReadChat || !chatCaps.has("chat.send")) return;
+    if (hostMode) {
+      const tab = { tabId: crypto.randomUUID(), threadId: null };
+      void mutateChatTabs("chat.tab.open", { tabId: tab.tabId }, (list) => [
+        ...list,
+        tab,
+      ]);
+      setActive(remoteHostChatTabId(tab));
+      return;
+    }
     setNewChat(true);
     setActive(REMOTE_NEW_CHAT_TAB);
   };
@@ -187,7 +265,12 @@ export function useRemotePanels(
     if (active === id) setActive(undefined);
     if (tabs.some((tab) => tab.id === id && tab.type === "thread"))
       deleteDraft(id);
-    if (id === REMOTE_PREVIEW_TAB) setPreview(undefined);
+    const hostTab = hostMode ? hostChatTabFor(hostChats, id) : undefined;
+    if (hostTab)
+      void mutateChatTabs("chat.tab.close", { tabId: hostTab.tabId }, (list) =>
+        list.filter((tab) => tab.tabId !== hostTab.tabId),
+      );
+    else if (id === REMOTE_PREVIEW_TAB) setPreview(undefined);
     else if (id === REMOTE_DIFF_TAB) setDiff(undefined);
     else if (id === REMOTE_COMMIT_TAB) setCommit(undefined);
     else if (id === REMOTE_NEW_CHAT_TAB) setNewChat(false);
@@ -214,6 +297,19 @@ export function useRemotePanels(
     changeThread(tabId: string, change: Partial<Pick<ThreadTab, "threadId">>) {
       if (change.threadId === undefined) return;
       if (change.threadId === null) return startChat();
+      const threadId = change.threadId;
+      const own = hostMode ? hostChatTabFor(hostChats, tabId) : undefined;
+      if (own && !own.threadId) {
+        // First send: the tab keeps its place and takes the thread's id.
+        void mutateChatTabs(
+          "chat.tab.bind",
+          { tabId: own.tabId, threadId },
+          (list) =>
+            list.map((tab) => (tab === own ? { ...tab, threadId } : tab)),
+        );
+        setActive(remoteChatTabId(threadId));
+        return;
+      }
       if (tabId === REMOTE_NEW_CHAT_TAB) setNewChat(false);
       openThread(change.threadId);
     },

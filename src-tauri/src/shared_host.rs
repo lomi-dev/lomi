@@ -1600,6 +1600,20 @@ impl SharedHost {
         crate::files::write_json(path, bindings, 1024 * 1024)
     }
 
+    /// The Host workspace a desktop workspace is shared as; chats other devices start there are
+    /// stored under that ID.
+    pub(crate) fn host_workspace_id(
+        &self,
+        app: &tauri::AppHandle,
+        workspace_id: &str,
+    ) -> Option<String> {
+        self.local_workspace_bindings(app)
+            .ok()?
+            .remove(workspace_id)?
+            .canonical_workspace_id
+            .filter(|id| id != workspace_id)
+    }
+
     fn local_workspace_bindings(
         &self,
         app: &tauri::AppHandle,
@@ -3947,7 +3961,7 @@ pub async fn shared_host_set_workspace_sharing(
     state: State<'_, SharedHost>,
     workspace_id: String,
     shared: bool,
-    terminals: Option<Vec<String>>,
+    terminals: Option<Vec<SharedTerminal>>,
 ) -> Result<LocalWorkspaceSummary, String> {
     trusted_full_window(&window, &webview)?;
     let local_id = workspace_id.clone();
@@ -3997,7 +4011,7 @@ pub async fn shared_host_set_workspace_sharing(
                     operator_intent: Confirmed::Confirmed,
                 }),
             )?;
-            adopt_host_terminals(&host, &app, &view, workspace_id, &terminals)?;
+            adopt_host_terminals(&host, &app, &view, workspace_id, &terminals, true)?;
         } else {
             let any_shared = match host.request(&view, LocalCall::Workspaces {})? {
                 LocalResult::Workspaces(all) => {
@@ -4063,7 +4077,8 @@ pub fn shared_host_forget_shared(
 }
 
 /// Shares the running terminals of an already shared workspace that the Host does not show
-/// yet (opened here after sharing started); already shown ones are skipped.
+/// yet (opened here after sharing started); already shown ones are skipped. `push` also moves
+/// and renames the Host's tabs to match the ones here.
 #[tauri::command]
 pub async fn shared_host_adopt_terminals(
     window: Window,
@@ -4071,7 +4086,8 @@ pub async fn shared_host_adopt_terminals(
     app: tauri::AppHandle,
     state: State<'_, SharedHost>,
     workspace_id: String,
-    terminals: Vec<String>,
+    terminals: Vec<SharedTerminal>,
+    push: bool,
 ) -> Result<(), String> {
     trusted_full_window(&window, &webview)?;
     let workspace_id = lomi_remote_protocol::WorkspaceId::try_from(workspace_id)
@@ -4084,7 +4100,7 @@ pub async fn shared_host_adopt_terminals(
             .lock()
             .map_err(|_| "Local sharing state is unavailable.")?;
         let workspace_id = host.canonical_workspace_id(&app, &workspace_id)?;
-        adopt_host_terminals(&host, &app, &view, workspace_id, &terminals)
+        adopt_host_terminals(&host, &app, &view, workspace_id, &terminals, push)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -4149,32 +4165,115 @@ pub async fn shared_host_running(
     .map_err(|error| error.to_string())
 }
 
-#[derive(serde::Serialize)]
+/// A running terminal of this app to share, with its place in its desktop tab.
+#[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UnshownHostTerminal {
-    session_id: lomi_remote_protocol::TerminalSessionId,
-    session_epoch: lomi_remote_protocol::SessionEpoch,
-    name: lomi_remote_protocol::rpc::DisplayText,
+pub struct SharedTerminal {
+    id: String,
+    /// The desktop tab, grouping the terminals of one tab in their layout order.
+    tab_id: String,
+    tab_name: String,
+    /// A terminal of the same tab listed earlier that this one was split from, and the axis.
+    next_to: Option<String>,
+    axis: Option<lomi_remote_protocol::rpc::SplitAxis>,
 }
 
-/// Terminals of a shared workspace that run in this app's service but no tab shows: the ones
-/// another device opened through the embedded Host.
+/// A Host tab layout node; `terminal` is the frontend id of the terminal showing the session
+/// here and `live` whether the session still runs.
+#[derive(serde::Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum HostLayoutNode {
+    Pane {
+        session_id: Option<lomi_remote_protocol::TerminalSessionId>,
+        session_epoch: Option<lomi_remote_protocol::SessionEpoch>,
+        terminal: Option<String>,
+        live: bool,
+    },
+    Split {
+        axis: lomi_remote_protocol::rpc::SplitAxis,
+        first: Box<HostLayoutNode>,
+        second: Box<HostLayoutNode>,
+    },
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostLayoutTab {
+    tab_id: lomi_remote_protocol::TabId,
+    name: lomi_remote_protocol::rpc::DisplayText,
+    layout: HostLayoutNode,
+}
+
+/// Every session of a Host tab layout in order, with the session it was split from (the last
+/// one before it in the enclosing split) and the split's axis. Returns the last session.
+fn layout_sessions(
+    layout: &lomi_remote_protocol::rpc::TerminalLayout,
+    anchor: Option<(
+        lomi_remote_protocol::TerminalSessionId,
+        lomi_remote_protocol::rpc::SplitAxis,
+    )>,
+    out: &mut Vec<(
+        lomi_remote_protocol::TerminalContext,
+        Option<(
+            lomi_remote_protocol::TerminalSessionId,
+            lomi_remote_protocol::rpc::SplitAxis,
+        )>,
+    )>,
+) -> Option<lomi_remote_protocol::TerminalSessionId> {
+    use lomi_remote_protocol::rpc::TerminalLayout;
+    match layout {
+        TerminalLayout::Pane { pane } => {
+            let session = pane.session.clone()?;
+            let id = session.session_id;
+            out.push((session, anchor));
+            Some(id)
+        }
+        TerminalLayout::Split {
+            axis,
+            first,
+            second,
+        } => {
+            let last = layout_sessions(first, anchor, out);
+            let next = last.map(|id| (id, *axis)).or(anchor);
+            layout_sessions(second, next, out).or(last)
+        }
+    }
+}
+
+/// The Host's tabs of a shared workspace, each session mapped to the terminal showing it here.
 #[tauri::command]
-pub async fn shared_host_unshown_terminals(
+pub async fn shared_host_layout(
     window: Window,
     webview: Webview,
     app: tauri::AppHandle,
     state: State<'_, SharedHost>,
     workspace_id: String,
-) -> Result<Vec<UnshownHostTerminal>, String> {
+) -> Result<Vec<HostLayoutTab>, String> {
     use lomi_remote_protocol::rpc::TerminalLayout;
-    fn sessions(layout: &TerminalLayout, out: &mut Vec<lomi_remote_protocol::TerminalContext>) {
+    fn node(local: &crate::terminal::Terminals, layout: &TerminalLayout) -> HostLayoutNode {
         match layout {
-            TerminalLayout::Pane { pane } => out.extend(pane.session.clone()),
-            TerminalLayout::Split { first, second, .. } => {
-                sessions(first, out);
-                sessions(second, out);
+            TerminalLayout::Pane { pane } => {
+                let session = pane.session.as_ref();
+                HostLayoutNode::Pane {
+                    session_id: session.map(|s| s.session_id),
+                    session_epoch: session.map(|s| s.session_epoch),
+                    terminal: session.and_then(|s| local.frontend_id(s.session_id)),
+                    live: session.is_some_and(|s| local.live(s.session_id, s.session_epoch)),
+                }
             }
+            TerminalLayout::Split {
+                axis,
+                first,
+                second,
+            } => HostLayoutNode::Split {
+                axis: *axis,
+                first: Box::new(node(local, first)),
+                second: Box::new(node(local, second)),
+            },
         }
     }
     trusted_full_window(&window, &webview)?;
@@ -4192,27 +4291,16 @@ pub async fn shared_host_unshown_terminals(
             _ => return Err("Local host returned an invalid workspace.".into()),
         };
         let local = app.state::<crate::terminal::Terminals>();
-        let mut unshown = Vec::new();
-        for tab in &state.tabs.0 {
-            let mut found = Vec::new();
-            sessions(&tab.layout, &mut found);
-            unshown.extend(
-                found
-                    .into_iter()
-                    // Only live sessions: the Host keeps stale panes after a restart or a
-                    // tab closed here.
-                    .filter(|context| {
-                        !local.shows(context.session_id)
-                            && local.live(context.session_id, context.session_epoch)
-                    })
-                    .map(|context| UnshownHostTerminal {
-                        session_id: context.session_id,
-                        session_epoch: context.session_epoch,
-                        name: tab.name.clone(),
-                    }),
-            );
-        }
-        Ok(unshown)
+        Ok(state
+            .tabs
+            .0
+            .iter()
+            .map(|tab| HostLayoutTab {
+                tab_id: tab.tab_id,
+                name: tab.name.clone(),
+                layout: node(&local, &tab.layout),
+            })
+            .collect())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -4477,6 +4565,7 @@ fn host_rpc_request(request_id: String, call: RpcCall) -> Result<RpcRequest, Str
             .map_err(|_| "The terminal operation request ID is invalid.")?,
         timeout_ms: lomi_remote_protocol::TimeoutMs::try_from(30_000u64)
             .map_err(|_| "The local host request timeout is invalid.")?,
+        workspace_id: None,
         call,
     })
 }
@@ -4586,15 +4675,26 @@ fn adopt_host_terminals(
     app: &tauri::AppHandle,
     view: &str,
     workspace_id: lomi_remote_protocol::WorkspaceId,
-    terminals: &[String],
+    terminals: &[SharedTerminal],
+    push: bool,
 ) -> Result<(), String> {
-    use lomi_remote_protocol::rpc::{TerminalCreateParams, TerminalLayout};
-    fn shows(layout: &TerminalLayout, id: lomi_remote_protocol::TerminalSessionId) -> bool {
+    use lomi_remote_protocol::rpc::{
+        DisplayText, MovePlacement, SplitAxis, TerminalCreateParams, TerminalLayout,
+        TerminalMoveParams, TerminalRenameParams, TerminalSplitParams,
+    };
+    fn host_pane(
+        layout: &TerminalLayout,
+        id: lomi_remote_protocol::TerminalSessionId,
+    ) -> Option<lomi_remote_protocol::PaneId> {
         match layout {
-            TerminalLayout::Pane { pane } => {
-                pane.session.as_ref().is_some_and(|s| s.session_id == id)
+            TerminalLayout::Pane { pane } => pane
+                .session
+                .as_ref()
+                .is_some_and(|s| s.session_id == id)
+                .then_some(pane.pane_id),
+            TerminalLayout::Split { first, second, .. } => {
+                host_pane(first, id).or_else(|| host_pane(second, id))
             }
-            TerminalLayout::Split { first, second, .. } => shows(first, id) || shows(second, id),
         }
     }
     fn ended(layout: &TerminalLayout) -> Option<&lomi_remote_protocol::rpc::TerminalPane> {
@@ -4629,46 +4729,178 @@ fn adopt_host_terminals(
         }
     }
     let local = app.state::<crate::terminal::Terminals>();
-    for terminal in terminals {
-        let Some((session, epoch)) = local.session_ids(terminal) else {
-            continue; // closed meanwhile
-        };
-        let state = match host.request(
-            view,
-            LocalCall::WorkspaceInspect(LocalWorkspaceRead { workspace_id }),
-        )? {
-            LocalResult::WorkspaceState(state) => *state,
-            _ => return Err("Local host returned an invalid workspace.".into()),
-        };
-        if state.tabs.0.iter().any(|tab| shows(&tab.layout, session)) {
-            continue;
-        }
-        let operation_id = OperationId::from_bytes(random_16())
-            .map_err(|_| "The terminal operation ID is invalid.")?;
-        app.state::<crate::embedded_host::EmbeddedHost>()
-            .adopt(operation_id, session, epoch)?;
-        let call = RpcCall::TerminalCreate(TerminalCreateParams {
-            mutation: lomi_remote_protocol::MutationContext {
-                operation_id,
-                context: state.context.clone(),
-                expected_revision: state.domain_revision,
-            },
-            tab_name: lomi_remote_protocol::rpc::DisplayText::try_from("Terminal".to_owned())
-                .map_err(|_| "The terminal name is invalid.")?,
-            profile_id: lomi_remote_protocol::rpc::HostProfileId::try_from("default".to_owned())
-                .map_err(|_| "The terminal profile is invalid.")?,
-        });
+    let inspect = || match host.request(
+        view,
+        LocalCall::WorkspaceInspect(LocalWorkspaceRead { workspace_id }),
+    )? {
+        LocalResult::WorkspaceState(state) => Ok::<_, String>(*state),
+        _ => Err("Local host returned an invalid workspace.".into()),
+    };
+    let locate = |state: &lomi_remote_protocol::rpc::WorkspaceState,
+                  session: lomi_remote_protocol::TerminalSessionId| {
+        state
+            .tabs
+            .0
+            .iter()
+            .find_map(|tab| host_pane(&tab.layout, session).map(|pane| (tab.tab_id, pane)))
+    };
+    let mutate = |call: RpcCall| -> Result<(), String> {
         let request_id = random_16().iter().map(|b| format!("{b:02x}")).collect();
         match host.request(
             view,
             LocalCall::Rpc(Box::new(host_rpc_request(request_id, call)?)),
         )? {
-            LocalResult::Rpc(reply) => {
-                if let RpcResponse::Error { error, .. } = *reply {
-                    return Err(format!("The terminal was not shared ({:?}).", error.code()));
+            LocalResult::Rpc(reply) => match *reply {
+                RpcResponse::Error { error, .. } => {
+                    Err(format!("The terminal was not shared ({:?}).", error.code()))
                 }
+                _ => Ok(()),
+            },
+            _ => Err("Local host returned an invalid terminal response.".into()),
+        }
+    };
+    let mutation = |state: &lomi_remote_protocol::rpc::WorkspaceState| {
+        Ok::<_, String>((
+            OperationId::from_bytes(random_16())
+                .map_err(|_| "The terminal operation ID is invalid.")?,
+            state.context.clone(),
+            state.domain_revision,
+        ))
+    };
+    let context =
+        |(operation_id, context, expected_revision)| lomi_remote_protocol::MutationContext {
+            operation_id,
+            context,
+            expected_revision,
+        };
+    let next_to = |terminal: &SharedTerminal| {
+        terminal
+            .next_to
+            .as_deref()
+            .and_then(|id| local.session_ids(id))
+            .map(|(session, _)| session)
+            .zip(terminal.axis)
+    };
+    for terminal in terminals {
+        let Some((session, epoch)) = local.session_ids(&terminal.id) else {
+            continue; // closed meanwhile
+        };
+        let state = inspect()?;
+        if locate(&state, session).is_some() {
+            continue;
+        }
+        // A terminal split from one the Host already shows joins that tab, so other devices
+        // see the same tab layout as this app.
+        let beside = next_to(terminal).and_then(|(next_session, axis)| {
+            locate(&state, next_session).map(|(tab_id, pane_id)| (tab_id, pane_id, axis))
+        });
+        let (operation_id, ..) = mutation(&state)?;
+        app.state::<crate::embedded_host::EmbeddedHost>()
+            .adopt(operation_id, session, epoch)?;
+        let mutation = context((operation_id, state.context.clone(), state.domain_revision));
+        let profile_id = lomi_remote_protocol::rpc::HostProfileId::try_from("default".to_owned())
+            .map_err(|_| "The terminal profile is invalid.")?;
+        mutate(match beside {
+            Some((tab_id, pane_id, axis)) => RpcCall::TerminalSplit(TerminalSplitParams {
+                mutation,
+                tab_id,
+                pane_id,
+                axis,
+                profile_id,
+            }),
+            None => RpcCall::TerminalCreate(TerminalCreateParams {
+                mutation,
+                tab_name: DisplayText::try_from(terminal.tab_name.clone())
+                    .or_else(|_| DisplayText::try_from("Terminal".to_owned()))
+                    .map_err(|_| "The terminal name is invalid.")?,
+                profile_id,
+            }),
+        })?;
+    }
+    if !push {
+        return Ok(());
+    }
+    // This app's tabs were changed here: move the Host's panes and rename its tabs to match.
+    // The Host keeps each terminal beside the one it follows in its tab (see `layout_sessions`).
+    let mut tabs: Vec<(&str, Vec<&SharedTerminal>)> = Vec::new();
+    for terminal in terminals {
+        match tabs.iter_mut().find(|(tab, _)| *tab == terminal.tab_id) {
+            Some((_, members)) => members.push(terminal),
+            None => tabs.push((&terminal.tab_id, vec![terminal])),
+        }
+    }
+    for (_, members) in &tabs {
+        let sessions: Vec<_> = members
+            .iter()
+            .filter_map(|terminal| local.session_ids(&terminal.id).map(|(id, _)| id))
+            .collect();
+        for (index, terminal) in members.iter().enumerate() {
+            let Some((session, _)) = local.session_ids(&terminal.id) else {
+                continue;
+            };
+            let state = inspect()?;
+            let Some((tab_id, pane_id)) = locate(&state, session) else {
+                continue;
+            };
+            let host_tab = state.tabs.0.iter().find(|tab| tab.tab_id == tab_id);
+            let mut order = Vec::new();
+            if let Some(tab) = host_tab {
+                layout_sessions(&tab.layout, None, &mut order);
             }
-            _ => return Err("Local host returned an invalid terminal response.".into()),
+            let call = if index == 0 {
+                // The first terminal's Host tab must hold only this tab's terminals.
+                let foreign = order
+                    .iter()
+                    .find(|(context, _)| !sessions.contains(&context.session_id));
+                foreign.and_then(|(context, _)| {
+                    let target = locate(&state, context.session_id)?.1;
+                    Some((tab_id, target, MovePlacement::NewTab, SplitAxis::Horizontal))
+                })
+            } else {
+                let expected = next_to(terminal);
+                let current = order
+                    .iter()
+                    .find(|(context, _)| context.session_id == session)
+                    .and_then(|(_, anchor)| *anchor);
+                expected.filter(|wanted| current != Some(*wanted)).and_then(
+                    |(next_session, axis)| {
+                        let (target_tab, target_pane) = locate(&state, next_session)?;
+                        Some((target_tab, target_pane, MovePlacement::After, axis))
+                    },
+                )
+            };
+            let Some((target_tab_id, target_pane_id, placement, axis)) = call else {
+                continue;
+            };
+            mutate(RpcCall::TerminalMove(TerminalMoveParams {
+                mutation: context(mutation(&state)?),
+                pane_id,
+                source_tab_id: tab_id,
+                target_tab_id,
+                target_pane_id,
+                placement,
+                axis: (axis == SplitAxis::Vertical).then_some(axis),
+            }))?;
+        }
+        // The tab's name follows this app's.
+        let Some((session, _)) = members.first().and_then(|t| local.session_ids(&t.id)) else {
+            continue;
+        };
+        let state = inspect()?;
+        let Some(tab) = locate(&state, session)
+            .and_then(|(tab_id, _)| state.tabs.0.iter().find(|tab| tab.tab_id == tab_id))
+        else {
+            continue;
+        };
+        let Ok(name) = DisplayText::try_from(members[0].tab_name.clone()) else {
+            continue;
+        };
+        if tab.name != name {
+            mutate(RpcCall::TerminalRename(TerminalRenameParams {
+                mutation: context(mutation(&state)?),
+                tab_id: tab.tab_id,
+                name,
+            }))?;
         }
     }
     Ok(())

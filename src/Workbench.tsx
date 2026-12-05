@@ -9,7 +9,11 @@ import {
 } from "./chat-usage";
 import { useHostAgentUsage } from "./RemoteAgentUsage";
 import { workMode } from "./onboarding-state";
-import { useRemoteWorkspaces } from "./remote-workspaces";
+import {
+  tabTerminals,
+  useRemoteWorkspaces,
+  type HostChatTabChange,
+} from "./remote-workspaces";
 import { canShareRemotely } from "./auth/model";
 import { useAuthState } from "./auth/useAuthState";
 import { remoteAuthSessionKey } from "./desktop-remote-account";
@@ -22,6 +26,7 @@ import { useRemotePanels } from "./useRemotePanels";
 import { ChatBackendProvider } from "./ai-chat/chat-backend";
 import {
   acknowledgeSharedWorkspaceStream,
+  hostTabEntries,
   importSharedWorkspace,
   mergeSharedHostWorkspace,
   saveSharedHostTerminalAlias,
@@ -42,7 +47,8 @@ import type {
   SharedHostEvent,
   SharedHostTerminalAlias,
   SharedHostWorkspaceState,
-  UnshownHostTerminal,
+  HostLayoutNode,
+  HostLayoutTab,
 } from "./shared-host";
 import { useAgentControlBridge } from "./agent-control";
 import AgentControlStartup from "./AgentControlStartup";
@@ -151,6 +157,9 @@ import {
 } from "./model";
 import type {
   AppInfo,
+  Layout,
+  Pane,
+  ThreadTab,
   Session,
   Project,
   ShellProfile,
@@ -169,6 +178,7 @@ import {
   isAgentTerminal,
   runningTerminal,
   stageAttachedTerminal,
+  terminalFor,
 } from "./terminal-runtime";
 import type { TerminalContext } from "./terminal-runtime";
 import { dropPaths, nativePositionToClient, terminalAt } from "./file-drag";
@@ -744,31 +754,13 @@ export default function Workbench() {
     },
     [defaultProfileId, setSession],
   );
-  // Shows terminals another device opened in a shared workspace, without switching tabs.
-  const openHostTerminals = useCallback(
-    (workspaceId: string, terminals: UnshownHostTerminal[]) =>
-      setSession((state) => {
-        const project = state?.projects.find((candidate) =>
-          candidate.workspaces.some(
-            (workspace) => workspace.id === workspaceId,
-          ),
-        );
-        if (!state || !project) return state;
-        const added = terminals.map((terminal) => {
-          const tab = newTab(project.path, defaultProfileId, terminal.name);
-          stageAttachedTerminal(panes(tab.layout)[0].id, terminal);
-          return tab;
-        });
-        return updateWorkspace(state, workspaceId, (workspace) => ({
-          ...workspace,
-          tabs: [...workspace.tabs, ...added],
-        }));
-      }),
-    [defaultProfileId, setSession],
-  );
-  const closeEndedTerminals = useCallback(
-    (workspaceId: string, paneIds: string[]) => {
-      const ended = new Set(paneIds);
+  // Panes given to a Host session that no terminal here shows yet, by session id.
+  const hostAttachedPanes = useRef(new Map<string, string>());
+  /** Rebuilds a shared workspace's terminal tabs as the Host shows them: other devices may have
+   * opened, closed, moved or renamed terminals. Tabs the Host left unchanged keep their split
+   * sizes; panels that are not terminals stay in their tab. */
+  const applyHostLayout = useCallback(
+    (workspaceId: string, hostTabs: HostLayoutTab[]) => {
       const state = currentSession.current;
       const project = state?.projects.find((candidate) =>
         candidate.workspaces.some((workspace) => workspace.id === workspaceId),
@@ -777,29 +769,253 @@ export default function Workbench() {
         (candidate) => candidate.id === workspaceId,
       );
       if (!project || !workspace) return;
-      const tabs = workspace.tabs.filter(
-        (tab) =>
-          tab.type === "terminal" &&
-          panes(tab.layout).every((pane) => ended.has(pane.id)),
+      const byTerminal = new Map<string, Pane>();
+      const owner = new Map<string, TerminalTab>();
+      const terminalPanes = new Map<string, Pane>();
+      // Ended here while the Host may still list them: never reopened.
+      const endedHere = new Set<string>();
+      for (const tab of workspace.tabs) {
+        if (tab.type !== "terminal") continue;
+        for (const pane of panes(tab.layout)) {
+          owner.set(pane.id, tab);
+          terminalPanes.set(pane.id, pane);
+          const runtime = runningTerminal(pane.id);
+          if (runtime?.getSnapshot().status === "exited")
+            endedHere.add(runtime.sessionId);
+          else if (runtime) byTerminal.set(runtime.sessionId, pane);
+        }
+      }
+      const used = new Set<string>();
+      const staged: [string, { sessionId: string; sessionEpoch: string }][] =
+        [];
+      const build = (node: HostLayoutNode): Layout | undefined => {
+        if (node.kind === "split") {
+          const first = build(node.first);
+          const second = build(node.second);
+          return first && second
+            ? {
+                type: "split",
+                id: newId(),
+                axis: node.axis,
+                ratio: 0.5,
+                first,
+                second,
+              }
+            : (first ?? second);
+        }
+        if (!node.live || !node.sessionId || !node.sessionEpoch)
+          return undefined;
+        if (node.terminal && endedHere.has(node.terminal)) return undefined;
+        const shown = node.terminal ? byTerminal.get(node.terminal) : undefined;
+        const waiting = terminalPanes.get(
+          hostAttachedPanes.current.get(node.sessionId) ?? "",
+        );
+        if (
+          waiting &&
+          runningTerminal(waiting.id)?.getSnapshot().status === "exited"
+        )
+          return undefined;
+        const pane =
+          shown ??
+          (waiting && !runningTerminal(waiting.id) ? waiting : undefined);
+        if (pane) {
+          used.add(pane.id);
+          return pane;
+        }
+        const added = newPane(project.path);
+        staged.push([
+          added.id,
+          { sessionId: node.sessionId, sessionEpoch: node.sessionEpoch },
+        ]);
+        used.add(added.id);
+        return added;
+      };
+      const claimed = new Set<string>();
+      const hostDerived: TerminalTab[] = [];
+      for (const hostTab of hostTabs) {
+        let layout = build(hostTab.layout);
+        if (!layout) continue;
+        const kept = layoutPanes(layout)
+          .map((pane) => owner.get(pane.id))
+          .find((tab) => tab && !claimed.has(tab.id));
+        if (kept) {
+          claimed.add(kept.id);
+          const unchanged =
+            !layoutPanes(kept.layout).some(
+              (pane) =>
+                runningTerminal(pane.id)?.getSnapshot().status === "exited",
+            ) &&
+            JSON.stringify(hostTabEntries(hostTab.layout)) ===
+              JSON.stringify(
+                tabTerminals(kept).map((terminal) => [
+                  terminal.id,
+                  terminal.nextTo ?? null,
+                  terminal.axis ?? null,
+                ]),
+              );
+          if (unchanged) layout = kept.layout;
+          else
+            for (const panel of layoutPanes(kept.layout))
+              if (panel.type !== "terminal")
+                layout = {
+                  type: "split",
+                  id: newId(),
+                  axis: "horizontal",
+                  ratio: 0.5,
+                  first: layout,
+                  second: panel,
+                };
+          hostDerived.push({
+            ...kept,
+            layout,
+            activePaneId: layoutPanes(layout).some(
+              (pane) => pane.id === kept.activePaneId,
+            )
+              ? kept.activePaneId
+              : layoutPanes(layout)[0].id,
+            customTitle:
+              hostTab.name === tabTitle(kept) ? kept.customTitle : hostTab.name,
+          });
+        } else {
+          const tab = newTab(project.path, defaultProfileId);
+          hostDerived.push({
+            ...tab,
+            layout,
+            activePaneId: layoutPanes(layout)[0].id,
+            customTitle:
+              hostTab.name === tabTitle(tab) ? undefined : hostTab.name,
+          });
+        }
+      }
+      // Terminals here the Host does not show: a running one is shared on the next refresh
+      // and keeps its place; one that ended (closed on another device) goes.
+      const ended: string[] = [];
+      const pending: TerminalTab[] = [];
+      for (const tab of workspace.tabs) {
+        if (tab.type !== "terminal") continue;
+        let rest: Layout | null = tab.layout;
+        for (const pane of layoutPanes(tab.layout)) {
+          if (pane.type !== "terminal") {
+            if (claimed.has(tab.id)) rest = rest && removePane(rest, pane.id);
+            continue;
+          }
+          const runtime = runningTerminal(pane.id);
+          const running = runtime && runtime.getSnapshot().status !== "exited";
+          if (used.has(pane.id) || !running) {
+            if (!used.has(pane.id)) ended.push(pane.id);
+            rest = rest && removePane(rest, pane.id);
+          }
+        }
+        if (rest && panes(rest).length > 0)
+          pending.push({
+            ...tab,
+            id: claimed.has(tab.id) ? newId() : tab.id,
+            layout: rest,
+            activePaneId: layoutPanes(rest)[0].id,
+          });
+      }
+      const queue = [...hostDerived, ...pending];
+      const tabs: Workspace["tabs"] = [];
+      for (const tab of workspace.tabs)
+        if (tab.type !== "terminal") tabs.push(tab);
+        else if (queue.length > 0) tabs.push(queue.shift()!);
+      tabs.push(...queue);
+      // Like a local workspace, a shared one never stays without a tab.
+      if (tabs.length === 0) tabs.push(newTab(project.path, defaultProfileId));
+      for (const [paneId, attach] of staged) {
+        stageAttachedTerminal(paneId, attach);
+        hostAttachedPanes.current.set(attach.sessionId, paneId);
+      }
+      const original = workspace.tabs;
+      setSession((current) =>
+        current
+          ? updateWorkspace(current, workspaceId, (candidate) =>
+              // Changed here meanwhile: the next refresh compares again.
+              candidate.tabs !== original
+                ? candidate
+                : {
+                    ...candidate,
+                    tabs,
+                    activeTabId: tabs.some(
+                      (tab) => tab.id === candidate.activeTabId,
+                    )
+                      ? candidate.activeTabId
+                      : tabs[0].id,
+                  },
+            )
+          : current,
       );
-      if (tabs.length === 0) return;
-      closeTerminals(
-        tabs.flatMap((tab) =>
-          tab.type === "terminal" ? panes(tab.layout).map((p) => p.id) : [],
-        ),
-        workspaceId,
-        workspaceBackend,
-      );
-      const ids = new Set(tabs.map((tab) => tab.id));
-      setSession(
-        (current) =>
-          current &&
-          updateWorkspace(current, workspaceId, (workspace) =>
-            removeTabs(workspace, ids, project.path, defaultProfileId),
-          ),
-      );
+      if (ended.length > 0)
+        closeTerminals(ended, workspaceId, workspaceBackend);
     },
     [defaultProfileId, setSession, workspaceBackend],
+  );
+  /** Starts the shells of a workspace's terminal panes no tab has shown yet (lazy restore). */
+  const startSharedTerminals = useCallback(
+    async (workspaceId: string) => {
+      const workspace = currentSession.current?.projects
+        .flatMap((project) => project.workspaces)
+        .find((candidate) => candidate.id === workspaceId);
+      const starting: Promise<void>[] = [];
+      for (const tab of workspace?.tabs ?? []) {
+        if (tab.type !== "terminal") continue;
+        for (const pane of panes(tab.layout)) {
+          if (runningTerminal(pane.id) || isAgentTerminal(pane.id)) continue;
+          const profile = info?.profiles.find(
+            (candidate) => candidate.id === (pane.profileId || tab.profileId),
+          );
+          if (!profile) continue;
+          starting.push(
+            terminalFor(pane, profile)
+              .startInBackground()
+              .catch(() => {}),
+          );
+        }
+      }
+      await Promise.all(starting);
+    },
+    [info?.profiles],
+  );
+  /** Applies the chat tab changes of a shared workspace's Host sync without changing the
+   * selected tab; closing a tab here never deletes its thread. */
+  const applyHostChatTabs = useCallback(
+    (workspaceId: string, change: HostChatTabChange) =>
+      setSession((current) => {
+        const project = current?.projects.find((candidate) =>
+          candidate.workspaces.some(
+            (workspace) => workspace.id === workspaceId,
+          ),
+        );
+        if (!current || !project) return current;
+        return updateWorkspace(current, workspaceId, (workspace) => {
+          const threads = new Map(change.set);
+          const known = new Set(workspace.tabs.map((tab) => tab.id));
+          const next = removeTabs(
+            {
+              ...workspace,
+              tabs: [
+                ...workspace.tabs.map((tab) =>
+                  tab.type === "thread" && threads.has(tab.id)
+                    ? { ...tab, threadId: threads.get(tab.id)! }
+                    : tab,
+                ),
+                ...change.add
+                  .filter(([tabId]) => !known.has(tabId))
+                  .map(([tabId, threadId]): ThreadTab => ({
+                    ...newThreadTab(),
+                    id: tabId,
+                    threadId,
+                  })),
+              ],
+            },
+            new Set(change.remove),
+            project.path,
+            defaultProfileId,
+          );
+          return next;
+        });
+      }),
+    [defaultProfileId, setSession],
   );
   const remoteWorkspaces = useRemoteWorkspaces(
     session,
@@ -809,8 +1025,9 @@ export default function Workbench() {
     workspaceBackend,
     remoteSignedIn,
     remoteAuth?.user?.id,
-    openHostTerminals,
-    closeEndedTerminals,
+    applyHostLayout,
+    startSharedTerminals,
+    applyHostChatTabs,
   );
   const applySharedHostWorkspaceState = useCallback(
     async (
@@ -3691,11 +3908,18 @@ export default function Workbench() {
                   canMove={() =>
                     t("Shared terminal tab order cannot currently be changed.")
                   }
-                  canMerge={() =>
-                    t("This shared terminal move is unavailable.")
+                  canMerge={(id, targetId) =>
+                    remoteTabs.find((tab) => tab.id === id)?.type ===
+                      "terminal" &&
+                    remoteTabs.find((tab) => tab.id === targetId)?.type ===
+                      "terminal"
+                      ? true
+                      : t("This shared terminal move is unavailable.")
                   }
                   onMove={() => {}}
-                  onMerge={() => {}}
+                  onMerge={(id, targetId, side) =>
+                    void remote.actions.merge(id, targetId, side)
+                  }
                   onRename={(candidate) =>
                     candidate.type === "terminal" &&
                     setDialog({

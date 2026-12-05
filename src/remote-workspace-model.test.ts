@@ -6,6 +6,8 @@ import {
   remoteChatTabId,
   remoteOpenItems,
   remoteSideTabs,
+  remoteHostChatTabs,
+  hostChatTabFor,
   remoteWorkspace,
 } from "./remote-workspace-model.ts";
 import type { Split, TerminalTab } from "./model.ts";
@@ -176,4 +178,21 @@ test("remoteOpenItems lists terminal panes then side tabs with the active one ma
     shown.filter((entry) => entry.active).map((entry) => entry.item.id),
     [remoteChatTabId("b")],
   );
+});
+
+test("Host chat tabs keep Host order and map to UI ids in one place", () => {
+  const host = [
+    { tabId: "t1", threadId: null },
+    { tabId: "t2", threadId: "abc" },
+  ];
+  const tabs = remoteHostChatTabs(host, [{ threadId: "abc", title: "Fix" }]);
+  assert.deepEqual(
+    tabs.map((tab) => [tab.id, tab.customTitle]),
+    [
+      [`${REMOTE_NEW_CHAT_TAB}:t1`, undefined],
+      [remoteChatTabId("abc"), "Fix"],
+    ],
+  );
+  assert.equal(hostChatTabFor(host, tabs[0].id)?.tabId, "t1");
+  assert.equal(hostChatTabFor(host, remoteChatTabId("abc"))?.tabId, "t2");
 });

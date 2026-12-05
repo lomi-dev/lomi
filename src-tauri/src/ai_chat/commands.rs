@@ -8,7 +8,7 @@ use super::{
     AiChat,
 };
 use std::{collections::HashMap, sync::Arc};
-use tauri::{ipc::Channel, AppHandle, State, Window};
+use tauri::{ipc::Channel, AppHandle, Manager, State, Window};
 use zeroize::Zeroizing;
 
 async fn blocking<T: Send + 'static>(
@@ -489,8 +489,35 @@ pub(crate) async fn ai_threads_list(
     workspace_id: String,
 ) -> Result<Vec<ThreadSummary>, String> {
     crate::files::main_window(&window)?;
-    let chat = state.inner().clone();
-    blocking(move || chat.with(&app, |i| i.store.list(&project, &workspace_id))).await
+    workspace_threads(app, state.inner().clone(), project, workspace_id).await
+}
+
+/// The workspace's threads, including those other devices started through its shared Host
+/// workspace, newest first.
+async fn workspace_threads(
+    app: AppHandle,
+    chat: AiChat,
+    project: String,
+    workspace_id: String,
+) -> Result<Vec<ThreadSummary>, String> {
+    blocking(move || {
+        let host_id = app
+            .state::<crate::shared_host::SharedHost>()
+            .host_workspace_id(&app, &workspace_id);
+        chat.with(&app, |i| {
+            let mut threads = i.store.list(&project, &workspace_id)?;
+            if let Some(host_id) = host_id {
+                for thread in i.store.list(&project, &host_id)? {
+                    if !threads.iter().any(|t| t.thread_id == thread.thread_id) {
+                        threads.push(thread);
+                    }
+                }
+                threads.sort_by(|a, b| b.updated_ms.cmp(&a.updated_ms));
+            }
+            Ok(threads)
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -551,8 +578,7 @@ pub(crate) async fn ai_threads_status(
     crate::files::main_window(&window)?;
     let chat = state.inner().clone();
     let engine = chat.engine(&app)?.clone();
-    let threads =
-        blocking(move || chat.with(&app, |i| i.store.list(&project, &workspace_id))).await?;
+    let threads = workspace_threads(app, chat, project, workspace_id).await?;
     Ok(threads
         .into_iter()
         .map(|t| ThreadStatus {
