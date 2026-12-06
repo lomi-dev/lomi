@@ -213,20 +213,6 @@
 }
 
 /* Settings → Remote. */
-.remote-state {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-6);
-  color: var(--color-surface-variant-text);
-  font-size: var(--font-size-12);
-}
-.remote-state[data-live]::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-primary);
-}
 .setting-row [data-tone="error"],
 .settings-help[data-tone="error"] {
   color: var(--color-error);

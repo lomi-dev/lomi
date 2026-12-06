@@ -100,7 +100,7 @@ export function RemoteAccessSettings({ available }: { available: boolean }) {
     description = t("Update Lomi to view shared workspaces.");
   } else
     control = (
-      <span className="remote-state" data-live="">
+      <span className="agent-control-badge" data-state="ready">
         {t("On")}
       </span>
     );

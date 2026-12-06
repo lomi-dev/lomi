@@ -6733,13 +6733,6 @@ html[data-hide-explorer-arrows="true"] .tree-toggle > svg {
   font-size: var(--font-size-12);
   white-space: nowrap;
 }
-.agent-control-badge::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
 .agent-control-badge[data-state="ready"] {
   color: var(--color-accent-text);
   background: var(--color-primary-container);

@@ -21,6 +21,7 @@ import type {
 import type { RemoteState } from "./remote-workspace-domain";
 import { RemoteAccessSettings } from "./RemoteAccessSettings";
 import { DeviceApprovals } from "./DeviceApprovals";
+import { useT } from "./i18n";
 import {
   SettingRow,
   SettingsNotice,
@@ -46,6 +47,7 @@ export default function RemoteSettingsPage({
   hostAvailable: boolean;
   disabledReason: string;
 }) {
+  const { t } = useT();
   const [state, setState] = useState<RemoteState | null>(null);
   const [error, setError] = useState("");
   const [hostStatus, setHostStatus] = useState<SharedHostStatus | null>(null);
@@ -263,7 +265,7 @@ export default function RemoteSettingsPage({
   const sharedWorkspaces =
     state?.workspaces.filter((workspace) => workspace.shared) ?? [];
   return (
-    <SettingsPage title="Remote">
+    <SettingsPage title={t("Remote")}>
       {hostAvailable && error && (
         <SettingsNotice tone="error" role="alert">
           {error}
