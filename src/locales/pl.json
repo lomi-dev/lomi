@@ -2727,5 +2727,6 @@
   "Computer {id}": "Komputer {id}",
   "Workspace {id}": "Obszar roboczy {id}",
   "Lomi could not read this device's secure storage. Unlock the login keychain, then try again.": "Lomi nie może odczytać bezpiecznego magazynu tego urządzenia. Odblokuj pęk kluczy logowania i spróbuj ponownie.",
-  "Lomi could not read this device's secure storage.": "Lomi nie może odczytać bezpiecznego magazynu tego urządzenia."
+  "Lomi could not read this device's secure storage.": "Lomi nie może odczytać bezpiecznego magazynu tego urządzenia.",
+  "Approve only if your browser shows this code.": "Zatwierdź tylko wtedy, gdy przeglądarka pokazuje ten kod."
 }

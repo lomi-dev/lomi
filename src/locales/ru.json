@@ -2727,5 +2727,6 @@
   "Computer {id}": "Компьютер {id}",
   "Workspace {id}": "Рабочая область {id}",
   "Lomi could not read this device's secure storage. Unlock the login keychain, then try again.": "Lomi не удалось прочитать защищённое хранилище этого устройства. Разблокируйте связку ключей входа и повторите попытку.",
-  "Lomi could not read this device's secure storage.": "Lomi не удалось прочитать защищённое хранилище этого устройства."
+  "Lomi could not read this device's secure storage.": "Lomi не удалось прочитать защищённое хранилище этого устройства.",
+  "Approve only if your browser shows this code.": "Подтверждайте, только если браузер показывает этот код."
 }

@@ -164,6 +164,17 @@ export default function AccountSettingsPage({
     }
   };
 
+  // Cancel bypasses the run() gate so it works while another auth call is in flight.
+  const cancel = async () => {
+    const id = snapshot.current?.attempt?.id;
+    if (!native || !id) return;
+    try {
+      accept(await api<AuthState>("auth_cancel_login", { attemptId: id }));
+    } catch (reason) {
+      if (mounted.current) setError(errorMessage(reason));
+    }
+  };
+
   // A fresh sign-in satisfies the server's 15-minute rule for revoking other sessions.
   const signInAgain = async () => {
     const storage = state?.storage ?? "persistent";
@@ -249,6 +260,10 @@ export default function AccountSettingsPage({
     !checking &&
     status !== "signed-in" &&
     status !== "offline";
+  // begin_login publishes "authorizing" before the server returns the attempt.
+  const starting = status === "authorizing" && !attempt;
+  const waiting = status === "authorizing" && Boolean(attempt);
+  const showSignIn = canLogin || status === "authorizing";
   const user = state?.user ?? null;
   const hasAccount = Boolean(user || state?.session);
   const canSignOut =
@@ -416,7 +431,7 @@ export default function AccountSettingsPage({
               <strong>{displayName}</strong>
               {login && <span>@{login}</span>}
             </div>
-            {status && (
+            {status && status !== "signed-in" && (
               <span className="agent-control-badge" data-state={badgeState}>
                 {authStatusLabel(status)}
               </span>
@@ -643,88 +658,91 @@ export default function AccountSettingsPage({
         </SettingsSection>
       )}
 
-      {attempt && status === "authorizing" && (
-        <SettingsSection
-          title={t("Finish signing in")}
-          description={t(
-            "Approve sign-in in your browser. Lomi will finish automatically when you return here.",
-          )}
-        >
-          <div className="account-verification">
-            <p role="status">{t("Waiting for browser approval.")}</p>
-            <p>
-              {t(
-                "Sign-in code: {code}. Approve only if the browser shows the same code.",
-                {
-                  code: attempt.code,
-                },
-              )}
-            </p>
-            {expiryText && (
-              <p>
-                {t("Sign-in request expires at {time}.", {
-                  time: expiryText,
-                })}
-              </p>
-            )}
-            <div className="account-actions">
-              <button
-                className="button button-primary"
-                disabled={busy}
-                onClick={() =>
-                  void run("auth_open_verification", { attemptId: attempt.id })
-                }
-              >
-                <ExternalLink size={14} aria-hidden="true" />
-                {t("Open browser again")}
-              </button>
-              <button
-                className="button"
-                disabled={busy}
-                onClick={() =>
-                  void run("auth_cancel_login", { attemptId: attempt.id })
-                }
-              >
-                {t("Cancel sign-in")}
-              </button>
-            </div>
-          </div>
-        </SettingsSection>
-      )}
-      {canLogin && (
+      {showSignIn && (
         <SettingsSection
           title={t("Sign in with GitHub")}
           description={t(
             "Connect your GitHub identity to Lomi. Signing in does not grant access to your private repositories.",
           )}
         >
-          <div className="account-signin">
+          {/* One card for every sign-in phase, so the layout stays put while the
+              attempt starts (status authorizing, no attempt yet) and completes. */}
+          <div className="account-signin" aria-live="polite">
             <span className="account-session-icon" aria-hidden="true">
               <Github size={18} />
             </span>
             <div className="account-profile-text">
-              <strong>{t("Not signed in")}</strong>
+              <strong>
+                {waiting
+                  ? t("Waiting for browser approval.")
+                  : starting
+                    ? t("Starting sign-in…")
+                    : t("Not signed in")}
+              </strong>
               <span>
-                {t(
-                  "Sign in to use Lomi online services. Your local projects work without an account.",
-                )}
+                {waiting
+                  ? t("Approve only if your browser shows this code.")
+                  : t(
+                      "Sign in to use Lomi online services. Your local projects work without an account.",
+                    )}
               </span>
             </div>
-            <button
-              className="button button-primary"
-              disabled={busy || (status === "storage-locked" && remember)}
-              onClick={() =>
-                void run(
-                  "auth_begin_login",
-                  { storage: remember ? "persistent" : "session" },
-                  true,
-                )
-              }
-            >
-              <Github size={15} aria-hidden="true" />
-              {t("Sign in with GitHub")}
-            </button>
+            {!waiting && (
+              <button
+                className="button button-primary"
+                disabled={
+                  starting || busy || (status === "storage-locked" && remember)
+                }
+                onClick={() =>
+                  void run(
+                    "auth_begin_login",
+                    { storage: remember ? "persistent" : "session" },
+                    true,
+                  )
+                }
+              >
+                {starting ? (
+                  <RefreshCw
+                    size={14}
+                    aria-hidden="true"
+                    className="account-spin"
+                  />
+                ) : (
+                  <Github size={15} aria-hidden="true" />
+                )}
+                {t("Sign in with GitHub")}
+              </button>
+            )}
           </div>
+          {waiting && attempt && (
+            <div className="account-verification">
+              <code className="account-code">{attempt.code}</code>
+              {expiryText && (
+                <span className="account-muted">
+                  {t("Sign-in request expires at {time}.", {
+                    time: expiryText,
+                  })}
+                </span>
+              )}
+              <div className="account-actions">
+                <button className="button" onClick={() => void cancel()}>
+                  {t("Cancel sign-in")}
+                </button>
+                <button
+                  className="button button-primary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run("auth_open_verification", {
+                      attemptId: attempt.id,
+                    })
+                  }
+                >
+                  <ExternalLink size={14} aria-hidden="true" />
+                  {t("Open browser again")}
+                </button>
+              </div>
+            </div>
+          )}
           <SettingRow
             label={t("Remember me on this device")}
             htmlFor="account-remember"
@@ -746,7 +764,7 @@ export default function AccountSettingsPage({
               className="settings-switch"
               aria-describedby="account-storage-description"
               checked={remember}
-              disabled={busy}
+              disabled={busy || status === "authorizing"}
               onChange={(event) => setRemember(event.target.checked)}
             />
           </SettingRow>

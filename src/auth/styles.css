@@ -9,22 +9,25 @@
 .account-access-actions {
   margin-top: 0;
 }
+/* The code the browser must show: the one thing the user compares. */
 .account-verification {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-12);
-  max-width: 60ch;
-  padding: var(--space-16);
-  border: var(--border-width) solid var(--color-outline);
-  border-radius: var(--radius-menu);
-  background: var(--color-surface-container);
-  font-size: var(--font-size-13);
-  line-height: 1.6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-16);
+  font-size: var(--font-size-12);
 }
-.account-verification p {
-  margin: 0;
-  color: var(--color-surface-variant-text);
-  text-wrap: pretty;
+.account-code {
+  padding: var(--space-6) var(--space-12);
+  border: var(--border-width) solid var(--sheet-line, var(--color-outline));
+  border-radius: 8px;
+  background: var(--sheet-field, var(--color-surface-container));
+  color: var(--color-surface-text);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-17);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  user-select: all;
 }
 .account-email {
   overflow-wrap: anywhere;
@@ -34,15 +37,10 @@
   user-select: text;
 }
 .account-verification > .account-actions {
-  margin-top: var(--space-4);
+  margin: 0 0 0 auto;
 }
 .account-settings .settings-section-body > .account-actions:first-child {
   margin-block: 0 var(--space-16);
-}
-
-.account-verification .account-email {
-  color: var(--color-surface-text);
-  font-weight: 600;
 }
 
 .account-profile {
@@ -50,16 +48,13 @@
   align-items: center;
   gap: var(--space-12);
   min-width: 0;
-  padding-block: var(--space-16);
-  border-bottom: var(--border-width) solid
-    color-mix(in srgb, var(--color-outline) 45%, transparent);
 }
 .account-avatar {
   display: grid;
   flex: none;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  width: 44px;
+  height: 44px;
   overflow: hidden;
   border-radius: 50%;
   box-shadow: 0 0 0 1px
@@ -134,9 +129,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-12);
-  padding-block: var(--space-16);
-  border-bottom: var(--border-width) solid
-    color-mix(in srgb, var(--color-outline) 45%, transparent);
+  min-height: 76px;
 }
 .account-signin .account-session-icon {
   width: 40px;

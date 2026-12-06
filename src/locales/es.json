@@ -2692,5 +2692,6 @@
   "Computer {id}": "Equipo {id}",
   "Workspace {id}": "Espacio de trabajo {id}",
   "Lomi could not read this device's secure storage. Unlock the login keychain, then try again.": "Lomi no pudo leer el almacenamiento seguro de este dispositivo. Desbloquea el llavero de inicio de sesión y vuelve a intentarlo.",
-  "Lomi could not read this device's secure storage.": "Lomi no pudo leer el almacenamiento seguro de este dispositivo."
+  "Lomi could not read this device's secure storage.": "Lomi no pudo leer el almacenamiento seguro de este dispositivo.",
+  "Approve only if your browser shows this code.": "Aprueba solo si tu navegador muestra este código."
 }

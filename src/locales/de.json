@@ -2659,5 +2659,6 @@
   "Computer {id}": "Computer {id}",
   "Workspace {id}": "Arbeitsbereich {id}",
   "Lomi could not read this device's secure storage. Unlock the login keychain, then try again.": "Lomi konnte den sicheren Speicher dieses Geräts nicht lesen. Entsperre den Anmeldeschlüsselbund und versuche es erneut.",
-  "Lomi could not read this device's secure storage.": "Lomi konnte den sicheren Speicher dieses Geräts nicht lesen."
+  "Lomi could not read this device's secure storage.": "Lomi konnte den sicheren Speicher dieses Geräts nicht lesen.",
+  "Approve only if your browser shows this code.": "Bestätige nur, wenn dein Browser diesen Code anzeigt."
 }
