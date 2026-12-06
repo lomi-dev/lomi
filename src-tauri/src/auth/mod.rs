@@ -169,8 +169,9 @@ pub async fn auth_begin_login(
     Ok(controller.begin_login(storage).await)
 }
 
+// Async: sync commands run on the main thread, and opening the browser can stall it.
 #[tauri::command(rename_all = "camelCase")]
-pub fn auth_open_verification(
+pub async fn auth_open_verification(
     window: Window,
     app: AppHandle,
     controller: State<'_, AuthController>,
@@ -238,7 +239,7 @@ pub async fn auth_revoke_all_sessions(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn auth_open_account_portal(
+pub async fn auth_open_account_portal(
     window: Window,
     app: AppHandle,
     controller: State<'_, AuthController>,
