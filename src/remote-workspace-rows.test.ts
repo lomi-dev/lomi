@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allows, remoteRows } from "./remote-workspace-rows.ts";
+import { allows, remoteRows, unnamedHostIds } from "./remote-workspace-rows.ts";
 
 test("remoteRows flattens hosts and falls back to id-based names", () => {
   const rows = remoteRows([
@@ -57,4 +57,29 @@ test("allows treats unknown capabilities as allowed", () => {
   assert.equal(allows(["x"], "x"), true);
   assert.equal(allows(["y"], "x"), false);
   assert.equal(allows([], "x"), false);
+});
+
+test("unnamedHostIds lists online pinned Hosts missing a name", () => {
+  const host = (
+    id: string,
+    name: string | null,
+    w: string | null,
+    extra = {},
+  ) => ({
+    id,
+    name,
+    online: true,
+    workspaces: [{ id: "w", name: w }],
+    ...extra,
+  });
+  assert.deepEqual(
+    unnamedHostIds([
+      host("a", "Studio", "App"),
+      host("b", null, "App"),
+      host("c", "Studio", null),
+      host("d", null, null, { online: false }),
+      host("e", null, null, { pinMismatch: true }),
+    ]),
+    ["b", "c"],
+  );
 });
