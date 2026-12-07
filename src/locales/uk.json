@@ -2771,5 +2771,10 @@
   "Open on {device}…": "Відкрити на {device}…",
   "The recent workspaces of {device} are unavailable.": "Недавні робочі простори {device} недоступні.",
   "Recent workspaces": "Недавні робочі простори",
-  "No recent workspaces": "Немає недавніх робочих просторів"
+  "No recent workspaces": "Немає недавніх робочих просторів",
+  "Codes match": "Коди збігаються",
+  "Codes differ": "Коди відрізняються",
+  "Confirm connection": "Підтвердити підключення",
+  "Waiting for confirmation on {name}": "Очікування підтвердження на {name}",
+  "The connection was cancelled.": "Підключення скасовано."
 }

@@ -158,6 +158,25 @@ test("outgoing falls back to the mirror entry", () => {
   assert.ok(s.kind === "paired" && s.partner.outgoing?.preset === "view");
 });
 
+test("unconfirmed pair: creator confirms, redeemer waits", () => {
+  const awaiting = hostStatus(null as never);
+  awaiting.pair!.awaitingConfirm = true;
+  const creator = pageState({ ...base, snapshot: snapshot(pair(1), awaiting) });
+  assert.ok(
+    creator.kind === "paired" &&
+      creator.partner.awaitingConfirm &&
+      creator.partner.pairId === "p" &&
+      !creator.partner.waiting,
+  );
+  const confirmed = pageState({
+    ...base,
+    snapshot: snapshot(pair(1), hostStatus()),
+  });
+  assert.ok(confirmed.kind === "paired" && !confirmed.partner.awaitingConfirm);
+  const redeemer = pageState({ ...base, snapshot: snapshot(pair(2)) });
+  assert.ok(redeemer.kind === "paired" && redeemer.partner.waiting);
+});
+
 test("transitions: none -> code -> paired -> none", () => {
   const code = {
     code: "K7Q4M2XD",
@@ -182,6 +201,24 @@ test("transitions: none -> code -> paired -> none", () => {
   assert.equal(
     connectStepOnStatus(shown, pending, NOW + 600_000).step,
     "expired",
+  );
+  // The creator waits for the owner's confirmation; a dissolved or confirmed pair follows.
+  const awaiting = hostStatus();
+  awaiting.pair!.awaitingConfirm = true;
+  const waiting = connectStepOnStatus(shown, awaiting, NOW + 1000);
+  assert.equal(
+    waiting.step === "paired" && waiting.pairId,
+    awaiting.pair!.pairId,
+  );
+  assert.equal(connectStepOnStatus(waiting, awaiting, NOW), waiting);
+  assert.equal(
+    connectStepOnStatus(waiting, { pair: null, code: null }, NOW).step,
+    "dissolved",
+  );
+  assert.equal(
+    (connectStepOnStatus(waiting, hostStatus(), NOW) as { pairId?: string })
+      .pairId,
+    undefined,
   );
   const other: ConnectStep = { step: "choose" };
   assert.equal(connectStepOnStatus(other, hostStatus(), NOW), other);
@@ -311,7 +348,13 @@ test("kind labels, names and errors", () => {
   assert.equal(cleanDeviceName("a".repeat(41)), null);
   assert.equal(cleanDeviceName("a".repeat(40)), "a".repeat(40));
   assert.equal(cleanDeviceName("a\u0007b"), null);
-  for (const bad of ["a\u202Eb", "a\u200Bb", "a\u2028b", "a\u2029b", "a\uD800b"])
+  for (const bad of [
+    "a\u202Eb",
+    "a\u200Bb",
+    "a\u2028b",
+    "a\u2029b",
+    "a\uD800b",
+  ])
     assert.equal(cleanDeviceName(bad), null, bad);
   assert.equal(errorCode("PAIR_EXISTS"), "PAIR_EXISTS");
   assert.equal(errorCode(new Error("x REMOTE_NOT_READY")), "REMOTE_NOT_READY");

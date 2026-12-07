@@ -49,6 +49,8 @@ export interface PairStatus {
     outgoing: PairAccess | null;
     incoming: PairAccess | null;
     check: string;
+    /** Creator: the owner has not confirmed the security code yet; no access is granted. */
+    awaitingConfirm?: boolean;
   } | null;
   code: PairCodeInfo | null;
 }
@@ -71,6 +73,8 @@ export const remotePairCodeCancel = () =>
   invoke<PairStatus>("remote_pair_code_cancel");
 export const remotePairAccessSet = (access: PairAccess | null) =>
   invoke<PairStatus>("remote_pair_access_set", { access });
+export const remotePairConfirm = (pairId: string) =>
+  invoke<PairStatus>("remote_pair_confirm", { pairId });
 export const remotePairRedeem = (input: string, name: string) =>
   invoke<{ check: string; partnerName: string }>("remote_pair_redeem", {
     input,

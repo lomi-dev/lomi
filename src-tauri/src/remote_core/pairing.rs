@@ -476,6 +476,23 @@ pub(crate) async fn remote_pair_access_set(
     blocking(move || host_call(&app, call, false, "PAIR_NOT_TRUSTED").and_then(status_json)).await
 }
 
+/// The owner saw the same security code on both devices: the Host grants the chosen access.
+#[tauri::command]
+pub(crate) async fn remote_pair_confirm(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+    pair_id: String,
+) -> Result<Value, String> {
+    trusted(&window, &webview)?;
+    let call: LocalCall = serde_json::from_value(json!({
+        "method": "pair.confirm",
+        "params": { "pairId": pair_id, "operatorIntent": "confirmed" },
+    }))
+    .map_err(|_| "INVALID_ARGUMENT".to_owned())?;
+    blocking(move || host_call(&app, call, false, "HOST_ERROR").and_then(status_json)).await
+}
+
 /// Redeems a code typed or scanned on this desktop: `{check, partnerName}`.
 #[tauri::command]
 pub(crate) async fn remote_pair_redeem(

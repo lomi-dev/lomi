@@ -31,6 +31,7 @@ import {
   remoteDeviceDefaultName,
   remoteDeviceRename,
   remotePairAccessSet,
+  remotePairConfirm,
   remotePairState,
   remotePairTakeLink,
   remotePairUnpair,
@@ -298,6 +299,18 @@ export default function RemoteSettingsPage({
     }
   };
 
+  const confirmCodes = async (pairId: string) => {
+    setBusy(true);
+    try {
+      await remotePairConfirm(pairId);
+      await refresh();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const disconnect = async () => {
     setBusy(true);
     try {
@@ -423,11 +436,41 @@ export default function RemoteSettingsPage({
             >
               <code className="pair-check">{state.partner.check}</code>
             </SettingRow>
-            <Sharing
-              partner={state.partner}
-              onSet={(a) => void setAccess(a)}
-              busy={busy}
-            />
+            {state.partner.awaitingConfirm ? (
+              <SettingRow label={t("Confirm connection")}>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void disconnect()}
+                >
+                  {t("Codes differ")}
+                </button>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={busy}
+                  onClick={() => void confirmCodes(state.partner.pairId)}
+                >
+                  {t("Codes match")}
+                </button>
+              </SettingRow>
+            ) : (
+              <>
+                {state.partner.waiting && (
+                  <SettingRow
+                    label={t("Waiting for confirmation on {name}", {
+                      name: state.partner.name,
+                    })}
+                  />
+                )}
+                <Sharing
+                  partner={state.partner}
+                  onSet={(a) => void setAccess(a)}
+                  busy={busy}
+                />
+              </>
+            )}
             <SettingRow label={t("Disconnect")}>
               <button
                 type="button"

@@ -2736,5 +2736,10 @@
   "Open on {device}…": "Abrir en {device}…",
   "The recent workspaces of {device} are unavailable.": "Los espacios de trabajo recientes de {device} no están disponibles.",
   "Recent workspaces": "Espacios de trabajo recientes",
-  "No recent workspaces": "No hay espacios de trabajo recientes"
+  "No recent workspaces": "No hay espacios de trabajo recientes",
+  "Codes match": "Los códigos coinciden",
+  "Codes differ": "Los códigos difieren",
+  "Confirm connection": "Confirmar conexión",
+  "Waiting for confirmation on {name}": "Esperando confirmación en {name}",
+  "The connection was cancelled.": "La conexión se canceló."
 }

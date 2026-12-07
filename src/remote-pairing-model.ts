@@ -191,7 +191,9 @@ export const codeExpired = (expiresAt: string | number, now: number) =>
 export function cleanDeviceName(name: string): string | null {
   const trimmed = name.trim();
   const length = [...trimmed].length;
-  return length >= 1 && length <= 40 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u.test(trimmed)
+  return length >= 1 &&
+    length <= 40 &&
+    !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u.test(trimmed)
     ? trimmed
     : null;
 }
@@ -250,6 +252,11 @@ export interface PartnerView {
   online: boolean;
   check: string;
   outgoing: PairAccess | null;
+  pairId: string;
+  /** Creator: the owner still has to confirm that the security codes match. */
+  awaitingConfirm: boolean;
+  /** Redeemer: the creator has not granted any access yet. */
+  waiting: boolean;
   /** hidden: this device cannot share; unavailable: no trusted Host link. */
   share: "hidden" | "unavailable" | "ready";
 }
@@ -299,6 +306,10 @@ export function pageState(input: {
       online: partnerOnline(partner, input.hosts, input.now),
       check: formatCode(snapshot.host?.pair?.check ?? snapshot.check ?? ""),
       outgoing,
+      pairId: pair.pairId,
+      awaitingConfirm: snapshot.host?.pair?.awaitingConfirm === true,
+      // Epoch 1: the creator's Host has not published any access (pairing.md §7.5).
+      waiting: pair.you === 2 && pair.epoch === "1" && pair.access.length === 0,
       share: !canShare
         ? "hidden"
         : !snapshot.host || input.shareDenied
@@ -315,7 +326,14 @@ export type ConnectStep =
   | { step: "signin"; userCode: string; verificationUrl: string }
   | { step: "code"; created: PairCodeCreated }
   | { step: "expired" }
-  | { step: "paired"; check: string; partnerName: string }
+  | {
+      step: "paired";
+      check: string;
+      partnerName: string;
+      /** Creator only: set while the owner has to confirm the security code. */
+      pairId?: string;
+    }
+  | { step: "dissolved" }
   | { step: "error"; message: string };
 
 /** A pushed Host status moves a shown code to success (pair present) or expiry. */
@@ -324,12 +342,19 @@ export function connectStepOnStatus(
   status: PairStatus,
   now: number,
 ): ConnectStep {
+  if (current.step === "paired" && current.pairId)
+    return !status.pair
+      ? { step: "dissolved" }
+      : status.pair.awaitingConfirm
+        ? current
+        : { ...current, pairId: undefined };
   if (current.step !== "code") return current;
   if (status.pair)
     return {
       step: "paired",
       check: formatCode(status.pair.check),
       partnerName: status.pair.partner.name,
+      ...(status.pair.awaitingConfirm && { pairId: status.pair.pairId }),
     };
   if (!status.code || codeExpired(current.created.code.expiresAt, now))
     return { step: "expired" };
