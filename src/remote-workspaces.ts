@@ -24,7 +24,11 @@ import {
   sharedHostWorkspaces,
 } from "./shared-host";
 import { planChatTabs } from "./shared-chat-tabs";
-import { hostCycle, type HostPairStatus } from "./remote-host-cycle";
+import {
+  hostCycle,
+  localByCanonicalId,
+  type HostPairStatus,
+} from "./remote-host-cycle";
 import type { ChatTabMap, ChatTabPlan } from "./shared-chat-tabs";
 import type {
   HostLayoutTab,
@@ -381,13 +385,7 @@ export function useRemoteWorkspaces(
             );
           }
         }
-        const localByCanonical = new Map(
-          bindingList.flatMap((binding) =>
-            binding.state === "active"
-              ? [[binding.canonicalWorkspaceId, binding.workspaceId] as const]
-              : [],
-          ),
-        );
+        const localByCanonical = localByCanonicalId(bindingList, openIds);
         const hostStatus = await sharedHostStatus();
         let hostWorkspaces = await sharedHostWorkspaces();
         if (!alive) return;

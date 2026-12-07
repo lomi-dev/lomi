@@ -39,3 +39,28 @@ export function hostCycle(input: {
     unshare: sharing ? input.shared.filter((id) => !open.has(id)) : [],
   };
 }
+
+/**
+ * Maps Host canonical workspace ids to the local ids open here. Bindings of workspaces that are
+ * no longer open (a stale alias of a deleted workspace) are skipped: they must not shadow the live
+ * alias of the same canonical id, or the Host project would look closed and be unshared.
+ */
+export function localByCanonicalId(
+  bindings: Array<{
+    state: string;
+    workspaceId: string;
+    canonicalWorkspaceId?: string;
+  }>,
+  open: string[],
+) {
+  const live = new Set(open);
+  return new Map(
+    bindings.flatMap((binding) =>
+      binding.state === "active" &&
+      binding.canonicalWorkspaceId &&
+      live.has(binding.workspaceId)
+        ? [[binding.canonicalWorkspaceId, binding.workspaceId] as const]
+        : [],
+    ),
+  );
+}
