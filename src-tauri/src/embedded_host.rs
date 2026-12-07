@@ -143,7 +143,8 @@ pub(crate) fn embedded_host_id(app: AppHandle) -> Option<String> {
 }
 
 /// Follows `host.events` of the Host started as `generation` until it stops. A broken
-/// subscription is renewed while that Host runs.
+/// subscription is renewed while that Host runs: `host.events` answers `UNAVAILABLE` until the
+/// Host's sign-in is ready, which can take minutes on a first start (device approval).
 fn follow_events(app: AppHandle, profile: PathBuf, generation: u64) {
     let spawned = std::thread::Builder::new()
         .name("lomi-host-events".into())
@@ -154,7 +155,7 @@ fn follow_events(app: AppHandle, profile: PathBuf, generation: u64) {
             // Host resumed at sign-in is trusted without opening Settings -> Remote.
             crate::remote_core::pairing::start_watch(&app);
             let mut failures = 0u32;
-            while current() && failures < 5 {
+            while current() {
                 if let Ok(mut client) = HostClient::connect(&profile) {
                     if let Ok(Ok(LocalResult::PairStatus(status))) =
                         client.request(LocalCall::HostEvents {}).map(|r| r.result)
@@ -181,10 +182,10 @@ fn follow_events(app: AppHandle, profile: PathBuf, generation: u64) {
                 if !host.running() {
                     break;
                 }
-                failures += 1;
+                failures = (failures + 1).min(5);
                 std::thread::sleep(std::time::Duration::from_secs(failures.into()));
             }
-            // A follower that gave up on a running Host must not report it stopped.
+            // Reached once this Host stopped or another replaced it (`report` drops a replaced one).
             if !host.running() {
                 host.report(&app, Some(generation), None);
             }
