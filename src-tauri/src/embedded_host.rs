@@ -428,7 +428,8 @@ mod tests {
                 "me": {"slot": 1, "kind": "desktop", "name": "woro-macbook", "lastSeenAt": null},
                 "partner": {"slot": 2, "kind": "desktop", "name": "woro-linux", "lastSeenAt": null},
                 "outgoing": access, "incoming": null,
-                "partnerDeviceFingerprint": null, "partnerHostFingerprint": null, "check": null
+                "partnerDeviceFingerprint": null, "partnerHostFingerprint": null, "check": null,
+                "awaitingConfirm": false
             },
             "code": null
         }))
