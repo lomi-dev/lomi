@@ -40,7 +40,7 @@ or acronym.
   (`start_terminal` `attach`). Sign-in needs no setup step: the first share
   configures the storage the CLI picks and opens the device page with its
   code; the Host is bound to the desktop account that approved it
-  (`host-account.json`), and another account must approve it again. Sharing
+  (`host-account.json`), and another account gets a new Host (the old profile is removed). Sharing
   sets the workspace's Host chat level to Send. The app's own Host is left out
   of the Remote list, and idle sleep is prevented while it runs. Closing the
   app stops sharing; `shared-workspaces.json` lets the next launch offer to

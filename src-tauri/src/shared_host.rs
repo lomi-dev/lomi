@@ -3481,8 +3481,8 @@ pub async fn shared_host_sign_in(
             LocalResult::LoginStatus(status) => Ok(status),
             _ => Err::<_, String>("Local host returned an invalid login status response.".into()),
         };
-        // The Host stays signed in to the account that approved it. Another desktop account
-        // must never share through it: sign the Host out first and ask for a new approval.
+        // A Host is pinned to the account that approved it, so another desktop account gets
+        // a new Host (the next request starts it with a fresh identity).
         let owner_path = app
             .path()
             .app_data_dir()
@@ -3491,13 +3491,10 @@ pub async fn shared_host_sign_in(
         let owner: Option<String> = fs::read(&owner_path)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        if owner.as_deref().is_some_and(|owner| owner != account) {
-            host.request(
-                &view,
-                LocalCall::Logout(LocalOperatorIntent {
-                    operator_intent: Confirmed::Confirmed,
-                }),
-            )?;
+        if crate::embedded_host::owner_differs(owner.as_deref(), &account) {
+            app.state::<crate::embedded_host::EmbeddedHost>()
+                .reset(&app)?;
+            host.clear_clients();
         }
         if owner.as_deref() != Some(account.as_str()) {
             let bytes = serde_json::to_vec(&account).map_err(|error| error.to_string())?;
@@ -3523,7 +3520,7 @@ pub async fn shared_host_sign_in(
                         _ => return Err("The Host sign-in storage could not be set up.".into()),
                     }
                 }
-                // Locked: a former account's access ended (a switch signs the Host out first).
+                // Locked: the same account's access ended.
                 Phase::Idle | Phase::Locked if !started => {
                     started = true;
                     let operation_id = OperationId::from_bytes(random_16())
