@@ -437,7 +437,10 @@ mod tests {
 
     #[test]
     fn the_host_resumes_only_after_it_shared_to_the_partner() {
-        let unpaired = PairStatus { pair: None };
+        let unpaired = PairStatus {
+            pair: None,
+            host: None,
+        };
         for (status, resumed) in [
             (status(Some("view")), true),
             (status(None), false),

@@ -976,11 +976,18 @@ impl Engine {
 
     /// Viewer: a fresh pairing code held by the core for 10 minutes. The answer carries what
     /// `POST /remote/pair/codes` needs (`lookup`, `deviceProof`), the code to show and `expiresAt`.
-    pub fn pair_code_new(&self, device_fp: &str, now: Now) -> Result<Value, String> {
+    pub fn pair_code_new(
+        &self,
+        device_fp: &str,
+        viewer_host_fp: Option<&str>,
+        now: Now,
+    ) -> Result<Value, String> {
         let dir = self.dir.ok_or_else(|| "REMOTE_NOT_READY".to_owned())?;
-        // shortcut: no viewerHostFingerprint, the embedded Host's key is not readable over the
-        // local IPC; reverse access waits for a Host accessor.
-        let args = json!({ "deviceFingerprint": device_fp, "nowMs": now.wall_ms });
+        let args = json!({
+            "deviceFingerprint": device_fp,
+            "viewerHostFingerprint": viewer_host_fp,
+            "nowMs": now.wall_ms,
+        });
         bridge::json_call(dir, "directory.pairCodeNew", &args, &[])
     }
 
@@ -1632,11 +1639,13 @@ mod tests {
         e.on_session(200, &session_body(ACCOUNT, "dev-1", true), "u1", at(10));
         assert_eq!(
             Engine::new(HASH, 8)
-                .pair_code_new(&"7".repeat(64), at(0))
+                .pair_code_new(&"7".repeat(64), None, at(0))
                 .unwrap_err(),
             "REMOTE_NOT_READY"
         );
-        let offer = e.pair_code_new(&"7".repeat(64), at(20)).unwrap();
+        let offer = e
+            .pair_code_new(&"7".repeat(64), Some(&"8".repeat(64)), at(20))
+            .unwrap();
         assert_eq!(offer["code"].as_str().unwrap().len(), 8);
         let account: [u8; 16] = lomi_remote_core::tunnel::unhex(&ACCOUNT.replace('-', "")).unwrap();
         let fp = [0xaa; 32];
@@ -1651,7 +1660,7 @@ mod tests {
         assert!(!e.pair_code_cancel());
 
         // The right proof is adopted: the check comes back and the code is gone.
-        let again = e.pair_code_new(&"7".repeat(64), at(40)).unwrap();
+        let again = e.pair_code_new(&"7".repeat(64), None, at(40)).unwrap();
         let proof = hex(&PairKey::derive(
             &crypto::parse_code(again["code"].as_str().unwrap()).unwrap(),
             &account,

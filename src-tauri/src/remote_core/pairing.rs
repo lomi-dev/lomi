@@ -101,6 +101,15 @@ fn map_server_error(status: u16, body: &[u8]) -> String {
         .unwrap_or_else(|| format!("HTTP_{status}"))
 }
 
+/// `(hostId, fingerprint)` from a `PairStatus` value; `None` while the Host reports no identity.
+fn own_host(status: &Value) -> Option<(String, String)> {
+    let host = &status["host"];
+    Some((
+        host["hostId"].as_str()?.to_owned(),
+        host["fingerprint"].as_str()?.to_owned(),
+    ))
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -366,14 +375,31 @@ pub(crate) async fn remote_pair_code_new(
         .ok_or("REMOTE_NOT_READY".to_owned())?;
     let (info, _seed) = registered_device(&core, &auth, &ids).await?;
     let device_fp = hex(&device_fingerprint(&info)?);
-    let offer = ask(&tx, |reply| Cmd::PairCodeNew { device_fp, reply }).await??;
-    // shortcut: `hostId` stays null, so no reverse access from this desktop's own Host yet
-    // (its key is not readable over the local IPC).
+    // The running embedded Host joins the pair as the viewer's Host (reverse access); without
+    // one the code names no Host.
+    let own = if app.state::<crate::embedded_host::EmbeddedHost>().running() {
+        let app = app.clone();
+        blocking(move || {
+            host_call(&app, LocalCall::PairStatus {}, false, "HOST_ERROR").and_then(status_json)
+        })
+        .await
+        .ok()
+        .and_then(|status| own_host(&status))
+    } else {
+        None
+    };
+    let (host_id, viewer_host_fp) = own.unzip();
+    let offer = ask(&tx, |reply| Cmd::PairCodeNew {
+        device_fp,
+        viewer_host_fp,
+        reply,
+    })
+    .await??;
     let body = serde_json::to_vec(&json!({
         "lookup": offer["lookup"],
         "deviceProof": offer["deviceProof"],
         "name": name,
-        "hostId": null,
+        "hostId": host_id,
     }))
     .map_err(|_| "INVALID_ARGUMENT".to_owned())?;
     match request(&auth, reqwest::Method::POST, "/remote/pair/codes", body).await {
@@ -607,6 +633,14 @@ fn trust_own_host(app: &tauri::AppHandle, done: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_host_needs_both_identity_fields() {
+        let host = json!({ "pair": null, "host": { "hostId": "h", "fingerprint": "f" } });
+        assert_eq!(own_host(&host), Some(("h".into(), "f".into())));
+        assert_eq!(own_host(&json!({ "pair": null, "host": null })), None);
+        assert_eq!(own_host(&json!({ "pair": null })), None);
+    }
 
     #[test]
     fn typed_input_accepts_codes_only() {

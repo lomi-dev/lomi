@@ -113,6 +113,7 @@ enum Cmd {
     /// Viewer: a new pairing code (`directory.pairCodeNew`), held by the core.
     PairCodeNew {
         device_fp: String,
+        viewer_host_fp: Option<String>,
         reply: oneshot::Sender<Result<serde_json::Value, String>>,
     },
     /// Wipes the held code; the reply says whether there was one.
@@ -554,8 +555,16 @@ impl Actor {
             Cmd::FirstHost(reply) => {
                 let _ = reply.send(self.engine.state().hosts.first().map(|h| h.id.clone()));
             }
-            Cmd::PairCodeNew { device_fp, reply } => {
-                let _ = reply.send(self.engine.pair_code_new(&device_fp, self.now()));
+            Cmd::PairCodeNew {
+                device_fp,
+                viewer_host_fp,
+                reply,
+            } => {
+                let _ = reply.send(self.engine.pair_code_new(
+                    &device_fp,
+                    viewer_host_fp.as_deref(),
+                    self.now(),
+                ));
             }
             Cmd::PairCodeCancel(reply) => {
                 let _ = reply.send(self.engine.pair_code_cancel());
