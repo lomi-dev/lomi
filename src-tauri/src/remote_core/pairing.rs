@@ -309,7 +309,7 @@ fn watch(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 /// Starts the single watcher thread when the embedded Host is running.
-fn start_watch(app: &tauri::AppHandle) {
+pub(crate) fn start_watch(app: &tauri::AppHandle) {
     if !app.state::<crate::embedded_host::EmbeddedHost>().running()
         || WATCHING.swap(true, Ordering::SeqCst)
     {

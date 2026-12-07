@@ -150,6 +150,9 @@ fn follow_events(app: AppHandle, profile: PathBuf, generation: u64) {
         .spawn(move || {
             let host = app.state::<EmbeddedHost>();
             let current = || host.generation.load(Ordering::SeqCst) == generation;
+            // The Remote core trusts the partner Host only through this watcher; start it here so a
+            // Host resumed at sign-in is trusted without opening Settings -> Remote.
+            crate::remote_core::pairing::start_watch(&app);
             let mut failures = 0u32;
             while current() && failures < 5 {
                 if let Ok(mut client) = HostClient::connect(&profile) {
@@ -181,7 +184,10 @@ fn follow_events(app: AppHandle, profile: PathBuf, generation: u64) {
                 failures += 1;
                 std::thread::sleep(std::time::Duration::from_secs(failures.into()));
             }
-            host.report(&app, Some(generation), None);
+            // A follower that gave up on a running Host must not report it stopped.
+            if !host.running() {
+                host.report(&app, Some(generation), None);
+            }
         });
     if let Err(error) = spawned {
         eprintln!("The Host event follower did not start: {error}");
