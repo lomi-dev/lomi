@@ -10,6 +10,7 @@ import { canShareRemotely } from "./auth/model";
 import { useAuthState } from "./auth/useAuthState";
 import { errorMessage, native } from "./api";
 import { t, useT } from "./i18n";
+import { authorizeRetryDelay } from "./remote-authorize-retry";
 import { authorizeRemoteAccess, getCoreClient } from "./remote-core-instance";
 import {
   AREAS,
@@ -206,15 +207,34 @@ export default function RemoteSettingsPage({
   }, [core, usable, sessionId]);
 
   const authorizing = useRef(false);
+  const authFailures = useRef(0);
+  // Bumped to try again after a failure (the API may have been restarting) and on window focus.
+  const [authTry, setAuthTry] = useState(0);
   const coreStatus = coreState.status;
   useEffect(() => {
     if (!usable || coreStatus !== "signed-out" || authorizing.current) return;
     authorizing.current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     authorizeRemoteAccess()
       .then(() => core.renew())
-      .catch((cause) => setError(errorText(cause)))
+      .then(() => (authFailures.current = 0))
+      .catch((cause) => {
+        setError(errorText(cause));
+        const delay = authorizeRetryDelay(++authFailures.current);
+        if (delay !== undefined)
+          timer = setTimeout(() => setAuthTry((n) => n + 1), delay);
+      })
       .finally(() => (authorizing.current = false));
-  }, [core, usable, coreStatus]);
+    return () => clearTimeout(timer);
+  }, [core, usable, coreStatus, authTry]);
+  useEffect(() => {
+    const retry = () => {
+      authFailures.current = 0;
+      setAuthTry((n) => n + 1);
+    };
+    window.addEventListener("focus", retry);
+    return () => window.removeEventListener("focus", retry);
+  }, []);
 
   const corePair = (coreState as { pair?: { pairId: string; epoch: string } })
     .pair;
