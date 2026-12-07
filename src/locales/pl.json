@@ -2772,5 +2772,10 @@
   "The recent workspaces of {device} are unavailable.": "Ostatnie obszary robocze z {device} są niedostępne.",
   "Recent workspaces": "Ostatnie obszary robocze",
   "No recent workspaces": "Brak ostatnich obszarów roboczych",
-  "Control unavailable": "Sterowanie niedostępne"
+  "Control unavailable": "Sterowanie niedostępne",
+  "Codes match": "Zgodne kody",
+  "Codes differ": "Różne kody",
+  "Confirm connection": "Potwierdź połączenie",
+  "Waiting for confirmation on {name}": "Czekanie na potwierdzenie na {name}",
+  "The connection was cancelled.": "Połączenie zostało anulowane."
 }

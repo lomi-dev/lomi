@@ -19,7 +19,9 @@ import {
   onPairChanged,
   remotePairCodeCancel,
   remotePairCodeCreate,
+  remotePairConfirm,
   remotePairRedeem,
+  remotePairUnpair,
 } from "./remote-pairing";
 import { sharedHostSignIn } from "./shared-host";
 import { Modal } from "./ui";
@@ -139,6 +141,22 @@ export function ConnectDialog({
           return;
         }
       }
+      setStep({ step: "error", message: errorText(cause) });
+    }
+  };
+
+  // "Codes match" grants the access on this computer; "Codes differ" disconnects.
+  const decide = async (match: boolean) => {
+    if (step.step !== "paired" || !step.pairId) return;
+    try {
+      if (match) {
+        await remotePairConfirm(step.pairId);
+        setStep({ ...step, pairId: undefined });
+      } else {
+        await remotePairUnpair();
+        onClose();
+      }
+    } catch (cause) {
       setStep({ step: "error", message: errorText(cause) });
     }
   };
@@ -267,15 +285,41 @@ export function ConnectDialog({
           </div>
         )}
         {step.step === "paired" && <Done step={step} me={name} />}
+        {step.step === "dissolved" && (
+          <div className="dialog-content">
+            <p role="alert">{t("The connection was cancelled.")}</p>
+          </div>
+        )}
         {step.step === "error" && (
           <div className="dialog-content">
             <p role="alert">{step.message}</p>
           </div>
         )}
         <div className="dialog-actions">
-          <button type="button" className="button" onClick={close}>
-            {step.step === "paired" ? t("Close") : t("Cancel")}
-          </button>
+          {step.step === "paired" && step.pairId ? (
+            <>
+              <button
+                type="button"
+                className="button"
+                onClick={() => void decide(false)}
+              >
+                {t("Codes differ")}
+              </button>
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => void decide(true)}
+              >
+                {t("Codes match")}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="button" onClick={close}>
+              {step.step === "paired" || step.step === "dissolved"
+                ? t("Close")
+                : t("Cancel")}
+            </button>
+          )}
           {(step.step === "choose" || step.step === "error") && (
             <button
               type="button"

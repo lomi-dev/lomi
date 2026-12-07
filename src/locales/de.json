@@ -2704,5 +2704,10 @@
   "The recent workspaces of {device} are unavailable.": "Die letzten Arbeitsbereiche von {device} sind nicht verfügbar.",
   "Recent workspaces": "Letzte Arbeitsbereiche",
   "No recent workspaces": "Keine letzten Arbeitsbereiche",
-  "Control unavailable": "Steuerung nicht verfügbar"
+  "Control unavailable": "Steuerung nicht verfügbar",
+  "Codes match": "Codes stimmen überein",
+  "Codes differ": "Codes unterscheiden sich",
+  "Confirm connection": "Verbindung bestätigen",
+  "Waiting for confirmation on {name}": "Warten auf Bestätigung auf {name}",
+  "The connection was cancelled.": "Die Verbindung wurde abgebrochen."
 }

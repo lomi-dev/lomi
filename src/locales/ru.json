@@ -2772,5 +2772,10 @@
   "The recent workspaces of {device} are unavailable.": "Недавние рабочие пространства {device} недоступны.",
   "Recent workspaces": "Недавние рабочие пространства",
   "No recent workspaces": "Нет недавних рабочих пространств",
-  "Control unavailable": "Управление недоступно"
+  "Control unavailable": "Управление недоступно",
+  "Codes match": "Коды совпадают",
+  "Codes differ": "Коды различаются",
+  "Confirm connection": "Подтвердить подключение",
+  "Waiting for confirmation on {name}": "Ожидание подтверждения на {name}",
+  "The connection was cancelled.": "Подключение отменено."
 }
