@@ -68,14 +68,20 @@ fn take_fresh(slot: &mut Option<(Zeroizing<String>, Instant)>, now: Instant) -> 
     (now.saturating_duration_since(at) < LINK_TTL).then(|| code.as_str().to_owned())
 }
 
-/// 1-40 characters, no control characters, no surrounding whitespace (`DeviceDisplayName`).
+/// 1-40 characters, no control/format/line-separator characters (Cc, Cf, Zl, Zp), no
+/// surrounding whitespace (`DeviceDisplayName`).
 fn validate_name(name: &str) -> Result<String, String> {
     let name = name.trim();
     let chars = name.chars().count();
-    if chars == 0 || chars > NAME_MAX_CHARS || name.chars().any(char::is_control) {
+    if chars == 0 || chars > NAME_MAX_CHARS || forbidden_char().is_match(name) {
         return Err("INVALID_NAME".into());
     }
     Ok(name.to_owned())
+}
+
+fn forbidden_char() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("static pattern"))
 }
 
 /// `gethostname()` without `.local`, lowercase, at most 40 characters.
@@ -84,7 +90,7 @@ fn default_name_from(host: &str) -> String {
     let base = lower.strip_suffix(".local").unwrap_or(&lower);
     let clean: String = base
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !forbidden_char().is_match(c.encode_utf8(&mut [0; 4])))
         .take(NAME_MAX_CHARS)
         .collect();
     let clean = clean.trim();
@@ -699,7 +705,17 @@ mod tests {
         assert_eq!(validate_name("  woro-macbook ").unwrap(), "woro-macbook");
         assert_eq!(validate_name(&"a".repeat(40)).unwrap().len(), 40);
         assert_eq!(validate_name(&"ą".repeat(40)).unwrap().chars().count(), 40);
-        for bad in ["", "   ", "a\nb", "a\u{7}", &"a".repeat(41)] {
+        for bad in [
+            "",
+            "   ",
+            "a\nb",
+            "a\u{7}",
+            "a\u{202E}b",
+            "a\u{200B}b",
+            "a\u{2028}b",
+            "a\u{2029}b",
+            &"a".repeat(41),
+        ] {
             assert_eq!(validate_name(bad).unwrap_err(), "INVALID_NAME", "{bad:?}");
         }
     }
