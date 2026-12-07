@@ -2771,5 +2771,6 @@
   "Open on {device}…": "Открыть на {device}…",
   "The recent workspaces of {device} are unavailable.": "Недавние рабочие пространства {device} недоступны.",
   "Recent workspaces": "Недавние рабочие пространства",
-  "No recent workspaces": "Нет недавних рабочих пространств"
+  "No recent workspaces": "Нет недавних рабочих пространств",
+  "Control unavailable": "Управление недоступно"
 }

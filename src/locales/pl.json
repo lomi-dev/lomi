@@ -2771,5 +2771,6 @@
   "Open on {device}…": "Otwórz na {device}…",
   "The recent workspaces of {device} are unavailable.": "Ostatnie obszary robocze z {device} są niedostępne.",
   "Recent workspaces": "Ostatnie obszary robocze",
-  "No recent workspaces": "Brak ostatnich obszarów roboczych"
+  "No recent workspaces": "Brak ostatnich obszarów roboczych",
+  "Control unavailable": "Sterowanie niedostępne"
 }

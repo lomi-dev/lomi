@@ -19,6 +19,7 @@ import { useAuthState } from "./auth/useAuthState";
 import { remoteAuthSessionKey } from "./desktop-remote-account";
 import { getCoreClient } from "./remote-core-instance";
 import { remoteRows } from "./remote-workspace-rows";
+import { useRemoteNames } from "./useRemoteNames";
 import { hostLabel } from "./remote-core-native";
 import { tunnelFor } from "../../remote-web/src/core/tunnel";
 import { rpcParams } from "../../remote-web/src/core/workbench-actions";
@@ -373,6 +374,10 @@ export default function Workbench() {
         ? remoteRows(remoteHosts.filter((host) => host.id !== ownHostId))
         : [],
     [remoteSignedIn, remoteHosts, ownHostId],
+  );
+  useRemoteNames(
+    remoteHosts.filter((host) => host.id !== ownHostId),
+    remoteSignedIn,
   );
   // This computer's name under local workspaces until the pair reports the edited one (R8).
   const [localDeviceName, setLocalDeviceName] = useState("");
@@ -1130,6 +1135,7 @@ export default function Workbench() {
         });
         void reportAppNotification({
           kind: "info",
+          title: t("Remote"),
           body: t("{device} opened {name}", {
             device: payload.by,
             name: payload.name,

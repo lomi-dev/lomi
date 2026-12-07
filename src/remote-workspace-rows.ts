@@ -43,3 +43,15 @@ export const remoteRows = (hosts: RowHost[]): RemoteRow[] =>
       manage: allows(capabilities, "terminal.manage"),
     }));
   });
+
+/** Online, pinned Hosts whose names the directory does not have yet (they arrive only through a tunnel). */
+export const unnamedHostIds = (hosts: RowHost[]): string[] =>
+  hosts
+    .filter(
+      (h) =>
+        h.online &&
+        !h.pinMismatch &&
+        h.workspaces.length > 0 &&
+        (!h.name || h.workspaces.some((w) => !w.name)),
+    )
+    .map((h) => h.id);
