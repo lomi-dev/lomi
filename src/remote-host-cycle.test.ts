@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hostCycle } from "./remote-host-cycle.ts";
+import { hostCycle, localByCanonicalId } from "./remote-host-cycle.ts";
 
 const pair = (outgoing: boolean) => ({
   pair: {
@@ -105,3 +105,25 @@ const cases: Array<[string, Parameters<typeof hostCycle>[0], object]> = [
 for (const [name, input, expected] of cases)
   test(`hostCycle: ${name}`, () =>
     assert.deepEqual(hostCycle(input), expected));
+
+test("a stale binding does not shadow the live alias of a canonical workspace", () => {
+  const bindings = [
+    { state: "active", workspaceId: "0b90", canonicalWorkspaceId: "d45e" },
+    { state: "active", workspaceId: "87fc", canonicalWorkspaceId: "87fc" },
+    // Stale: its local workspace was deleted; sorts after the live alias.
+    { state: "active", workspaceId: "d45e", canonicalWorkspaceId: "d45e" },
+  ];
+  const open = ["87fc", "0b90"];
+  const byCanonical = localByCanonicalId(bindings, open);
+  assert.equal(byCanonical.get("d45e"), "0b90");
+  // Both Host workspaces map to open local ids: nothing is unshared, nothing re-shared.
+  const cycle = hostCycle({
+    signedIn: true,
+    status: pair(true),
+    wasSharing: true,
+    open,
+    shared: ["87fc", "d45e"].map((id) => byCanonical.get(id) ?? id),
+  });
+  assert.deepEqual(cycle.unshare, []);
+  assert.deepEqual(cycle.share, []);
+});
