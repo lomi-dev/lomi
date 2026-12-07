@@ -19,8 +19,10 @@ import { useAuthState } from "./auth/useAuthState";
 import { remoteAuthSessionKey } from "./desktop-remote-account";
 import { getCoreClient } from "./remote-core-instance";
 import { remoteRows } from "./remote-workspace-rows";
+import { hostLabel } from "./remote-core-native";
+import { tunnelFor } from "../../remote-web/src/core/tunnel";
+import { rpcParams } from "../../remote-web/src/core/workbench-actions";
 import { remoteOpenItems, type RemoteOpenItem } from "./remote-workspace-model";
-import RemoteWorkspaceStatus from "./RemoteWorkspaceStatus";
 import { useRemoteWorkspace } from "./useRemoteWorkspace";
 import { useRemotePanels } from "./useRemotePanels";
 import { ChatBackendProvider } from "./ai-chat/chat-backend";
@@ -372,11 +374,75 @@ export default function Workbench() {
         : [],
     [remoteSignedIn, remoteHosts, ownHostId],
   );
+  // This computer's name under local workspaces until the pair reports the edited one (R8).
+  const [localDeviceName, setLocalDeviceName] = useState("");
+  useEffect(() => {
+    if (native)
+      void api<string | null>("local_device_name")
+        .then((name) => setLocalDeviceName(name ?? ""))
+        .catch(() => {});
+  }, []);
+  // Partner Hosts that let this device reopen one of their recent workspaces (D6).
+  const openOnHosts = useMemo(
+    () =>
+      remoteSignedIn
+        ? remoteHosts.flatMap((host) =>
+            host.id !== ownHostId &&
+            (
+              host as { access?: { capabilities: string[] } | null }
+            ).access?.capabilities.includes("workspace.open")
+              ? [{ hostId: host.id, name: hostLabel(host) }]
+              : [],
+          )
+        : [],
+    [remoteSignedIn, remoteHosts, ownHostId],
+  );
+  const hostCall = async (hostId: string, method: string, params: object) =>
+    rpcParams(
+      await tunnelFor(
+        remoteCore as unknown as Parameters<typeof tunnelFor>[0],
+        hostId,
+      ).rpc({ method, params } as never),
+      method as never,
+    );
+  const recentOnHost = async (hostId: string) =>
+    (
+      (await hostCall(hostId, "workspace.recent", {})) as {
+        entries: { recentId: string; name: string }[];
+      }
+    ).entries;
+  const openOnHost = (hostId: string, recentId: string) =>
+    // The workspace arrives on the directory stream once the partner's app opened it.
+    hostCall(hostId, "workspace.open", { recentId }).then(
+      () => {},
+      (cause) => setError(errorMessage(cause)),
+    );
   // Not persisted: remote workspaces live on the account, not in the session.
   const [remoteSelection, setRemoteSelection] = useState<{
     hostId: string;
     workspaceId: string;
   }>();
+  // Disconnected (pair removed or access off): say so and leave its workspace (R9).
+  const knownHosts = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!remoteSignedIn) {
+      knownHosts.current.clear();
+      return;
+    }
+    // Only a list the server vouched for can tell that a partner went away.
+    if (!["session", "link-ready"].includes(remoteCoreState.status)) return;
+    const now = new Map(remoteHosts.map((host) => [host.id, hostLabel(host)]));
+    for (const [id, name] of knownHosts.current)
+      if (!now.has(id) && id !== ownHostId) {
+        void reportAppNotification({
+          body: t("Disconnected from {device}", { device: name }),
+        });
+        setRemoteSelection((selection) =>
+          selection?.hostId === id ? undefined : selection,
+        );
+      }
+    knownHosts.current = now;
+  }, [remoteSignedIn, remoteHosts, remoteCoreState.status, ownHostId]);
   const remoteSelectedRow = remoteWorkspaceRows.find(
     (row) =>
       row.hostId === remoteSelection?.hostId &&
@@ -408,8 +474,10 @@ export default function Workbench() {
     }
     return currentSession.current && active(currentSession.current);
   };
+  // Without `terminal.manage` the Host refuses tab and terminal changes: none are offered.
+  const remoteManage = remoteSelectedRow?.manage ?? true;
   const closeRemotePanes = (paneIds: string[]) => {
-    if (!paneIds.length) return;
+    if (!paneIds.length || !remoteManage) return;
     setDialog({
       type: "confirm",
       title: t("Close terminal"),
@@ -604,6 +672,7 @@ export default function Workbench() {
       return;
     }
     if (typeof action === "object") {
+      if (!remoteManage) return;
       setDialog({
         type: "name",
         title: t("Rename tab"),
@@ -1016,15 +1085,60 @@ export default function Workbench() {
   const remoteWorkspaces = useRemoteWorkspaces(
     session,
     currentSession,
-    info?.profiles,
     relocateAuthoritativeWorkspaceRoot,
     workspaceBackend,
     remoteSignedIn,
-    remoteAuth?.user?.id,
     applyHostLayout,
     startSharedTerminals,
     applyHostChatTabs,
   );
+  // The partner reopened one of this Host's recent workspaces (D6): open it like a local one,
+  // without moving the owner's selection, and say who did.
+  useEffect(() => {
+    if (!native) return;
+    const off = listen<{ name: string; rootPath: string; by: string }>(
+      "embedded-host-open",
+      ({ payload }) => {
+        setSession((state) => {
+          // Already open here (a repeated request): nothing to add.
+          if (
+            !state ||
+            state.projects.some(
+              (project) =>
+                project.path === payload.rootPath && project.workspaces.length,
+            )
+          )
+            return state;
+          const next = addWorkspace(
+            state,
+            payload.rootPath,
+            defaultProfileId,
+            payload.name,
+          );
+          const before = state.projects.find(
+            (project) => project.path === payload.rootPath,
+          );
+          return {
+            ...next,
+            activeProjectId: state.activeProjectId,
+            projects: next.projects.map((project) =>
+              project.path === payload.rootPath && before
+                ? { ...project, activeWorkspaceId: before.activeWorkspaceId }
+                : project,
+            ),
+          };
+        });
+        void reportAppNotification({
+          kind: "info",
+          body: t("{device} opened {name}", {
+            device: payload.by,
+            name: payload.name,
+          }),
+        });
+      },
+    );
+    return () => void off.then((stop) => stop());
+  }, [defaultProfileId, setSession]);
   const applySharedHostWorkspaceState = useCallback(
     async (
       workspaceId: string,
@@ -3619,13 +3733,7 @@ export default function Workbench() {
           ),
         );
         if (!(await prepareAndroidRemoval(androidIds))) return;
-        // A deleted workspace must not stay shared from its folder.
-        if (
-          remoteWorkspaces.state?.workspaces.some(
-            (shared) => shared.id === workspace.id && shared.shared,
-          )
-        )
-          await remoteWorkspaces.share(workspace.id, false);
+        // Closing it here unshares it on the next sharing refresh (R5).
         const remaining = current();
         if (!remaining) return;
         closeWorkspaceTerminals(
@@ -3654,6 +3762,10 @@ export default function Workbench() {
         projects={session.projects}
         usage={workspaceUsage}
         remote={remoteWorkspaces}
+        deviceName={remoteWorkspaces.pair?.pair?.me.name ?? localDeviceName}
+        openOnHosts={openOnHosts}
+        recentOnHost={recentOnHost}
+        openOnHost={openOnHost}
         remoteRows={remoteWorkspaceRows}
         selectedRemote={remoteSelectedRow}
         onEnableRemote={
@@ -3870,7 +3982,7 @@ export default function Workbench() {
                     t("New terminal"),
                     bindings.newTab,
                   )}
-                  onNew={remote.actions.create}
+                  onNew={remoteManage ? remote.actions.create : () => {}}
                   onNewChat={remotePanels.newChat}
                   onNewAndroid={() => {}}
                   onNewBrowser={() => {}}
@@ -3913,9 +4025,11 @@ export default function Workbench() {
                   }
                   onMove={() => {}}
                   onMerge={(id, targetId, side) =>
+                    remoteManage &&
                     void remote.actions.merge(id, targetId, side)
                   }
                   onRename={(candidate) =>
+                    remoteManage &&
                     candidate.type === "terminal" &&
                     setDialog({
                       type: "name",
@@ -4110,9 +4224,11 @@ export default function Workbench() {
                         overview={terminalOverview}
                         revealTitles={revealTerminalTitles}
                         onFocus={remote.actions.focusPane}
-                        onRestart={(id) => remote.actions.restart(id)}
+                        onRestart={(id) =>
+                          remoteManage && remote.actions.restart(id)
+                        }
                         onResize={remote.actions.resize}
-                        onMove={remote.actions.move}
+                        onMove={remoteManage ? remote.actions.move : () => {}}
                         onClosePane={(id) => closeRemotePanes([id])}
                         onKeepActivePane={() =>
                           closeRemotePanes(
@@ -4165,7 +4281,7 @@ export default function Workbench() {
                           <p>{t("This workspace has no terminals yet.")}</p>
                           <button
                             className="button button-primary"
-                            disabled={remote.busy}
+                            disabled={remote.busy || !remoteManage}
                             onClick={remote.actions.create}
                           >
                             {t("New terminal")}
@@ -4305,11 +4421,6 @@ export default function Workbench() {
     );
   }
   const { project, workspace, tab } = selected;
-  const remoteWorkspace = sharedHostBackend
-    ? remoteWorkspaces.state?.workspaces.find(
-        (remote) => remote.id === workspace.id,
-      )
-    : undefined;
   const panel = activePanel(tab);
   const editorDocument =
     panel?.type === "file" ? loadedEditor(panel) : undefined;
@@ -5712,21 +5823,6 @@ export default function Workbench() {
                   </span>
                 </span>
               )}
-            {sharedHostBackend && remoteWorkspace?.shared && (
-              <RemoteWorkspaceStatus
-                available={remoteWorkspaces.available}
-                key={workspace.id}
-                workspace={workspace}
-                connectionMessage={
-                  remoteWorkspace.message ??
-                  remoteWorkspaces.state?.message ??
-                  t("Shared by the local host")
-                }
-                busy={!!remoteWorkspaces.busy}
-                error={remoteWorkspaces.error}
-                stopSharing={() => remoteWorkspaces.share(workspace.id, false)}
-              />
-            )}
             <span className="status-spacer" />
             {editorDocument && (
               <FileEditorStatus

@@ -1,10 +1,8 @@
 import type { RemoteRow } from "./remote-workspace-rows";
-import type { RemoteState } from "./remote-workspaces";
 import type { SharedHostDesktopUncertaintyWarning } from "./shared-host";
 import ResourceIcon from "./ResourceIcon";
 import {
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -30,7 +28,7 @@ import type { WorkspaceAppearance } from "./workspace-appearance";
 import ContextMenu from "./ContextMenu";
 import { reportAppNotification } from "./app-notifications";
 import { showToast } from "./toasts";
-import { IconButton, Modal } from "./ui";
+import { IconButton } from "./ui";
 import WorkspaceAvatar from "./WorkspaceAvatar";
 import { ProjectSourcesMenu, type SourceKind } from "./project-sources";
 import WorkspaceAppearanceDialog from "./WorkspaceAppearanceDialog";
@@ -98,8 +96,20 @@ export default function Workspaces({
   remoteItems = [],
   onRemoteItem,
   onEnableRemote,
+  deviceName,
+  openOnHosts = [],
+  recentOnHost,
+  openOnHost,
 }: {
   projects: Project[];
+  /** This computer's name, shown under every local workspace (R8). */
+  deviceName: string;
+  /** Partner Hosts that let this device reopen their recent workspaces (`workspace.open`). */
+  openOnHosts?: { hostId: string; name: string }[];
+  recentOnHost?: (
+    hostId: string,
+  ) => Promise<{ recentId: string; name: string }[]>;
+  openOnHost?: (hostId: string, recentId: string) => Promise<void>;
   /** Workspaces shared on the signed-in account; opened in place over the device tunnel. */
   remoteRows?: RemoteRow[];
   selectedRemote?: RemoteRow;
@@ -113,20 +123,11 @@ export default function Workspaces({
   /** Shown while signed in but this device is not yet authorized for remote workspaces. */
   onEnableRemote?: () => void;
   remote?: {
-    available: boolean;
-    state?: RemoteState;
     error: string;
-    disabledReason: string;
-    busy?: string;
     uncertaintyWarnings: SharedHostDesktopUncertaintyWarning[];
     acknowledgeUncertaintyWarning: (
       warning: SharedHostDesktopUncertaintyWarning,
     ) => Promise<void>;
-    share: (id: string, shared: boolean) => Promise<void>;
-    /** Workspaces shared when the app last closed, offered once at launch. */
-    resumeIds?: string[];
-    resume?: () => Promise<void>;
-    declineResume?: () => Promise<void>;
   };
   activeWorkspaceId?: string;
   activeRoot: string;
@@ -169,7 +170,12 @@ export default function Workspaces({
   const { t, tp } = useT();
   const [menu, setMenu] = useState<{ id: string; x: number; y: number }>();
   const [customizing, setCustomizing] = useState<Workspace>();
-  const [sharingId, setSharingId] = useState<string>();
+  const [recent, setRecent] = useState<{
+    hostId: string;
+    x: number;
+    y: number;
+    entries: { recentId: string; name: string }[];
+  }>();
   const trigger = useRef<HTMLButtonElement>(null);
   const agents = useSyncExternalStore(
     subscribeTerminalAgents,
@@ -230,20 +236,6 @@ export default function Workspaces({
     projects
       .flatMap((project) => project.workspaces)
       .find((workspace) => workspace.id === menu.id);
-  const sharingWorkspace = projects
-    .flatMap((project) => project.workspaces)
-    .find((workspace) => workspace.id === sharingId);
-  const menuShared = remote?.state?.workspaces.find(
-    (candidate) => candidate.id === workspace?.id,
-  )?.shared;
-  const sharingAvailable = !!remote?.available && !!remote.state;
-  const sharingActive = remote?.state?.workspaces.find(
-    (workspace) => workspace.id === sharingId,
-  )?.shared;
-  useEffect(() => {
-    if (sharingId && (!sharingWorkspace || sharingActive))
-      setSharingId(undefined);
-  }, [sharingId, sharingWorkspace, sharingActive]);
   const addButton = useRef<HTMLButtonElement | null>(null);
   const [sources, setSources] = useState<{ x: number; y: number } | null>(null);
   const showMenu = (
@@ -307,9 +299,6 @@ export default function Workspaces({
               (item) => item.type === "terminal" && unreadPanes.has(item.id),
             );
             const repository = repositories[project.path];
-            const shared = remote?.state?.workspaces.find(
-              (candidate) => candidate.id === workspace.id,
-            )?.shared;
             const extraAgents = summary.groups.slice(2);
             const extraActivity = aggregateCliActivity(
               extraAgents.map(({ cli }) => activityFor(workspaceItems, cli)),
@@ -359,8 +348,15 @@ export default function Workspaces({
                     aria-current={
                       workspace.id === activeWorkspaceId ? "true" : undefined
                     }
-                    title={`${workspace.name}\n${displayPath(project.path)}`}
-                    aria-label={`${workspace.name} ${displayPath(project.path)} ${metadata}${shared ? ` ${t("Shared remotely")}` : ""}${hasUnread ? ` ${t("Unread terminal notifications")}` : ""}`}
+                    title={[
+                      workspace.name,
+                      deviceName,
+                      displayPath(project.path),
+                      metadata,
+                    ]
+                      .filter(Boolean)
+                      .join("\n")}
+                    aria-label={`${workspace.name} ${deviceName}${hasUnread ? ` ${t("Unread terminal notifications")}` : ""}`}
                     aria-description={metadataTitle}
                     onClick={() => onSelect(project.path, workspace.id)}
                     aria-haspopup="menu"
@@ -388,41 +384,14 @@ export default function Workspaces({
                       <WorkspaceAvatar
                         appearance={workspace.appearance}
                         project={project.path}
-                        shared={!!shared}
                       />
                       <span className="workspace-name">{workspace.name}</span>
-                      {shared && (
-                        <span
-                          className="workspace-remote-status"
-                          title={t("Shared remotely")}
-                        >
-                          <Globe size={12} aria-hidden="true" />
-                          <span
-                            className="workspace-shared-dot"
-                            aria-hidden="true"
-                          />
-                          <span className="workspace-visually-hidden">
-                            {t("Shared remotely")}
-                          </span>
-                        </span>
-                      )}
                       {hasUnread && <WorkspaceNotificationDot />}
                     </span>
                     <span className="workspace-folder-row">
-                      <span
-                        className="workspace-folder"
-                        title={displayPath(project.path)}
-                      >
-                        <bdi dir="ltr">{displayPath(project.path)}</bdi>
+                      <span className="workspace-folder">
+                        <bdi dir="ltr">{deviceName}</bdi>
                       </span>
-                      {metadata && (
-                        <span
-                          className="workspace-metadata"
-                          title={metadataTitle}
-                        >
-                          {metadata}
-                        </span>
-                      )}
                     </span>
                   </button>
                   <IconButton
@@ -571,7 +540,7 @@ export default function Workspaces({
                   type="button"
                   className="workspace-list-item"
                   aria-current={active ? "true" : undefined}
-                  aria-label={`${row.name} ${label}`}
+                  aria-label={`${row.name} ${row.hostName}`}
                   title={`${row.name}\n${label}`}
                   disabled={!row.online}
                   style={row.online ? undefined : { opacity: 0.5 }}
@@ -585,7 +554,7 @@ export default function Workspaces({
                     <span className="workspace-name">{row.name}</span>
                   </span>
                   <span className="workspace-folder-row">
-                    <span className="workspace-folder" title={row.hostName}>
+                    <span className="workspace-folder">
                       <bdi dir="ltr">{row.hostName}</bdi>
                     </span>
                   </span>
@@ -618,11 +587,15 @@ export default function Workspaces({
                       onSelect={() => onRemoteItem?.(entry, "select")}
                       onReveal={() => onRemoteItem?.(entry, "reveal")}
                       onRename={
-                        entry.renamable
+                        entry.renamable && row.manage
                           ? (rename) => onRemoteItem?.(entry, { rename })
                           : undefined
                       }
-                      onClose={() => onRemoteItem?.(entry, "close")}
+                      onClose={
+                        row.manage
+                          ? () => onRemoteItem?.(entry, "close")
+                          : undefined
+                      }
                     />
                   ))}
                 </ul>
@@ -630,6 +603,49 @@ export default function Workspaces({
             </div>
           );
         })}
+        {recentOnHost &&
+          openOnHosts.map((host) => (
+            <button
+              type="button"
+              className="workspace-list-item"
+              key={`open-on:${host.hostId}`}
+              aria-haspopup="menu"
+              aria-expanded={recent?.hostId === host.hostId}
+              onClick={(event) => {
+                const bounds = event.currentTarget.getBoundingClientRect();
+                trigger.current = event.currentTarget;
+                void recentOnHost(host.hostId)
+                  .then((entries) =>
+                    setRecent({
+                      hostId: host.hostId,
+                      x: bounds.left,
+                      y: bounds.bottom,
+                      entries,
+                    }),
+                  )
+                  .catch(() =>
+                    showToast({
+                      id: `open-on-${host.hostId}`,
+                      kind: "attention",
+                      title: t("Open on {device}…", { device: host.name }),
+                      body: t(
+                        "The recent workspaces of {device} are unavailable.",
+                        {
+                          device: host.name,
+                        },
+                      ),
+                    }),
+                  );
+              }}
+            >
+              <span className="workspace-name-row">
+                <Plus size={14} aria-hidden="true" />
+                <span className="workspace-name">
+                  {t("Open on {device}…", { device: host.name })}
+                </span>
+              </span>
+            </button>
+          ))}
         {onEnableRemote && (
           <button
             type="button"
@@ -655,36 +671,6 @@ export default function Workspaces({
           label={t("Workspace actions")}
           actions={[
             { label: t("Rename workspace"), run: () => onRename(workspace) },
-            // Signed out, sharing does not exist; a workspace still shared can be stopped.
-            remote && (menuShared || remote.available)
-              ? {
-                  label: menuShared
-                    ? t("Stop sharing remotely")
-                    : t("Share remotely"),
-                  disabled:
-                    !(menuShared ? remote.available : sharingAvailable) ||
-                    !!remote.busy,
-                  description: remote.busy
-                    ? t("A sharing change is in progress.")
-                    : menuShared
-                      ? remote.available
-                        ? undefined
-                        : remote.disabledReason
-                      : sharingAvailable
-                        ? undefined
-                        : remote.error ||
-                          remote.disabledReason ||
-                          t(
-                            "Remote sharing is unavailable until host status loads.",
-                          ),
-                  run: () => {
-                    if (!(menuShared ? remote.available : sharingAvailable))
-                      return;
-                    if (menuShared) void remote.share(workspace.id, false);
-                    else setSharingId(workspace.id);
-                  },
-                }
-              : null,
             {
               label: t("Edit workspace…"),
               run: () => setCustomizing(workspace),
@@ -715,27 +701,29 @@ export default function Workspaces({
           onClose={() => setCustomizing(undefined)}
         />
       )}
-      {remote?.resume && remote.declineResume && !!remote.resumeIds?.length && (
-        <ResumeSharingDialog
-          workspaces={projects.flatMap((project) =>
-            project.workspaces
-              .filter((workspace) => remote.resumeIds?.includes(workspace.id))
-              .map((workspace) => ({ workspace, project: project.path })),
-          )}
-          onResume={remote.resume}
-          onDecline={remote.declineResume}
-        />
-      )}
-      {sharingWorkspace && remote && !sharingActive && (
-        <StartRemoteSharingDialog
-          key={sharingWorkspace.id}
-          workspace={sharingWorkspace}
-          available={sharingAvailable}
-          signedIn={remote.available}
-          busy={!!remote.busy}
-          error={remote.error}
-          onConfirm={() => remote.share(sharingWorkspace.id, true)}
-          onClose={() => setSharingId(undefined)}
+      {recent && openOnHost && (
+        <ContextMenu
+          x={recent.x}
+          y={recent.y}
+          label={t("Recent workspaces")}
+          actions={
+            recent.entries.length
+              ? recent.entries.map((entry) => ({
+                  label: entry.name,
+                  run: () => void openOnHost(recent.hostId, entry.recentId),
+                }))
+              : [
+                  {
+                    label: t("No recent workspaces"),
+                    disabled: true,
+                    run: () => {},
+                  },
+                ]
+          }
+          onClose={() => {
+            setRecent(undefined);
+            trigger.current?.focus({ preventScroll: true });
+          }}
         />
       )}
     </div>
@@ -853,7 +841,8 @@ function WorkspaceOpenItem({
   onSelect: () => void;
   onReveal: () => void;
   onRename?: (title: string) => void;
-  onClose: () => void;
+  /** Absent for a remote item the access does not let this device close. */
+  onClose?: () => void;
 }) {
   const { t } = useT();
   const [menu, setMenu] = useState<{ x: number; y: number }>();
@@ -934,7 +923,7 @@ function WorkspaceOpenItem({
             <ThreadStatusDot threadIds={[item.threadId]} />
           ))}
       </button>
-      {menu && (
+      {menu && (onRename || onClose) && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
@@ -943,7 +932,9 @@ function WorkspaceOpenItem({
             ...(onRename
               ? [{ label: t("Rename…"), run: () => onRename(title) }]
               : []),
-            { label: t("Delete"), danger: true, run: onClose },
+            ...(onClose
+              ? [{ label: t("Delete"), danger: true, run: onClose }]
+              : []),
           ]}
           onClose={() => {
             setMenu(undefined);
@@ -952,145 +943,6 @@ function WorkspaceOpenItem({
         />
       )}
     </li>
-  );
-}
-
-/** Sharing ends when the app closes; at the next launch the owner decides whether to resume. */
-function ResumeSharingDialog({
-  workspaces,
-  onResume,
-  onDecline,
-}: {
-  workspaces: { workspace: Workspace; project: string }[];
-  onResume: () => Promise<void>;
-  onDecline: () => Promise<void>;
-}) {
-  const { t } = useT();
-  const decline = useRef<HTMLButtonElement>(null);
-  const descriptionId = useId();
-  return (
-    <Modal
-      className="remote-sharing-dialog"
-      title={t("Resume sharing?")}
-      role="alertdialog"
-      protectTheme
-      descriptionId={descriptionId}
-      initialFocus={decline}
-      onClose={() => void onDecline()}
-    >
-      <div className="dialog-form dialog-layout">
-        <div className="dialog-content">
-          <ul className="resume-sharing-list" id={descriptionId}>
-            {workspaces.map(({ workspace, project }) => (
-              <li key={workspace.id} className="resume-sharing-item">
-                <span className="workspace-name-row">
-                  <WorkspaceAvatar
-                    appearance={workspace.appearance}
-                    project={project}
-                    shared
-                  />
-                  <span className="workspace-name">{workspace.name}</span>
-                </span>
-                <span className="workspace-folder-row">
-                  <span
-                    className="workspace-folder"
-                    title={displayPath(project)}
-                  >
-                    <bdi dir="ltr">{displayPath(project)}</bdi>
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="dialog-actions">
-          <button
-            ref={decline}
-            type="button"
-            className="button"
-            onClick={() => void onDecline()}
-          >
-            {t("Not now")}
-          </button>
-          <button
-            type="button"
-            className="button button-primary"
-            onClick={() => void onResume()}
-          >
-            {t("Resume")}
-          </button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-function StartRemoteSharingDialog({
-  workspace,
-  available,
-  signedIn,
-  busy,
-  error,
-  onConfirm,
-  onClose,
-}: {
-  workspace: Workspace;
-  available: boolean;
-  signedIn: boolean;
-  busy: boolean;
-  error: string;
-  onConfirm: () => Promise<void>;
-  onClose: () => void;
-}) {
-  const { t } = useT();
-  const cancel = useRef<HTMLButtonElement>(null);
-  const descriptionId = useId();
-  const [attempted, setAttempted] = useState(false);
-  return (
-    <Modal
-      className="remote-sharing-dialog"
-      title={t("Share “{name}”?", { name: workspace.name })}
-      role="alertdialog"
-      protectTheme
-      descriptionId={descriptionId}
-      initialFocus={cancel}
-      closeDisabled={busy}
-      onClose={onClose}
-    >
-      <div className="dialog-form dialog-layout" aria-busy={busy}>
-        <div className="dialog-content">
-          <p id={descriptionId}>
-            {signedIn
-              ? t("Your other devices get its terminals, chats and files.")
-              : t("Sign in to use remote sharing.")}
-          </p>
-          {attempted && error && <p role="alert">{error}</p>}
-        </div>
-        <div className="dialog-actions">
-          <button
-            ref={cancel}
-            type="button"
-            className="button"
-            disabled={busy}
-            onClick={onClose}
-          >
-            {t("Cancel")}
-          </button>
-          <button
-            type="button"
-            className="button button-primary"
-            disabled={!available || busy}
-            onClick={() => {
-              if (!available) return;
-              setAttempted(true);
-              void onConfirm();
-            }}
-          >
-            {busy ? t("Sharing…") : t("Share")}
-          </button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 

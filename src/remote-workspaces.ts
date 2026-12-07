@@ -1,24 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { api, native } from "./api";
 import { panes, tabTitle } from "./model";
-import type {
-  AppInfo,
-  Layout,
-  Session,
-  ShellProfile,
-  TerminalTab,
-} from "./model";
+import type { AppInfo, Layout, Session, TerminalTab } from "./model";
 import { runningTerminal } from "./terminal-runtime";
 import { t } from "./i18n";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { listen } from "@tauri-apps/api/event";
+import { WorkspaceStreamAssembler } from "@lomi/terminal-renderer-experimental/workspace-stream";
 import {
+  acknowledgeSharedWorkspaceStream,
   importSharedWorkspace,
   setSharedHostWorkspaceSharing,
-  sharedHostLoginPresentation,
-  sharedHostLoginStatus,
-  sharedHostRunning,
-  sharedHostSignIn,
+  sharedHostChannel,
+  sharedHostRpc,
   sharedHostStatus,
+  sharedWorkspaceState,
+  validateSharedWorkspaceFrame,
   hostLayoutSignature,
   layoutSignature,
   localTabEntries,
@@ -28,6 +24,7 @@ import {
   sharedHostWorkspaces,
 } from "./shared-host";
 import { planChatTabs } from "./shared-chat-tabs";
+import { hostCycle, type HostPairStatus } from "./remote-host-cycle";
 import type { ChatTabMap, ChatTabPlan } from "./shared-chat-tabs";
 import type {
   HostLayoutTab,
@@ -45,8 +42,6 @@ const errorText = (cause: unknown) => {
     : message;
 };
 
-// The device code of the embedded Host's running sign-in, shown until it is approved.
-let signInCode: string | undefined;
 // Per shared workspace, the tabs both this app and the Host showed after the last refresh: a
 // side that differs from it changed since, which tells whose change to apply to the other.
 const lastSync = new Map<string, string>();
@@ -150,20 +145,95 @@ async function syncChatTabs(
   lastChatTabs.set(id, new Map(tabs.map((tab) => [tab.tabId, tab.threadId])));
 }
 
+/**
+ * Calls `changed` whenever the Host's state of a shared workspace changes (its
+ * `workspace.subscribe` stream), so tabs follow other devices without polling. Ends on
+ * `stop()` or when the stream fails; the next share starts a new one.
+ */
+function watchWorkspace(
+  localId: string,
+  changed: () => void,
+  failed: () => void,
+) {
+  let stopped = false;
+  let assembler: WorkspaceStreamAssembler | undefined;
+  let draining = false;
+  const pending: string[] = [];
+  const end = () => {
+    if (stopped) return;
+    stopped = true;
+    assembler?.dispose();
+    channel.onmessage = () => {};
+  };
+  const drain = async () => {
+    if (draining || !assembler) return;
+    draining = true;
+    try {
+      while (pending.length && !stopped) {
+        const value = await assembler.push(pending.shift()!);
+        if (!value || stopped) continue;
+        await acknowledgeSharedWorkspaceStream(
+          value.ack.data as unknown as Parameters<
+            typeof acknowledgeSharedWorkspaceStream
+          >[0],
+        );
+        if (value.state || value.event) changed();
+      }
+    } catch {
+      end();
+      failed();
+    } finally {
+      draining = false;
+    }
+  };
+  const channel = sharedHostChannel((event) => {
+    if (stopped) return;
+    if (event.type === "transportLost") {
+      end();
+      failed();
+      return;
+    }
+    if (event.value.stream !== "workspace") return;
+    // Bounded like the Host's own window: a stalled reader gives up instead of growing.
+    if (pending.length >= 1024) {
+      end();
+      failed();
+      return;
+    }
+    pending.push(JSON.stringify(event.value.frame));
+    void drain();
+  });
+  void (async () => {
+    const { context } = await sharedWorkspaceState(localId);
+    const metadata = await sharedHostRpc(
+      { method: "workspace.subscribe", params: { context, cursor: null } },
+      channel,
+    );
+    if (stopped) return;
+    assembler = new WorkspaceStreamAssembler(
+      context,
+      metadata,
+      validateSharedWorkspaceFrame,
+    );
+    await drain();
+  })().catch(() => {
+    end();
+    failed();
+  });
+  return end;
+}
+
 export function useRemoteWorkspaces(
   _session: Session | undefined,
   current: { current: Session | undefined },
-  _profiles: ShellProfile[] | undefined,
   relocateWorkspaceRoot: (
     workspaceId: string,
     previousRootPath: string,
     rootPath: string,
   ) => void | Promise<void>,
   workspaceBackend: AppInfo["workspaceBackend"] | undefined,
-  /** The build can share local workspaces through the Host embedded in the app. */
+  /** Signed in: the embedded Host may share local workspaces to the paired device. */
   embeddedSharing = false,
-  /** The signed-in desktop account the embedded Host must belong to. */
-  accountId: string | undefined = undefined,
   /** Rebuilds the workspace's terminal tabs as the Host shows them. */
   applyHostLayout: (
     workspaceId: string,
@@ -179,58 +249,100 @@ export function useRemoteWorkspaces(
 ) {
   const [state, setState] = useState<RemoteState>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState<string>();
+  const [pair, setPair] = useState<HostPairStatus | null>(null);
   const [uncertaintyWarnings, setUncertaintyWarnings] = useState<
     SharedHostDesktopUncertaintyWarning[]
   >([]);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
+  const refreshing = useRef(false);
+  const again = useRef(false);
   const legacyHost = workspaceBackend === "shared-host";
   const available = native && (legacyHost || embeddedSharing);
-  const disabledReason = !native
-    ? "Remote sharing requires the Lomi desktop app."
-    : !available
-      ? "Remote is disabled in this version of Lomi."
-      : "Remote sharing status is unavailable.";
+  const pairRef = useRef(pair);
+  pairRef.current = pair;
 
-  // Signing out (or losing Remote) ends every share; the Host stops, local work stays.
-  const wasAvailable = useRef(false);
+  // The Host reports its pair on start, on every change and (`null`) when it stops.
   useEffect(() => {
-    if (wasAvailable.current && !available && native && !legacyHost)
-      void api("shared_host_stop_all").catch(() => {});
-    wasAvailable.current = available;
-  }, [available, legacyHost]);
+    if (!native || legacyHost) return;
+    let alive = true;
+    const off = listen<HostPairStatus | null>("embedded-host-pair", (event) => {
+      if (alive) setPair(event.payload);
+    });
+    return () => {
+      alive = false;
+      void off.then((stop) => stop());
+    };
+  }, [legacyHost]);
+
+  const wasSharing = useRef(false);
+  // Signed in: start the Host if it shared when the app last ran (it then reconciles).
+  useEffect(() => {
+    if (!native || legacyHost || !embeddedSharing) return;
+    let alive = true;
+    void api<boolean>("embedded_host_resume")
+      .then((started) => {
+        if (!alive || !started) return;
+        // Resumed because it shared last time: losing access meanwhile stops it again.
+        wasSharing.current = true;
+        setPair((status) => status && { ...status });
+      })
+      .catch((cause) => alive && setError(errorText(cause)));
+    return () => {
+      alive = false;
+    };
+  }, [legacyHost, embeddedSharing]);
+
+  // Access off, pair gone or signed out: unshare everything and stop the Host.
+  useEffect(() => {
+    if (!native || legacyHost) return;
+    const cycle = hostCycle({
+      signedIn: embeddedSharing,
+      status: pair,
+      wasSharing: wasSharing.current,
+      open: [],
+      shared: [],
+    });
+    wasSharing.current = cycle.sharing;
+    if (cycle.stop)
+      void api("shared_host_stop_all").catch((cause) =>
+        setError(errorText(cause)),
+      );
+  }, [pair, embeddedSharing, legacyHost]);
+  const sharing = legacyHost || (embeddedSharing && !!pair?.pair?.outgoing);
+
+  // Workspace streams outlive refreshes; they end with sharing.
+  const watchers = useRef(new Map<string, () => void>()).current;
+  useEffect(() => {
+    if (sharing) return;
+    for (const stop of watchers.values()) stop();
+    watchers.clear();
+  }, [sharing, watchers]);
 
   useEffect(() => {
-    if (!available) {
+    if (!available || !sharing) {
       setState(undefined);
       setError("");
-      setBusy(undefined);
       setUncertaintyWarnings([]);
       refreshRef.current = async () => {};
       return;
     }
     let alive = true;
-    let refreshing = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
-      if (refreshing) return;
-      refreshing = true;
+      // One refresh at a time across effect runs; a request meanwhile runs once more after.
+      if (refreshing.current) {
+        again.current = true;
+        return;
+      }
+      // Not loaded yet: an empty list would unshare everything.
+      if (!current.current) return;
+      refreshing.current = true;
+      clearTimeout(retry);
       try {
-        // The embedded Host runs only while something is shared; polling must not start it.
-        if (!legacyHost && !(await sharedHostRunning())) {
-          if (alive)
-            setState({
-              qualified: true,
-              enabled: false,
-              message: null,
-              workspaces: [],
-            });
-          return;
-        }
-        const workspaceIds =
-          current.current?.projects.flatMap((project) =>
-            project.workspaces.map((workspace) => workspace.id),
-          ) ?? [];
-        let bindingResponse = await sharedHostWorkspaceBindings(workspaceIds);
+        const openIds = current.current.projects.flatMap((project) =>
+          project.workspaces.map((workspace) => workspace.id),
+        );
+        const bindingResponse = await sharedHostWorkspaceBindings(openIds);
         if (!alive) return;
         setUncertaintyWarnings(bindingResponse.uncertaintyWarnings);
         if (!bindingResponse.bindings)
@@ -238,7 +350,7 @@ export function useRemoteWorkspaces(
             bindingResponse.bindingError ??
               "The local Host workspace bindings are unavailable.",
           );
-        let bindingList = bindingResponse.bindings;
+        const bindingList = bindingResponse.bindings;
         const projectRoots = new Map(
           current.current?.projects.flatMap((project) =>
             project.workspaces.map(
@@ -269,39 +381,6 @@ export function useRemoteWorkspaces(
             );
           }
         }
-        const activeProject = current.current?.projects.find(
-          (project) => project.id === current.current?.activeProjectId,
-        );
-        const activeWorkspace = activeProject?.workspaces.find(
-          (workspace) => workspace.id === activeProject.activeWorkspaceId,
-        );
-        const activeBinding = bindingList.find(
-          (binding) => binding.workspaceId === activeWorkspace?.id,
-        );
-        if (
-          activeProject &&
-          activeWorkspace &&
-          activeBinding?.state === "missing" &&
-          !activeBinding.previousRootPath
-        ) {
-          await importSharedWorkspace(
-            activeWorkspace.id,
-            activeWorkspace.name,
-            activeProject.path,
-          );
-          bindingResponse = await sharedHostWorkspaceBindings(
-            current.current?.projects.flatMap((project) =>
-              project.workspaces.map((workspace) => workspace.id),
-            ) ?? [],
-          );
-          setUncertaintyWarnings(bindingResponse.uncertaintyWarnings);
-          if (!bindingResponse.bindings)
-            throw new Error(
-              bindingResponse.bindingError ??
-                "The local Host workspace bindings are unavailable.",
-            );
-          bindingList = bindingResponse.bindings;
-        }
         const localByCanonical = new Map(
           bindingList.flatMap((binding) =>
             binding.state === "active"
@@ -309,53 +388,58 @@ export function useRemoteWorkspaces(
               : [],
           ),
         );
-        const [hostStatus, hostWorkspaces] = await Promise.all([
-          sharedHostStatus(),
-          sharedHostWorkspaces(),
-        ]);
+        const hostStatus = await sharedHostStatus();
+        let hostWorkspaces = await sharedHostWorkspaces();
         if (!alive) return;
-        setUncertaintyWarnings(bindingResponse.uncertaintyWarnings);
+        const localId = (hostId: string) =>
+          localByCanonical.get(hostId) ?? hostId;
+        // Every open workspace is shared, every closed one unshared (R5).
+        if (!legacyHost) {
+          const cycle = hostCycle({
+            signedIn: true,
+            status: pairRef.current,
+            wasSharing: true,
+            open: openIds,
+            shared: hostWorkspaces
+              .filter((workspace) => workspace.sharing === "enabled")
+              .map((workspace) => localId(workspace.workspaceId)),
+          });
+          const failures: string[] = [];
+          for (const id of cycle.share) {
+            if (!alive) return;
+            await share(id, true).catch((cause) =>
+              failures.push(errorText(cause)),
+            );
+          }
+          for (const id of cycle.unshare) {
+            if (!alive) return;
+            await setSharedHostWorkspaceSharing(id, false).catch((cause) =>
+              failures.push(errorText(cause)),
+            );
+          }
+          if (!alive) return;
+          setError(failures[0] ?? "");
+          if (failures.length) retry = setTimeout(() => void refresh(), 10_000);
+          if (cycle.share.length + cycle.unshare.length > 0)
+            hostWorkspaces = await sharedHostWorkspaces();
+        }
         setState({
           qualified: true,
           enabled: hostStatus.sharing === "enabled",
           message: null,
           workspaces: hostWorkspaces.map((workspace) => ({
-            id:
-              localByCanonical.get(workspace.workspaceId) ??
-              workspace.workspaceId,
+            id: localId(workspace.workspaceId),
             name: workspace.name,
             shared: workspace.sharing === "enabled",
             message: null,
           })),
         });
-        // Sharing is recorded locally; other devices see it once the Host is signed in.
-        const login =
-          !legacyHost &&
-          hostWorkspaces.some((workspace) => workspace.sharing === "enabled")
-            ? await sharedHostLoginStatus()
-            : null;
-        if (login?.phase === "awaitingApproval" && !signInCode)
-          signInCode = (await sharedHostLoginPresentation()).userCode;
-        if (!alive) return;
-        setError(
-          !login || login.phase === "ready"
-            ? ""
-            : login.phase === "awaitingApproval" && signInCode
-              ? t(
-                  "Confirm the code {code} in your browser to finish sharing.",
-                  { code: signInCode },
-                )
-              : t(
-                  "Connecting the shared workspace. If your browser did not open, share it again.",
-                ),
-        );
         // A shared workspace shows the same tabs here as on every other device.
         for (const workspace of hostWorkspaces) {
-          if (workspace.sharing !== "enabled") continue;
-          const id =
-            localByCanonical.get(workspace.workspaceId) ??
-            workspace.workspaceId;
-          if (legacyHost) continue;
+          if (workspace.sharing !== "enabled" || legacyHost) continue;
+          const id = localId(workspace.workspaceId);
+          if (!openIds.includes(id)) continue;
+          watch(id);
           await startTerminals(id);
           const terminals = workspaceTerminals(id);
           const localSignature = layoutSignature(localTabEntries(terminals));
@@ -400,28 +484,59 @@ export function useRemoteWorkspaces(
               applyHostChatTabs(id, change),
             );
           } catch {
-            // Chat tabs retry on the next refresh; terminals are unaffected.
+            // Chat tabs retry on the next change; terminals are unaffected.
           }
         }
+        for (const [id, stop] of watchers)
+          if (!openIds.includes(id)) {
+            stop();
+            watchers.delete(id);
+          }
       } catch (cause) {
         if (alive) {
           setState(undefined);
           setError(errorText(cause));
+          // shortcut: one retry per failure after 10 s, no backoff; enough for a Host restart.
+          retry = setTimeout(() => void refresh(), 10_000);
         }
       } finally {
-        refreshing = false;
+        refreshing.current = false;
+        if (again.current) {
+          again.current = false;
+          void refreshRef.current();
+        }
       }
+    };
+    // shortcut: chat tabs opened on another device have no Host push; they arrive with the
+    // next tab or session change here. Add a chat-tab stream event when the Host offers one.
+    const watch = (id: string) => {
+      if (watchers.has(id)) return;
+      watchers.set(
+        id,
+        watchWorkspace(
+          id,
+          // A change made on another device; refreshes coalesce.
+          () => void refreshRef.current(),
+          // A lost stream is opened again by the next refresh.
+          () => {
+            watchers.delete(id);
+            if (alive) retry = setTimeout(() => void refresh(), 10_000);
+          },
+        ),
+      );
     };
     refreshRef.current = refresh;
     void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
     return () => {
       alive = false;
-      clearInterval(timer);
+      clearTimeout(retry);
       if (refreshRef.current === refresh) refreshRef.current = async () => {};
     };
+    // `share` reads only refs and stable callbacks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     available,
+    sharing,
     legacyHost,
     current,
     _session,
@@ -438,81 +553,55 @@ export function useRemoteWorkspaces(
         .find((workspace) => workspace.id === workspaceId)?.tabs ?? []
     ).flatMap((tab) => (tab.type === "terminal" ? tabTerminals(tab) : []));
 
+  /** Imports an open workspace into the Host if needed and shares it with its terminals. */
   const share = async (workspaceId: string, shared: boolean) => {
-    if (!available) return;
-    const session = current.current;
-    const project = session?.projects.find((candidate) =>
+    const project = current.current?.projects.find((candidate) =>
       candidate.workspaces.some((workspace) => workspace.id === workspaceId),
     );
     const workspace = project?.workspaces.find(
       (candidate) => candidate.id === workspaceId,
     );
-    if (!project || !workspace) {
-      setError("The workspace was closed.");
-      return;
-    }
-    setBusy(workspaceId);
-    setError("");
-    try {
-      const bindings = await sharedHostWorkspaceBindings([workspace.id]);
-      setUncertaintyWarnings(bindings.uncertaintyWarnings);
-      if (!bindings.bindings)
-        throw new Error(
-          bindings.bindingError ??
-            "The local Host workspace bindings are unavailable.",
-        );
-      const binding = bindings.bindings.find(
-        (candidate) => candidate.workspaceId === workspace.id,
+    if (!project || !workspace) return;
+    const bindings = await sharedHostWorkspaceBindings([workspace.id]);
+    setUncertaintyWarnings(bindings.uncertaintyWarnings);
+    if (!bindings.bindings)
+      throw new Error(
+        bindings.bindingError ??
+          "The local Host workspace bindings are unavailable.",
       );
-      if (!binding)
+    const binding = bindings.bindings.find(
+      (candidate) => candidate.workspaceId === workspace.id,
+    );
+    if (!binding)
+      throw new Error("The workspace has no authoritative local Host binding.");
+    if (binding.state === "retired")
+      throw new Error(
+        "The local Host retired this workspace. Its local project and drafts are preserved.",
+      );
+    if (binding.state === "pending")
+      throw new Error(
+        "The local Host is still resolving this workspace binding.",
+      );
+    if (binding.state === "missing") {
+      if (binding.previousRootPath)
         throw new Error(
-          "The workspace has no authoritative local Host binding.",
+          "The local Host no longer has this imported workspace. Its local project and drafts are preserved.",
         );
-      if (binding.state === "retired")
-        throw new Error(
-          "The local Host retired this workspace. Its local project and drafts are preserved.",
-        );
-      if (binding.state === "pending")
-        throw new Error(
-          "The local Host is still resolving this workspace binding.",
-        );
-      if (binding.state === "missing") {
-        if (binding.previousRootPath)
-          throw new Error(
-            "The local Host no longer has this imported workspace. Its local project and drafts are preserved.",
-          );
-        await importSharedWorkspace(workspace.id, workspace.name, project.path);
-      }
-      // Running terminals keep their sessions and output when the workspace is shared; tabs
-      // not visited yet start their shells, so every tab is shared.
-      if (shared && !legacyHost) await startTerminals(workspace.id);
-      const terminals = workspaceTerminals(workspace.id);
-      // Like the CLI: no setup step, only the approval in the browser the owner is signed in.
-      // Checked before sharing, so nothing is published under another account's Host.
-      const presentation =
-        shared && !legacyHost && accountId
-          ? await sharedHostSignIn(accountId)
-          : null;
-      await setSharedHostWorkspaceSharing(workspace.id, shared, terminals);
-      // Sharing made the Host follow this app's tabs; from now on both sides are compared.
-      lastSync.delete(workspace.id);
-      lastChatTabs.delete(workspace.id);
-      noChatTabs.delete(workspace.id);
-      if (shared && !legacyHost) {
-        if (presentation) {
-          signInCode = presentation.userCode;
-          const url = new URL(presentation.verificationUrl);
-          url.searchParams.set("user_code", presentation.userCode);
-          await openUrl(url.toString());
-        }
-      }
-      await refreshRef.current();
-    } catch (cause) {
-      setState(undefined);
-      setError(errorText(cause));
-    } finally {
-      setBusy(undefined);
+      // The import also puts it on the Host's recent list the partner may reopen (D6).
+      await importSharedWorkspace(workspace.id, workspace.name, project.path);
     }
+    // Running terminals keep their sessions and output when the workspace is shared; tabs
+    // not visited yet start their shells, so every tab is shared.
+    if (shared) await startTerminals(workspace.id);
+    await setSharedHostWorkspaceSharing(
+      workspace.id,
+      shared,
+      workspaceTerminals(workspace.id),
+    );
+    // Sharing made the Host follow this app's tabs; from now on both sides are compared.
+    lastSync.delete(workspace.id);
+    lastChatTabs.delete(workspace.id);
+    noChatTabs.delete(workspace.id);
   };
 
   const acknowledgeUncertaintyWarning = async (
@@ -540,50 +629,13 @@ export function useRemoteWorkspaces(
     }
   };
 
-  // Sharing ends with the app; on launch the owner chooses whether to resume it.
-  const [resumeIds, setResumeIds] = useState<string[]>([]);
-  useEffect(() => {
-    if (!available || legacyHost) return;
-    let alive = true;
-    void (async () => {
-      const [ids, running] = await Promise.all([
-        api<string[]>("shared_host_resume_candidates"),
-        sharedHostRunning(),
-      ]);
-      const open = new Set(
-        current.current?.projects.flatMap((project) =>
-          project.workspaces.map((workspace) => workspace.id),
-        ) ?? [],
-      );
-      if (alive && !running) setResumeIds(ids.filter((id) => open.has(id)));
-    })().catch(() => {});
-    return () => {
-      alive = false;
-    };
-    // Once per sign-in, not on every session change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [available, legacyHost]);
-  const resume = async () => {
-    const ids = resumeIds;
-    setResumeIds([]);
-    for (const id of ids) await share(id, true);
-  };
-  const declineResume = async () => {
-    setResumeIds([]);
-    await api("shared_host_forget_shared").catch(() => {});
-  };
-
   return {
     state: available ? state : undefined,
     error: available ? error : "",
-    busy: available ? busy : undefined,
-    share,
-    resumeIds: available ? resumeIds : [],
-    resume,
-    declineResume,
+    /** The embedded Host's pair while it runs. */
+    pair,
     uncertaintyWarnings: available ? uncertaintyWarnings : [],
     acknowledgeUncertaintyWarning,
     available,
-    disabledReason,
   };
 }

@@ -2,11 +2,16 @@ import { t } from "./i18n.ts";
 
 export interface RemoteRow {
   hostId: string;
+  /** The partner device's name, shown under the workspace (R8). */
   hostName: string;
   online: boolean;
   pinMismatch: boolean;
   workspaceId: string;
   name: string;
+  /** What this device may do there (`access.changed`); `null` until the Host reports it. */
+  capabilities: string[] | null;
+  /** Tabs and terminals may be opened, closed and renamed (`terminal.manage`). */
+  manage: boolean;
 }
 
 interface RowHost {
@@ -14,13 +19,19 @@ interface RowHost {
   name: string | null;
   online: boolean;
   pinMismatch?: boolean;
+  access?: { capabilities: string[] } | null;
   workspaces: Array<{ id: string; name: string | null }>;
 }
 
-/** One sidebar row per workspace shared on the account, across all Hosts. */
+/** Whether `capabilities` allow `capability`; unknown access hides nothing (the Host enforces). */
+export const allows = (capabilities: string[] | null, capability: string) =>
+  !capabilities || capabilities.includes(capability);
+
+/** One sidebar row per workspace the paired device shares with this one. */
 export const remoteRows = (hosts: RowHost[]): RemoteRow[] =>
-  hosts.flatMap((h) =>
-    h.workspaces.map((w) => ({
+  hosts.flatMap((h) => {
+    const capabilities = h.access?.capabilities ?? null;
+    return h.workspaces.map((w) => ({
       hostId: h.id,
       // Names live in the Host's encrypted directory: unknown until this device first connects.
       hostName: h.name ?? t("Computer {id}", { id: h.id.slice(0, 8) }),
@@ -28,5 +39,7 @@ export const remoteRows = (hosts: RowHost[]): RemoteRow[] =>
       pinMismatch: h.pinMismatch === true,
       workspaceId: w.id,
       name: w.name ?? t("Workspace {id}", { id: w.id.slice(0, 8) }),
-    })),
-  );
+      capabilities,
+      manage: allows(capabilities, "terminal.manage"),
+    }));
+  });
