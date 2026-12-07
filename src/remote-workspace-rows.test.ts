@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { remoteRows } from "./remote-workspace-rows.ts";
+import { allows, remoteRows } from "./remote-workspace-rows.ts";
 
 test("remoteRows flattens hosts and falls back to id-based names", () => {
   const rows = remoteRows([
@@ -28,4 +28,33 @@ test("remoteRows flattens hosts and falls back to id-based names", () => {
       ["Studio", "Workspace w2222222", true, false],
     ],
   );
+});
+
+test("remoteRows exposes capabilities and manage", () => {
+  const host = (access?: { capabilities: string[] } | null) => ({
+    id: "aaaaaaaa-1",
+    name: "H",
+    online: true,
+    access,
+    workspaces: [{ id: "w", name: "W" }],
+  });
+  const row = (access?: { capabilities: string[] } | null) =>
+    remoteRows([host(access)])[0];
+  assert.deepEqual([row().capabilities, row().manage], [null, true]);
+  assert.deepEqual([row(null).capabilities, row(null).manage], [null, true]);
+  assert.deepEqual(
+    [
+      row({ capabilities: ["terminal.read"] }).capabilities,
+      row({ capabilities: ["terminal.read"] }).manage,
+    ],
+    [["terminal.read"], false],
+  );
+  assert.equal(row({ capabilities: ["terminal.manage"] }).manage, true);
+});
+
+test("allows treats unknown capabilities as allowed", () => {
+  assert.equal(allows(null, "x"), true);
+  assert.equal(allows(["x"], "x"), true);
+  assert.equal(allows(["y"], "x"), false);
+  assert.equal(allows([], "x"), false);
 });
