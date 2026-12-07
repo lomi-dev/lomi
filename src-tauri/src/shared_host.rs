@@ -3523,7 +3523,8 @@ pub async fn shared_host_sign_in(
                         _ => return Err("The Host sign-in storage could not be set up.".into()),
                     }
                 }
-                Phase::Idle if !started => {
+                // Locked: a former account's access ended (a switch signs the Host out first).
+                Phase::Idle | Phase::Locked if !started => {
                     started = true;
                     let operation_id = OperationId::from_bytes(random_16())
                         .map_err(|_| "The host login operation ID is invalid.")?;
