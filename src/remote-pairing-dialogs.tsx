@@ -19,6 +19,7 @@ import {
   type RedeemStep,
 } from "./remote-pairing-model";
 import {
+  onPairChanged,
   onPairCreated,
   remotePairCodeCancel,
   remotePairCodeNew,
@@ -294,6 +295,21 @@ export function RedeemDialog({
       setStep({ step: "form" });
     }
   };
+
+  // The other device answered "Codes differ" (or the pair ended): nothing was granted.
+  const pendingPair = step.step === "paired" ? step.pairId : null;
+  useEffect(() => {
+    if (!pendingPair) return;
+    const off = onPairChanged((status) => {
+      if (status.pair?.pairId === pendingPair) return;
+      setCode("");
+      setStep({ step: "form" });
+      setError(
+        t("The other device reported different codes. Nothing was shared."),
+      );
+    });
+    return () => void off.then((unlisten) => unlisten());
+  }, [pendingPair]);
 
   // "Codes match" grants the chosen access on this computer; "Codes differ" disconnects.
   const decide = async (match: boolean) => {

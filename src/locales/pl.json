@@ -2772,5 +2772,7 @@
   "Waiting for confirmation on {name}": "Czekanie na potwierdzenie na {name}",
   "Enter this code on the other computer, under I have a code.": "Wpisz ten kod na drugim komputerze w oknie „Mam kod”.",
   "The code did not match; try again": "Kod się nie zgadza; spróbuj ponownie",
-  "This computer is offline or not confirmed in the browser yet. Try again later.": "Ten komputer jest offline albo nie został jeszcze potwierdzony w przeglądarce. Spróbuj ponownie później."
+  "This computer is offline or not confirmed in the browser yet. Try again later.": "Ten komputer jest offline albo nie został jeszcze potwierdzony w przeglądarce. Spróbuj ponownie później.",
+  "The other device reported different codes. Nothing was shared.": "Drugie urządzenie zgłosiło różne kody. Nic nie zostało udostępnione.",
+  "Something went wrong on this computer. Try again.": "Coś poszło nie tak na tym komputerze. Spróbuj ponownie."
 }

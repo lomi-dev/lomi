@@ -2772,5 +2772,7 @@
   "Waiting for confirmation on {name}": "Ожидание подтверждения на {name}",
   "Enter this code on the other computer, under I have a code.": "Введите этот код на другом компьютере в разделе «У меня есть код».",
   "The code did not match; try again": "Код не совпал; попробуйте ещё раз",
-  "This computer is offline or not confirmed in the browser yet. Try again later.": "Этот компьютер не в сети или ещё не подтверждён в браузере. Повторите попытку позже."
+  "This computer is offline or not confirmed in the browser yet. Try again later.": "Этот компьютер не в сети или ещё не подтверждён в браузере. Повторите попытку позже.",
+  "The other device reported different codes. Nothing was shared.": "Другое устройство сообщило, что коды разные. Ничего не было открыто.",
+  "Something went wrong on this computer. Try again.": "На этом компьютере произошла ошибка. Попробуйте ещё раз."
 }

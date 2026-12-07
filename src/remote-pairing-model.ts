@@ -224,6 +224,7 @@ const ERROR_TEXT = {
   PAIR_NOT_TRUSTED: msg(
     "Sharing back needs a connection started from this computer with Connect a device.",
   ),
+  HOST_ERROR: msg("Something went wrong on this computer. Try again."),
   HOST_UNAVAILABLE: msg(
     "This computer is offline or not confirmed in the browser yet. Try again later.",
   ),
