@@ -7559,3 +7559,36 @@ h3 {
   font-family: var(--font-mono, monospace);
   font-size: var(--font-size-11);
 }
+
+/* Settings → Remote pairing */
+.pair-presets {
+  display: flex;
+  gap: var(--space-8);
+}
+.pair-check {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-18);
+  color: var(--color-surface-text);
+}
+.pair-qr {
+  display: block;
+  width: 168px;
+  height: 168px;
+  margin: var(--space-12) auto;
+  padding: var(--space-8);
+  box-sizing: content-box;
+  border-radius: var(--radius-control);
+  background: #fff;
+}
+.pair-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+}
+.pair-link code {
+  overflow: hidden;
+  max-width: 280px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

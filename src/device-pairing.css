@@ -104,8 +104,11 @@
   gap: var(--space-6);
   margin: var(--space-16) 0 var(--space-4);
 }
-.code-input-cell:nth-of-type(3) {
+.code-input-cell[data-gap] {
   margin-right: var(--space-10);
+}
+.code-input[data-length="8"] .code-input-cell {
+  width: 34px;
 }
 .modal .dialog-content .code-input .code-input-field,
 .code-input-field {

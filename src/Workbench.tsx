@@ -52,11 +52,7 @@ import type {
 } from "./shared-host";
 import { useAgentControlBridge } from "./agent-control";
 import AgentControlStartup from "./AgentControlStartup";
-import {
-  DeviceApprovalCenter,
-  RemoteApprovalOverlay,
-  RemoteMessageToasts,
-} from "./DevicePairing";
+import { RemoteApprovalOverlay, RemoteMessageToasts } from "./DevicePairing";
 import { ToastViewport } from "./toasts";
 import { useAgentGitApproval } from "./AgentGitApproval";
 import { builtinViews } from "./plugins/builtins";
@@ -3542,7 +3538,6 @@ export default function Workbench() {
   const notice = (
     <>
       <AgentControlStartup />
-      <DeviceApprovalCenter />
     </>
   );
   const settingsPanel = settings.mounted ? (
@@ -3565,7 +3560,7 @@ export default function Workbench() {
             sharedHostBackend || remoteSignedIn
               ? undefined
               : remoteClient
-                ? t("Sign in to use remote sharing.")
+                ? t("Sign in to connect devices.")
                 : native
                   ? t("Remote sharing requires the shared-host build.")
                   : t("Remote sharing requires the Lomi desktop app.")

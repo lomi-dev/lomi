@@ -1,530 +1,521 @@
-import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, native } from "./api";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  configureSharedHostAuth,
-  logoutSharedHost,
-  sharedHostAuthSetup,
-  sharedHostLoginPresentation,
-  sharedHostLoginStatus,
-  sharedHostRunning,
-  sharedHostStatus,
-  startSharedHostLogin,
-} from "./shared-host";
-import type {
-  SharedHostAuthSetup,
-  SharedHostAuthProvider,
-  SharedHostLoginPresentation,
-  SharedHostLoginStatus,
-  SharedHostStatus,
-} from "./shared-host";
-import type { RemoteState } from "./remote-workspace-domain";
-import { RemoteAccessSettings } from "./RemoteAccessSettings";
-import { DeviceApprovals } from "./DeviceApprovals";
-import { useT } from "./i18n";
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { canShareRemotely } from "./auth/model";
+import { useAuthState } from "./auth/useAuthState";
+import { errorMessage, native } from "./api";
+import { t, useT } from "./i18n";
+import { authorizeRemoteAccess, getCoreClient } from "./remote-core-instance";
+import {
+  AREAS,
+  KIND_LABELS,
+  accessFromAreas,
+  areaLevels,
+  cleanDeviceName,
+  errorCode,
+  errorKey,
+  pageState,
+  presetAccess,
+  type AreaId,
+  type AreaLevel,
+  type PartnerView,
+} from "./remote-pairing-model";
+import {
+  onPairChanged,
+  onPairLink,
+  remoteDeviceDefaultName,
+  remoteDeviceRename,
+  remotePairAccessSet,
+  remotePairState,
+  remotePairTakeLink,
+  remotePairUnpair,
+  remotePairWatch,
+  storeDeviceName,
+  storedDeviceName,
+  type PairAccess,
+  type PairSnapshot,
+} from "./remote-pairing";
+import { ConnectDialog, RedeemDialog } from "./remote-pairing-dialogs";
 import {
   SettingRow,
   SettingsNotice,
   SettingsPage,
   SettingsSection,
 } from "./settings-ui";
+import { Modal } from "./ui";
 
-const authProviderLabels: Record<SharedHostAuthProvider, string> = {
-  macOsKeychain: "macOS Keychain",
-  windowsDpapi: "Windows DPAPI",
-  linuxSecretService: "Linux Secret Service (system keyring)",
-  protectedFile: "Protected file",
+const errorText = (cause: unknown) => {
+  const key = errorKey(cause);
+  return key ? t(key) : errorMessage(cause);
 };
+
+function Sharing({
+  partner,
+  onSet,
+  busy,
+}: {
+  partner: PartnerView;
+  onSet: (access: PairAccess | null) => void;
+  busy: boolean;
+}) {
+  const { outgoing, share } = partner;
+  const presets = [
+    ["view", t("View")],
+    ["work", t("Work")],
+    ["full", t("Full")],
+  ] as const;
+  const levels = outgoing ? areaLevels(outgoing) : null;
+  return (
+    <>
+      <SettingRow
+        label={t("Share with this device")}
+        htmlFor="pair-share"
+        description={
+          share === "unavailable"
+            ? t(
+                "Sharing back needs a connection started from this computer with Connect a device.",
+              )
+            : undefined
+        }
+      >
+        <input
+          id="pair-share"
+          className="settings-switch"
+          type="checkbox"
+          role="switch"
+          checked={!!outgoing}
+          disabled={share !== "ready" || busy}
+          onChange={(event) =>
+            onSet(event.target.checked ? presetAccess("work") : null)
+          }
+        />
+      </SettingRow>
+      {outgoing && share === "ready" && (
+        <>
+          <SettingRow label={t("Access")} stacked>
+            <div className="pair-presets" role="group" aria-label={t("Access")}>
+              {presets.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`button${outgoing.preset === id ? " button-primary" : ""}`}
+                  aria-pressed={outgoing.preset === id}
+                  disabled={busy}
+                  onClick={() => onSet(presetAccess(id))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </SettingRow>
+          <details className="settings-disclosure">
+            <summary>{t("Customize")}</summary>
+            {AREAS.map((area) => (
+              <SettingRow
+                key={area.id}
+                label={t(area.label)}
+                htmlFor={`pair-area-${area.id}`}
+              >
+                <select
+                  id={`pair-area-${area.id}`}
+                  value={levels?.[area.id]}
+                  disabled={busy}
+                  onChange={(event) =>
+                    onSet(
+                      accessFromAreas(
+                        {
+                          ...(levels as Record<AreaId, AreaLevel>),
+                          [area.id]: event.target.value as AreaLevel,
+                        },
+                        outgoing ?? undefined,
+                      ),
+                    )
+                  }
+                >
+                  {(["off", "view", "control"] as const)
+                    .filter((l) => l !== "view" || area.view.length > 0)
+                    .map((level) => (
+                      <option key={level} value={level}>
+                        {level === "off"
+                          ? t("Off")
+                          : level === "view"
+                            ? t("View")
+                            : t("Control")}
+                      </option>
+                    ))}
+                </select>
+              </SettingRow>
+            ))}
+          </details>
+        </>
+      )}
+    </>
+  );
+}
 
 export default function RemoteSettingsPage({
   available,
-  hostAvailable,
   disabledReason,
 }: {
-  /** The device-tunnel client (viewing workspaces shared by other Hosts). */
   available: boolean;
-  /** The local shared Host backend (sharing this computer's workspaces). */
-  hostAvailable: boolean;
   disabledReason: string;
 }) {
-  const { t } = useT();
-  const [state, setState] = useState<RemoteState | null>(null);
+  useT();
+  const core = getCoreClient();
+  const coreState = useSyncExternalStore(core.subscribe, core.getState);
+  const { state: authState } = useAuthState();
+  const auth = canShareRemotely(authState)
+    ? "signed-in"
+    : authState?.status === "signed-out"
+      ? "signed-out"
+      : "checking";
+  const usable = native && available && auth === "signed-in";
+  const accountId = authState?.user?.id;
+  const sessionId = authState?.session?.id;
+
+  const [snapshot, setSnapshot] = useState<PairSnapshot | null>(null);
   const [error, setError] = useState("");
-  const [hostStatus, setHostStatus] = useState<SharedHostStatus | null>(null);
-  const [authSetup, setAuthSetup] = useState<SharedHostAuthSetup | null>(null);
-  const [selectedAuthProvider, setSelectedAuthProvider] =
-    useState<SharedHostAuthProvider | null>(null);
-  const [loginStatus, setLoginStatus] = useState<SharedHostLoginStatus | null>(
-    null,
-  );
-  const [loginPresentation, setLoginPresentation] =
-    useState<SharedHostLoginPresentation | null>(null);
-  const [acknowledgeProtectedFile, setAcknowledgeProtectedFile] =
-    useState(false);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState("");
-  const [authRevision, setAuthRevision] = useState(0);
-  const [presentationBusy, setPresentationBusy] = useState(false);
-  const loginOperationId = useRef<string | null>(null);
-  // The Host embedded in this app runs only while something is shared; device requests to it
-  // are approved here, without starting it just because this page is open.
-  const [embeddedHostRunning, setEmbeddedHostRunning] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [shareDenied, setShareDenied] = useState(false);
+  const [dialog, setDialog] = useState<
+    "connect" | "redeem" | "disconnect" | null
+  >(null);
+  const [linkCode, setLinkCode] = useState("");
+  const [name, setName] = useState("");
+  const [draft, setDraft] = useState("");
+  const [nameError, setNameError] = useState("");
+
+  const refresh = useCallback(async () => {
+    try {
+      setSnapshot(await remotePairState());
+      setError("");
+    } catch (cause) {
+      // The core has no session yet; its next state change retries.
+      if (errorCode(cause) !== "REMOTE_NOT_READY") setError(errorText(cause));
+    }
+  }, []);
+
+  // Rust guards the account: another user or Remote account wipes the directory by itself.
   useEffect(() => {
-    if (!native || hostAvailable || !available) return;
+    if (usable && sessionId) void core.connect();
+  }, [core, usable, sessionId]);
+
+  const authorizing = useRef(false);
+  const coreStatus = coreState.status;
+  useEffect(() => {
+    if (!usable || coreStatus !== "signed-out" || authorizing.current) return;
+    authorizing.current = true;
+    authorizeRemoteAccess()
+      .then(() => core.renew())
+      .catch((cause) => setError(errorText(cause)))
+      .finally(() => (authorizing.current = false));
+  }, [core, usable, coreStatus]);
+
+  const corePair = (coreState as { pair?: { pairId: string; epoch: string } })
+    .pair;
+  const coreKey = `${coreStatus}|${corePair?.pairId}|${corePair?.epoch}`;
+  useEffect(() => {
+    if (usable) void refresh();
+  }, [usable, coreKey, refresh]);
+
+  useEffect(() => {
+    if (!usable) return;
     let alive = true;
-    const check = () =>
-      void sharedHostRunning()
-        .then((running) => alive && setEmbeddedHostRunning(running))
-        .catch(() => {});
-    check();
-    const timer = setInterval(check, 5000);
+    const stops: (() => void)[] = [];
+    const keep = (unlisten: () => void) =>
+      alive ? stops.push(unlisten) : unlisten();
+    void remotePairWatch().catch((cause) => setError(errorText(cause)));
+    void onPairChanged(() => void refresh()).then(keep);
+    const open = (link: string) => {
+      setLinkCode(link);
+      setDialog("redeem");
+    };
+    void onPairLink(open).then(keep);
+    void remotePairTakeLink()
+      .then((link) => link && alive && open(link))
+      .catch(() => {});
     return () => {
       alive = false;
-      clearInterval(timer);
+      for (const stop of stops) stop();
     };
-  }, [available, hostAvailable]);
+  }, [usable, refresh]);
 
   useEffect(() => {
-    if (!native || !hostAvailable) {
-      setState(null);
+    if (!usable) return;
+    let alive = true;
+    const stored = storedDeviceName();
+    if (stored) {
+      setName(stored);
+      setDraft(stored);
+    } else
+      void remoteDeviceDefaultName()
+        .then((value) => {
+          if (!alive) return;
+          setName(value);
+          setDraft(value);
+        })
+        .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [usable]);
+
+  const saveName = async () => {
+    const clean = cleanDeviceName(draft);
+    if (!clean)
+      return setNameError(t("Use 1–40 characters without control characters."));
+    setBusy(true);
+    try {
+      await remoteDeviceRename(clean);
+      storeDeviceName(clean);
+      setName(clean);
+      setDraft(clean);
+      setNameError("");
+      void refresh();
+    } catch (cause) {
+      setNameError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setAccess = async (access: PairAccess | null) => {
+    setBusy(true);
+    try {
+      const host = await remotePairAccessSet(access);
+      setSnapshot((current) => current && { ...current, host });
       setError("");
-      setHostStatus(null);
-      setAuthSetup(null);
-      setLoginStatus(null);
-      setLoginPresentation(null);
-      setAuthError("");
-      return;
-    }
-    let current = true;
-    let refreshing = false;
-    const refresh = async () => {
-      if (refreshing) return;
-      refreshing = true;
-      try {
-        const status = await sharedHostStatus();
-        if (!current) return;
-        setHostStatus(status);
-        if (
-          status.state === "unavailable" ||
-          status.state === "updateRequired"
-        ) {
-          setState(null);
-          setError(status.message ?? "The local Host is unavailable.");
-          return;
-        }
-        if (!status.hostId) {
-          setState(null);
-          setError("");
-          return;
-        }
-        const workspaces = await api<
-          {
-            workspaceId: string;
-            name: string;
-            sharing: "disabled" | "enabled";
-          }[]
-        >("shared_host_workspaces");
-        if (!current) return;
-        setState({
-          qualified: true,
-          enabled: status.sharing === "enabled",
-          message: null,
-          workspaces: workspaces.map((workspace) => ({
-            id: workspace.workspaceId,
-            name: workspace.name,
-            shared: workspace.sharing === "enabled",
-            message: null,
-          })),
-        });
-        setError("");
-      } catch (cause) {
-        if (current) {
-          setHostStatus(null);
-          setState(null);
-          setError(errorMessage(cause));
-        }
-      } finally {
-        refreshing = false;
-      }
-    };
-    void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
-    return () => {
-      current = false;
-      clearInterval(timer);
-    };
-  }, [hostAvailable]);
-
-  useEffect(() => {
-    if (!native || !hostAvailable) return;
-    let current = true;
-    let refreshing = false;
-    const refresh = async () => {
-      if (refreshing) return;
-      refreshing = true;
-      try {
-        const setup = await sharedHostAuthSetup();
-        if (!current) return;
-        setAuthSetup(setup);
-        setSelectedAuthProvider((selected) =>
-          selected && setup.providers.includes(selected)
-            ? selected
-            : (setup.providers[0] ?? null),
-        );
-        const status = setup.bootstrapConfigured
-          ? await sharedHostLoginStatus()
-          : null;
-        if (!current) return;
-        setLoginStatus(status);
-        if (status?.phase === "ready") setLoginPresentation(null);
-        setAuthError("");
-      } catch (cause) {
-        if (current) {
-          setAuthSetup(null);
-          setLoginStatus(null);
-          setLoginPresentation(null);
-          setAuthError(errorMessage(cause));
-        }
-      } finally {
-        refreshing = false;
-      }
-    };
-    void refresh();
-    const timer = setInterval(() => void refresh(), 3000);
-    return () => {
-      current = false;
-      clearInterval(timer);
-    };
-  }, [authRevision, hostAvailable]);
-
-  const configureAuth = async () => {
-    if (!hostAvailable || !selectedAuthProvider || authBusy) return;
-    setAuthBusy(true);
-    setAuthError("");
-    try {
-      const configured = await configureSharedHostAuth(
-        selectedAuthProvider,
-        acknowledgeProtectedFile,
-      );
-      if (configured) {
-        setAcknowledgeProtectedFile(false);
-        setAuthRevision((revision) => revision + 1);
-      }
     } catch (cause) {
-      setAuthError(errorMessage(cause));
+      if (errorCode(cause) === "PAIR_NOT_TRUSTED") setShareDenied(true);
+      else setError(errorText(cause));
     } finally {
-      setAuthBusy(false);
+      setBusy(false);
     }
   };
 
-  const startLogin = async () => {
-    if (!hostAvailable || authBusy) return;
-    setAuthBusy(true);
-    setAuthError("");
+  const disconnect = async () => {
+    setBusy(true);
     try {
-      loginOperationId.current ??= crypto.randomUUID();
-      await startSharedHostLogin(loginOperationId.current);
-      loginOperationId.current = null;
-      setLoginPresentation(null);
-      setAuthRevision((revision) => revision + 1);
+      await remotePairUnpair();
+      setDialog(null);
+      setShareDenied(false);
+      await refresh();
     } catch (cause) {
-      setAuthError(errorMessage(cause));
+      setDialog(null);
+      setError(errorText(cause));
     } finally {
-      setAuthBusy(false);
+      setBusy(false);
     }
   };
 
-  const revealLoginPresentation = async () => {
-    if (!hostAvailable || presentationBusy) return;
-    setPresentationBusy(true);
-    setAuthError("");
-    try {
-      setLoginPresentation(await sharedHostLoginPresentation());
-    } catch (cause) {
-      setAuthError(errorMessage(cause));
-    } finally {
-      setPresentationBusy(false);
-    }
-  };
-
-  const signOut = async () => {
-    if (!hostAvailable || authBusy) return;
-    setAuthBusy(true);
-    setAuthError("");
-    try {
-      await logoutSharedHost();
-      setLoginPresentation(null);
-      setAuthRevision((revision) => revision + 1);
-    } catch (cause) {
-      setAuthError(errorMessage(cause));
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const sharedWorkspaces =
-    state?.workspaces.filter((workspace) => workspace.shared) ?? [];
+  const state = pageState({
+    native,
+    available,
+    auth,
+    snapshot,
+    hosts: coreState.hosts,
+    now: Date.now(),
+    shareDenied,
+  });
+  const nameDirty = draft !== name;
   return (
     <SettingsPage title={t("Remote")}>
-      {hostAvailable && error && (
+      {error && (
         <SettingsNotice tone="error" role="alert">
           {error}
         </SettingsNotice>
       )}
-      {hostAvailable &&
-        hostStatus?.state === "administratorInstallRequired" && (
-          <SettingsNotice tone="error" role="alert">
-            Local Host startup requires the signed Lomi Remote administrator
-            installation for this macOS account. Run the signed installer with{" "}
-            <code>sudo ./install.sh admin-install ACCOUNT</code>, replacing{" "}
-            <code>ACCOUNT</code> with this account’s name.
-          </SettingsNotice>
-        )}
-      {!native ? (
+      {state.kind === "unavailable" && (
         <SettingsNotice>
-          Remote hosting is available in the desktop app.
+          {state.reason === "desktop-only"
+            ? t("Available in the desktop app.")
+            : disabledReason}
         </SettingsNotice>
-      ) : !available ? (
-        <SettingsNotice>{disabledReason}</SettingsNotice>
-      ) : (
-        <>
-          {state?.message && <SettingsNotice>{state.message}</SettingsNotice>}
-          <RemoteAccessSettings available={available} />
-          {!hostAvailable && <DeviceApprovals running={embeddedHostRunning} />}
-          {hostAvailable && (
-            <>
-              <SettingsSection
-                title="Host account"
-                description="Sign in through the local host to publish remote workspace access."
-              >
-                {authError && (
-                  <SettingsNotice tone="error" role="alert">
-                    {authError}
-                  </SettingsNotice>
-                )}
-                {!authSetup ? (
-                  <p className="settings-help">Loading host authentication…</p>
-                ) : !authSetup.bootstrapConfigured ? (
-                  <SettingsNotice>
-                    This build does not include the public identity, API, and
-                    relay settings required for host authentication. Remote
-                    sign-in is unavailable in this build.
-                  </SettingsNotice>
-                ) : loginStatus?.phase === "unconfigured" ? (
-                  <>
-                    <p className="settings-help">
-                      Set up the host using this device’s selected{" "}
-                      {selectedAuthProvider
-                        ? authProviderLabels[selectedAuthProvider]
-                        : "secret storage"}{" "}
-                      secret provider. Public service addresses are supplied by
-                      the trusted desktop build.
-                    </p>
-                    {authSetup.providers.length > 1 && (
-                      <label className="settings-help">
-                        Secret provider{" "}
-                        <select
-                          value={selectedAuthProvider ?? ""}
-                          onChange={(event) => {
-                            setSelectedAuthProvider(
-                              event.target.value as SharedHostAuthProvider,
-                            );
-                            setAcknowledgeProtectedFile(false);
-                          }}
-                        >
-                          {authSetup.providers.map((provider) => (
-                            <option key={provider} value={provider}>
-                              {authProviderLabels[provider]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    {selectedAuthProvider === "protectedFile" && (
-                      <label className="settings-help">
-                        <input
-                          type="checkbox"
-                          checked={acknowledgeProtectedFile}
-                          onChange={(event) =>
-                            setAcknowledgeProtectedFile(event.target.checked)
-                          }
-                        />{" "}
-                        I understand that this provider relies on operating
-                        system file permissions to protect host credentials.
-                      </label>
-                    )}
-                    <button
-                      className="button"
-                      disabled={
-                        authBusy ||
-                        (selectedAuthProvider === "protectedFile" &&
-                          !acknowledgeProtectedFile)
-                      }
-                      onClick={() => void configureAuth()}
-                    >
-                      {authBusy ? "Setting up…" : "Set up host authentication"}
-                    </button>
-                  </>
-                ) : !loginStatus ? (
-                  <p className="settings-help">Loading sign-in status…</p>
-                ) : loginStatus.phase === "ready" ? (
-                  <>
-                    <SettingRow label="Sign-in status">
-                      <span className="setting-value">Signed in</span>
-                    </SettingRow>
-                    <button
-                      className="button"
-                      disabled={authBusy}
-                      onClick={() => void signOut()}
-                    >
-                      Sign out of the host
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <SettingRow label="Sign-in status">
-                      <span className="setting-value">
-                        {loginStatus.phase === "awaitingApproval"
-                          ? "Waiting for approval"
-                          : loginStatus.phase === "locked"
-                            ? "Secret storage is locked"
-                            : loginStatus.phase === "unavailable"
-                              ? "Authentication unavailable"
-                              : loginStatus.phase === "initializing" ||
-                                  loginStatus.phase === "exchanging" ||
-                                  loginStatus.phase === "registering"
-                                ? "Signing in…"
-                                : "Not signed in"}
-                      </span>
-                    </SettingRow>
-                    {loginStatus.phase === "unavailable" && (
-                      <p className="settings-help">
-                        Check this device’s network and secret storage, then
-                        retry.
-                      </p>
-                    )}
-                    <button
-                      className="button"
-                      disabled={
-                        authBusy ||
-                        !["idle", "unavailable"].includes(loginStatus.phase)
-                      }
-                      onClick={() => void startLogin()}
-                    >
-                      {authBusy ? "Starting…" : "Sign in to the host"}
-                    </button>
-                    {loginStatus.phase === "awaitingApproval" && (
-                      <button
-                        className="button"
-                        disabled={presentationBusy}
-                        onClick={() => void revealLoginPresentation()}
-                      >
-                        {presentationBusy
-                          ? "Loading code…"
-                          : "Show verification code"}
-                      </button>
-                    )}
-                    {loginPresentation && (
-                      <div className="settings-help" role="status">
-                        <p>Enter this code at the verification page:</p>
-                        <p>
-                          <strong>{loginPresentation.userCode}</strong>
-                        </p>
-                        <p>
-                          Verification page: {loginPresentation.verificationUrl}
-                        </p>
-                        <button
-                          className="text-button"
-                          onClick={() =>
-                            void openUrl(
-                              loginPresentation.verificationUrl,
-                            ).catch((cause) =>
-                              setAuthError(errorMessage(cause)),
-                            )
-                          }
-                        >
-                          Open verification page
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </SettingsSection>
-              <SettingsSection
-                title="Workspace access"
-                description={
-                  <>
-                    Share a workspace from the Workspaces panel. The local host
-                    publishes its shared terminal tree while the host is
-                    running. Stopping sharing ends remote access and leaves
-                    local terminals running.
-                  </>
-                }
-              >
-                <p className="settings-help">
-                  Editors, browsers and other desktop-only panels stay on this
-                  device. Workspace sharing applies to the host-owned terminals.
-                </p>
-              </SettingsSection>
-              <SettingsSection
-                title="Shared workspaces"
-                count={sharedWorkspaces.length}
-              >
-                {!sharedWorkspaces.length && (
-                  <p className="settings-help">No workspaces are shared.</p>
-                )}
-                {sharedWorkspaces.map((workspace) => (
-                  <SettingRow
-                    key={workspace.id}
-                    label={workspace.name}
-                    description={
-                      workspace.message ?? "Shared by the local host"
-                    }
-                  >
-                    <span className="setting-value">Shared</span>
-                  </SettingRow>
-                ))}
-              </SettingsSection>
-              {hostStatus?.state === "ready" && <DeviceApprovals running />}
-              <SettingsSection
-                title="Background sessions"
-                description="Closing a Lomi window keeps host-owned terminals running."
-              >
-                <SettingRow label="Host sharing">
-                  <span className="setting-value">
-                    {!state
-                      ? "Loading…"
-                      : state.enabled
-                        ? "Enabled"
-                        : "Inactive"}
-                  </span>
-                </SettingRow>
-                <SettingRow label="Keep Lomi running">
-                  <button
-                    className="button"
-                    onClick={() =>
-                      void api("reopen_main_window").catch((cause) =>
-                        setError(errorMessage(cause)),
-                      )
-                    }
-                  >
-                    Show workspace
-                  </button>
-                  <button
-                    className="button"
-                    onClick={() =>
-                      void api("request_quit").catch((cause) =>
-                        setError(errorMessage(cause)),
-                      )
-                    }
-                  >
-                    Quit Lomi
-                  </button>
-                </SettingRow>
-              </SettingsSection>
-            </>
+      )}
+      {state.kind === "signed-out" && (
+        <SettingsNotice>{t("Sign in to connect devices.")}</SettingsNotice>
+      )}
+      {state.kind === "loading" && !error && (
+        <p className="settings-help" role="status">
+          {t("Loading…")}
+        </p>
+      )}
+      {state.kind === "none" && (
+        <SettingsSection
+          title={t("Connect a device")}
+          description={t(
+            "Link this computer with one phone, browser or other computer.",
           )}
+        >
+          <SettingRow label={t("Name of this device")} htmlFor="pair-name">
+            <input
+              id="pair-name"
+              type="text"
+              value={draft}
+              maxLength={80}
+              aria-invalid={!!nameError}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setNameError("");
+              }}
+            />
+            <button
+              type="button"
+              className="button"
+              disabled={busy || !nameDirty}
+              onClick={() => void saveName()}
+            >
+              {t("Save")}
+            </button>
+          </SettingRow>
+          {nameError && (
+            <SettingsNotice tone="error" role="alert">
+              {nameError}
+            </SettingsNotice>
+          )}
+          <SettingRow label={t("Pair")}>
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={!name}
+              onClick={() => setDialog("connect")}
+            >
+              {t("Connect a device")}
+            </button>
+            <button
+              type="button"
+              className="button"
+              disabled={!name}
+              onClick={() => {
+                setLinkCode("");
+                setDialog("redeem");
+              }}
+            >
+              {t("I have a code")}
+            </button>
+          </SettingRow>
+        </SettingsSection>
+      )}
+      {state.kind === "paired" && (
+        <>
+          <SettingsSection title={t("Connected device")}>
+            <SettingRow
+              label={state.partner.name}
+              description={t(KIND_LABELS[state.partner.kind])}
+            >
+              <span
+                className="agent-control-badge"
+                data-state={state.partner.online ? "ready" : undefined}
+              >
+                {state.partner.online ? t("Online") : t("Offline")}
+              </span>
+            </SettingRow>
+            <SettingRow
+              label={t("Security code")}
+              description={t(
+                "Check that this code is the same on both devices.",
+              )}
+            >
+              <code className="pair-check">{state.partner.check}</code>
+            </SettingRow>
+            <Sharing
+              partner={state.partner}
+              onSet={(a) => void setAccess(a)}
+              busy={busy}
+            />
+            <SettingRow label={t("Disconnect")}>
+              <button
+                type="button"
+                className="button"
+                onClick={() => setDialog("disconnect")}
+              >
+                {t("Disconnect")}
+              </button>
+            </SettingRow>
+          </SettingsSection>
         </>
+      )}
+      {state.kind === "other" && (
+        <SettingsNotice
+          action={
+            <button
+              type="button"
+              className="button"
+              onClick={() =>
+                void openUrl("https://auth.lomi.dev").catch((cause) =>
+                  setError(errorMessage(cause)),
+                )
+              }
+            >
+              {t("Open auth.lomi.dev")}
+            </button>
+          }
+        >
+          {t(
+            "Your account already has a connection: {a} ↔ {b}. Disconnect it on auth.lomi.dev to connect other devices.",
+            { a: state.names[0], b: state.names[1] },
+          )}
+        </SettingsNotice>
+      )}
+      {dialog === "connect" && (
+        <ConnectDialog
+          name={name}
+          accountId={accountId}
+          onClose={() => {
+            setDialog(null);
+            void refresh();
+          }}
+        />
+      )}
+      {dialog === "redeem" && (
+        <RedeemDialog
+          name={name}
+          initialCode={linkCode}
+          onClose={() => {
+            setDialog(null);
+            void refresh();
+          }}
+        />
+      )}
+      {dialog === "disconnect" && (
+        <Modal
+          title={t("Disconnect")}
+          className="remote-sharing-dialog device-approval-dialog"
+          onClose={() => setDialog(null)}
+        >
+          <div className="dialog-form dialog-layout" aria-busy={busy}>
+            <div className="dialog-content">
+              <p>
+                {t(
+                  "Disconnect this computer from {name}? Both devices lose access to each other.",
+                  { name: state.kind === "paired" ? state.partner.name : "" },
+                )}
+              </p>
+            </div>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="button"
+                onClick={() => setDialog(null)}
+              >
+                {t("Cancel")}
+              </button>
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={busy}
+                onClick={() => void disconnect()}
+              >
+                {t("Disconnect")}
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
     </SettingsPage>
   );
