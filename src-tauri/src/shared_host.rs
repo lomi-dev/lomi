@@ -3752,6 +3752,8 @@ fn stream_target(
             };
             (subscription, SharedHostStreamKind::Files, retired)
         }
+        // Host events arrive only on a `host.events` connection, never on these streams.
+        LocalStreamEvent::Host(_) => return None,
     };
     Some((subscription.to_owned(), kind, retired))
 }
