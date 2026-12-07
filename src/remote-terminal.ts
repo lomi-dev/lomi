@@ -80,6 +80,8 @@ export class RemoteTerminal {
   /** The Host refused this device control (View preset): typing is dropped, so say so once. */
   private denied = false;
   private readonly refusal = refusalNotice();
+  /** The user typed without control since the last granted claim. */
+  private typed = false;
 
   constructor(
     private binding: RemoteTerminalBinding,
@@ -88,8 +90,11 @@ export class RemoteTerminal {
     this.unsubscribe = binding.tunnel.subscribe(() => this.tunnelChanged());
     this.setInput();
     this.keys = view.terminal.onKey(() => {
-      if (!this.controlled && this.refusal(this.denied))
-        view.report(t("Control unavailable"));
+      if (this.controlled) return;
+      // Control can end without a refusal (a preset lowered to View): ask, and explain a refusal.
+      this.typed = true;
+      if (this.denied) this.explainRefusal();
+      void this.claim();
     });
   }
   private readonly keys: { dispose(): void };
@@ -368,6 +373,7 @@ export class RemoteTerminal {
       const result = await channel.claim();
       if (channel !== this.channel) return;
       this.denied = result.type !== "result";
+      if (this.denied && this.typed) this.explainRefusal();
       if (result.type !== "result") {
         // The Host may need a moment after the owner's approval: ask again a few times.
         if (this.focused && ++this.claimRetries <= 3)
@@ -377,6 +383,7 @@ export class RemoteTerminal {
         return;
       }
       this.claimRetries = 0;
+      this.typed = false;
       if (!this.focused) {
         await channel.release().catch(() => {});
         return;
@@ -419,10 +426,21 @@ export class RemoteTerminal {
           batch.set(part, at);
           at += part.length;
         }
+        let reply: unknown;
         try {
-          await channel.input(batch);
+          reply = await channel.input(batch);
         } finally {
           batch.fill(0);
+        }
+        // A preset lowered to View refuses input without ending control: stop typing and say so.
+        if (reply && typeof reply === "object" && "refused" in reply) {
+          if (channel !== this.channel) return;
+          this.dropInput();
+          this.controlled = false;
+          this.denied = true;
+          this.setInput();
+          this.explainRefusal();
+          return;
         }
       }
     } catch {
@@ -446,6 +464,10 @@ export class RemoteTerminal {
     for (const part of this.input) part.fill(0);
     this.input = [];
     this.inputBytes = 0;
+  }
+
+  private explainRefusal() {
+    if (this.refusal(true)) this.view.report(t("Control unavailable"));
   }
 
   private setInput() {
