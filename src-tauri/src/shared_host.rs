@@ -3495,6 +3495,16 @@ pub async fn shared_host_sign_in(
             app.state::<crate::embedded_host::EmbeddedHost>()
                 .reset(&app)?;
             host.clear_clients();
+            // The bindings name the old Host's workspaces; the new Host has none, and a stale
+            // binding makes every share fail with "no longer has this imported workspace".
+            let path = SharedHost::bindings_path(&app)?;
+            let _lease = SharedHost::bindings_file_lock(&path)?;
+            match fs::remove_file(&path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(error.to_string());
+                }
+                _ => {}
+            }
         }
         if owner.as_deref() != Some(account.as_str()) {
             let bytes = serde_json::to_vec(&account).map_err(|error| error.to_string())?;
