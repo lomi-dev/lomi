@@ -1662,7 +1662,7 @@ mod local_runtime_tests {
             history: 0,
         };
         terminals.service().spawn(id, epoch, &spawn).unwrap();
-        assert!(!terminals.shows(id));
+        assert!(terminals.frontend_id(id).is_none());
         let terminal = start_shell(
             terminals.clone(),
             Some(AttachSession {
@@ -1670,7 +1670,7 @@ mod local_runtime_tests {
                 session_epoch: epoch,
             }),
         );
-        assert!(terminals.shows(id));
+        assert!(terminals.frontend_id(id).is_some());
         terminal
             .terminals
             .write("local-terminal", "echo ATTACHED-OK; exit 3\n")

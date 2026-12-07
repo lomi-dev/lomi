@@ -3752,6 +3752,8 @@ fn stream_target(
             };
             (subscription, SharedHostStreamKind::Files, retired)
         }
+        // Host events have their own subscriber (`embedded_host`), never an RPC stream.
+        LocalStreamEvent::Host(_) => return None,
     };
     Some((subscription.to_owned(), kind, retired))
 }
