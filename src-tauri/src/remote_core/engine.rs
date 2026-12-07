@@ -971,7 +971,8 @@ impl Engine {
 
     /// Redeemer: verifies the `POST /remote/pair/redeem` 200 `body` against the code and this
     /// device's key, pins the creator's Host key and returns the check value. `Err("PROOF")`
-    /// means the server holds a pair this device cannot verify (the caller deletes it).
+    /// is the bridge's `proofMismatch`; other errors (`wiped`, ...) keep their code. Either way the
+    /// caller deletes the unverified pair.
     pub fn apply_pair_redeem(
         &mut self,
         code: &str,
@@ -989,7 +990,8 @@ impl Engine {
                 .as_str()
                 .map(str::to_owned)
                 .ok_or_else(|| "PROOF".to_owned()),
-            Some(Err(_)) => Err("PROOF".to_owned()),
+            Some(Err(code)) if code == "proofMismatch" => Err("PROOF".to_owned()),
+            Some(Err(code)) => Err(code),
             None => Err("REMOTE_NOT_READY".to_owned()),
         };
         if result.is_ok() {

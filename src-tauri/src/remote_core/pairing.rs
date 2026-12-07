@@ -3,7 +3,7 @@
 //! events to the window. Codes and proofs never leave this module except as the HTTP bodies
 //! the spec defines; the webview only ever gets the canonical code it must display.
 
-use super::{ask, registered_device, trusted, Cmd, RemoteCore};
+use super::{ask, registered_device, trusted, Cmd, CoreIdentity, RemoteCore};
 use crate::auth::AuthController;
 use lomi_remote_crypto_canonical::pairing::{self as crypto, PairKey};
 use lomi_remote_crypto_canonical::SignedBundle;
@@ -12,8 +12,9 @@ use lomi_remote_protocol::{LocalHostEvent, PairAccess};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, State, Webview, Window};
+use zeroize::Zeroizing;
 
 #[cfg(unix)]
 type HostClient = lomi_platform::unix::LocalClient;
@@ -29,24 +30,42 @@ const QR_BORDER: i32 = 4;
 
 static WATCHING: AtomicBool = AtomicBool::new(false);
 /// A canonical code from a `lomi://pair` link the window has not read yet.
-static PENDING_LINK: Mutex<Option<String>> = Mutex::new(None);
+static PENDING_LINK: Mutex<Option<(Zeroizing<String>, Instant)>> = Mutex::new(None);
+const LINK_TTL: Duration = Duration::from_secs(60);
 
 // ---- pure helpers ----
 
-/// Bare code, or one of the three link forms (§5.2), to the canonical code.
+/// A bare code, `https://…/pair#CODE` or `lomi://pair?code=CODE` to the canonical code (§5.2).
 fn parse_input(input: &str) -> Option<String> {
+    let input = input.trim();
     if input.len() > MAX_INPUT_BYTES {
         return None;
     }
-    let tail = match (input.rfind('#'), input.find("code=")) {
-        (Some(i), _) => &input[i + 1..],
-        (None, Some(i)) => {
-            let rest = &input[i + 5..];
-            rest.split(['&', '#']).next().unwrap_or(rest)
-        }
-        (None, None) => input,
+    let tail = if input.starts_with("https://") {
+        let (head, fragment) = input.split_once('#')?;
+        head.ends_with("/pair").then_some(fragment)?
+    } else if input.starts_with("lomi://") {
+        return pair_link_code(&tauri::Url::parse(input).ok()?);
+    } else {
+        input
     };
     crypto::parse_code(tail).map(|c| c.as_str().to_owned())
+}
+
+/// The failure code of a redeem that got a 200: the server holds a pair this device has not
+/// verified, so `deleted` says whether it was taken back (`PAIR_UNVERIFIED` when it was not).
+fn redeem_failure(error: &str, deleted: bool) -> String {
+    match (deleted, error) {
+        (false, _) => "PAIR_UNVERIFIED".into(),
+        (true, "PROOF") => "CODE_MISMATCH".into(),
+        (true, other) => other.to_owned(),
+    }
+}
+
+/// The pending link code unless it is older than `LINK_TTL`; always clears the slot.
+fn take_fresh(slot: &mut Option<(Zeroizing<String>, Instant)>, now: Instant) -> Option<String> {
+    let (code, at) = slot.take()?;
+    (now.saturating_duration_since(at) < LINK_TTL).then(|| code.as_str().to_owned())
 }
 
 /// 1-40 characters, no control characters, no surrounding whitespace (`DeviceDisplayName`).
@@ -236,6 +255,11 @@ async fn blocking<T: Send + 'static>(
 
 fn on_pair_changed(app: &tauri::AppHandle, status: &Value) {
     let _ = app.emit_to("main", "remote-pair-changed", status);
+    trust_pair(app, status);
+}
+
+/// Hands the Host-verified partner key of `status` to the Remote core.
+fn trust_pair(app: &tauri::AppHandle, status: &Value) {
     let pair = &status["pair"];
     let Some(fp) = pair["partnerHostFingerprint"].as_str() else {
         return;
@@ -261,6 +285,8 @@ fn on_pair_changed(app: &tauri::AppHandle, status: &Value) {
 }
 
 fn watch(app: &tauri::AppHandle) -> Result<(), String> {
+    // `start = false` checks `running()` right before `ensure`; the watcher must never start the
+    // Host. The race (Host stops in between) is accepted: `ensure` would only restart it once.
     let mut client = host_client(app, false)?;
     let first = client
         .request(LocalCall::HostEvents {})
@@ -291,8 +317,14 @@ fn start_watch(app: &tauri::AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                WATCHING.store(false, Ordering::SeqCst);
+            }
+        }
+        let _reset = Reset;
         let _ = watch(&app);
-        WATCHING.store(false, Ordering::SeqCst);
     });
 }
 
@@ -352,6 +384,11 @@ pub(crate) async fn remote_pair_state(
     } else {
         None
     };
+    if let Some(host) = &host {
+        // Self-healing: a watcher that died or a trust the core missed is restored on every read.
+        trust_pair(&app, host);
+        start_watch(&app);
+    }
     let pair_id = pair["pairId"].as_str();
     let host_check = host
         .as_ref()
@@ -411,7 +448,7 @@ pub(crate) async fn remote_pair_code_cancel(
 ) -> Result<Value, String> {
     trusted(&window, &webview)?;
     blocking(move || {
-        host_call(&app, LocalCall::PairCodeCancel {}, true, "HOST_ERROR").and_then(status_json)
+        host_call(&app, LocalCall::PairCodeCancel {}, false, "HOST_ERROR").and_then(status_json)
     })
     .await
 }
@@ -430,7 +467,7 @@ pub(crate) async fn remote_pair_access_set(
         "params": { "access": access, "operatorIntent": "confirmed" },
     }))
     .map_err(|_| "INVALID_ARGUMENT".to_owned())?;
-    blocking(move || host_call(&app, call, true, "PAIR_NOT_TRUSTED").and_then(status_json)).await
+    blocking(move || host_call(&app, call, false, "PAIR_NOT_TRUSTED").and_then(status_json)).await
 }
 
 /// Redeems a code typed or scanned on this desktop: `{check, partnerName}`.
@@ -472,24 +509,35 @@ pub(crate) async fn remote_pair_redeem(
         return Err(map_server_error(status, &answer));
     }
     let parsed: Value = serde_json::from_slice(&answer).unwrap_or_default();
-    let verified = ask(&tx, |reply| Cmd::PairRedeem {
+    let verified = match ask(&tx, |reply| Cmd::PairRedeem {
         code: code.clone(),
         device_fp,
         body: answer,
         reply,
     })
-    .await?;
+    .await
+    {
+        Ok(result) => result,
+        Err(e) => Err(e),
+    };
     match verified {
         Ok(check) => {
             let _ = tx.send(Cmd::Renew);
             Ok(json!({ "check": check, "partnerName": partner_name(&parsed) }))
         }
-        Err(e) if e == "PROOF" => {
-            // The server holds a pair this device could not verify: take it back.
-            let _ = request(&auth, reqwest::Method::DELETE, "/remote/pair", Vec::new()).await;
-            Err("CODE_MISMATCH".into())
+        Err(e) => {
+            // The server holds a pair this device could not verify: take it back (one retry).
+            let mut deleted = false;
+            for _ in 0..2 {
+                if let Ok((200 | 404, _)) =
+                    request(&auth, reqwest::Method::DELETE, "/remote/pair", Vec::new()).await
+                {
+                    deleted = true;
+                    break;
+                }
+            }
+            Err(redeem_failure(&e, deleted))
         }
-        Err(e) => Err(e),
     }
 }
 
@@ -550,7 +598,10 @@ pub(crate) fn remote_pair_take_link(
     webview: Webview,
 ) -> Result<Option<String>, String> {
     trusted(&window, &webview)?;
-    Ok(PENDING_LINK.lock().ok().and_then(|mut p| p.take()))
+    Ok(PENDING_LINK
+        .lock()
+        .ok()
+        .and_then(|mut p| take_fresh(&mut p, Instant::now())))
 }
 
 /// `lomi://pair?code=X`: remembers the code, tells the window and opens Settings → Remote.
@@ -558,8 +609,11 @@ pub(crate) fn open_link(app: &tauri::AppHandle, url: &tauri::Url) {
     let Some(code) = pair_link_code(url) else {
         return;
     };
+    if app.state::<AuthController>().remote_core_identity() == CoreIdentity::SignedOut {
+        return;
+    }
     if let Ok(mut pending) = PENDING_LINK.lock() {
-        *pending = Some(code.clone());
+        *pending = Some((Zeroizing::new(code.clone()), Instant::now()));
     }
     let _ = app.emit_to("main", "remote-pair-link", code);
     let app = app.clone();
@@ -574,7 +628,7 @@ fn pair_link_code(url: &tauri::Url) -> Option<String> {
         return None;
     }
     let (_, code) = url.query_pairs().find(|(k, _)| k == "code")?;
-    parse_input(&code)
+    crypto::parse_code(&code).map(|c| c.as_str().to_owned())
 }
 
 #[cfg(test)]
@@ -591,6 +645,7 @@ mod tests {
             "https://mobile.lomi.dev/pair#K7Q4-M2XD",
             "lomi://pair?code=K7Q4M2XD",
             "lomi://pair?code=k7q4m2xd&x=1",
+            "lomi://pair?code=K7Q4M2XD#frag",
         ] {
             assert_eq!(parse_input(input).as_deref(), Some("K7Q4M2XD"), "{input}");
         }
@@ -602,10 +657,41 @@ mod tests {
             "K7Q4M2XDD",
             "K7Q4M2XU",
             "lomi://pair?code=",
+            "lomi://pair#K7Q4M2XD",
+            "lomi://other?code=K7Q4M2XD",
+            "http://remote.lomi.dev/pair#K7Q4M2XD",
+            "https://remote.lomi.dev/other#K7Q4M2XD",
+            "https://remote.lomi.dev/pair?code=K7Q4M2XD",
+            "https://remote.lomi.dev/pair",
+            "x#K7Q4M2XD",
+            "x?code=K7Q4M2XD",
             &"A".repeat(600),
         ] {
             assert_eq!(parse_input(input), None, "{input}");
         }
+    }
+
+    #[test]
+    fn a_failed_redeem_maps_to_the_right_code() {
+        assert_eq!(redeem_failure("PROOF", true), "CODE_MISMATCH");
+        assert_eq!(redeem_failure("wiped", true), "wiped");
+        assert_eq!(redeem_failure("REMOTE_NOT_READY", true), "REMOTE_NOT_READY");
+        assert_eq!(redeem_failure("PROOF", false), "PAIR_UNVERIFIED");
+        assert_eq!(redeem_failure("wiped", false), "PAIR_UNVERIFIED");
+    }
+
+    #[test]
+    fn a_pending_link_is_read_once_and_expires() {
+        let t0 = Instant::now();
+        let mut slot = Some((Zeroizing::new("K7Q4M2XD".to_owned()), t0));
+        assert_eq!(
+            take_fresh(&mut slot, t0 + Duration::from_secs(59)).as_deref(),
+            Some("K7Q4M2XD")
+        );
+        assert_eq!(take_fresh(&mut slot, t0), None);
+        slot = Some((Zeroizing::new("K7Q4M2XD".to_owned()), t0));
+        assert_eq!(take_fresh(&mut slot, t0 + LINK_TTL), None);
+        assert!(slot.is_none());
     }
 
     #[test]
