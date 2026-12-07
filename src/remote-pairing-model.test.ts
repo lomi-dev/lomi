@@ -8,9 +8,13 @@ import {
   areaLevels,
   cleanDeviceName,
   closeCapabilities,
-  connectStepOnStatus,
+  canRedeem,
+  connectStepOnCreated,
+  connectStepOnTick,
+  redeemedStep,
   errorCode,
-  extractCode,
+  errorKey,
+  typedCode,
   formatCode,
   formatCountdown,
   normalizeCode,
@@ -71,7 +75,6 @@ const hostStatus = (outgoing = presetAccess("work")): PairStatus => ({
     incoming: null,
     check: "AAAABBBB",
   },
-  code: null,
 });
 
 test("page states", () => {
@@ -177,51 +180,56 @@ test("unconfirmed pair: creator confirms, redeemer waits", () => {
   assert.ok(redeemer.kind === "paired" && redeemer.partner.waiting);
 });
 
-test("transitions: none -> code -> paired -> none", () => {
-  const code = {
-    code: "K7Q4M2XD",
-    expiresAt: String(NOW + 600_000),
-    access: presetAccess("work"),
-  };
+test("viewer dialog: code -> paired or mismatch, expiry", () => {
   const shown: ConnectStep = {
     step: "code",
-    created: { code, link: "l", qr: { size: 1, path: "" } },
+    display: "K7Q4-M2XD",
+    expiresAt: String(NOW + 600_000),
   };
-  const pending: PairStatus = { pair: null, code };
-  assert.equal(connectStepOnStatus(shown, pending, NOW + 1000), shown);
-  assert.deepEqual(connectStepOnStatus(shown, hostStatus(), NOW + 1000), {
+  const created = {
+    ok: true as const,
+    pairId: "p",
+    check: "AAAABBBB",
+    partnerName: "n1",
+  };
+  assert.deepEqual(connectStepOnCreated(shown, created), {
+    step: "paired",
+    check: "AAAA-BBBB",
+    partnerName: "n1",
+  });
+  assert.deepEqual(
+    connectStepOnCreated(shown, { ok: false, error: "CODE_MISMATCH" }),
+    { step: "mismatch" },
+  );
+  // Without a shown code (closed or expired dialog) an event changes nothing.
+  const expired: ConnectStep = { step: "expired" };
+  assert.equal(connectStepOnCreated(expired, created), expired);
+  assert.equal(connectStepOnTick(shown, NOW + 1000), shown);
+  assert.equal(connectStepOnTick(shown, NOW + 600_000).step, "expired");
+  assert.equal(connectStepOnTick(expired, NOW + 600_000), expired);
+});
+
+test("sharer dialog: Connect needs a full code; a redeem waits for confirmation", () => {
+  assert.ok(!canRedeem("K7Q4M2X"));
+  assert.ok(canRedeem("K7Q4M2XD"));
+  assert.equal(redeemedStep(hostStatus()), null);
+  assert.equal(redeemedStep({ pair: null }), null);
+  const pending = hostStatus();
+  pending.pair!.awaitingConfirm = true;
+  pending.pair!.outgoing = null;
+  assert.deepEqual(redeemedStep(pending), {
     step: "paired",
     check: "AAAA-BBBB",
     partnerName: "n2",
+    pairId: "p",
   });
-  assert.equal(
-    connectStepOnStatus(shown, { pair: null, code: null }, NOW).step,
-    "expired",
-  );
-  assert.equal(
-    connectStepOnStatus(shown, pending, NOW + 600_000).step,
-    "expired",
-  );
-  // The creator waits for the owner's confirmation; a dissolved or confirmed pair follows.
+});
+
+test("the Host's sharing card still waits for the owner's confirmation", () => {
   const awaiting = hostStatus();
   awaiting.pair!.awaitingConfirm = true;
-  const waiting = connectStepOnStatus(shown, awaiting, NOW + 1000);
-  assert.equal(
-    waiting.step === "paired" && waiting.pairId,
-    awaiting.pair!.pairId,
-  );
-  assert.equal(connectStepOnStatus(waiting, awaiting, NOW), waiting);
-  assert.equal(
-    connectStepOnStatus(waiting, { pair: null, code: null }, NOW).step,
-    "dissolved",
-  );
-  assert.equal(
-    (connectStepOnStatus(waiting, hostStatus(), NOW) as { pairId?: string })
-      .pairId,
-    undefined,
-  );
-  const other: ConnectStep = { step: "choose" };
-  assert.equal(connectStepOnStatus(other, hostStatus(), NOW), other);
+  const state = pageState({ ...base, snapshot: snapshot(pair(1), awaiting) });
+  assert.ok(state.kind === "paired" && state.partner.awaitingConfirm);
   // Disconnect: a snapshot without a pair is the "none" state again.
   assert.equal(
     pageState({ ...base, snapshot: snapshot(pair(1)) }).kind,
@@ -304,16 +312,8 @@ test("areas map to capabilities", () => {
 test("code normalization", () => {
   assert.equal(normalizeCode("k7q4-m2xd"), "K7Q4M2XD");
   assert.equal(normalizeCode("O0 Il1 U"), "00111");
-  assert.equal(
-    extractCode("https://remote.lomi.dev/pair#k7q4m2xd"),
-    "K7Q4M2XD",
-  );
-  assert.equal(extractCode("lomi://pair?code=K7Q4M2XD"), "K7Q4M2XD");
-  assert.equal(
-    extractCode("https://mobile.lomi.dev/pair#K7Q4-M2XD"),
-    "K7Q4M2XD",
-  );
-  assert.equal(extractCode("K7Q4M2XDZZZ"), "K7Q4M2XD");
+  assert.equal(typedCode("k7q4 m2xd"), "K7Q4M2XD");
+  assert.equal(typedCode("K7Q4-M2XDZZZ"), "K7Q4M2XD");
   assert.equal(formatCode("K7Q4M2XD"), "K7Q4-M2XD");
   assert.equal(formatCode("K7Q"), "K7Q");
 });
@@ -359,4 +359,7 @@ test("kind labels, names and errors", () => {
   assert.equal(errorCode("PAIR_EXISTS"), "PAIR_EXISTS");
   assert.equal(errorCode(new Error("x REMOTE_NOT_READY")), "REMOTE_NOT_READY");
   assert.equal(errorCode("boom"), "");
+  // The Host's wrong-code answer and the viewer's refused `pair.created` read the same.
+  assert.equal(errorKey("INVALID_ARGUMENT"), errorKey("CODE_MISMATCH"));
+  assert.equal(errorKey("boom"), null);
 });

@@ -2745,12 +2745,8 @@
   "Confirm this computer in the browser": "Підтвердьте цей комп’ютер у браузері",
   "Code to confirm in the browser": "Код для підтвердження в браузері",
   "When you have confirmed it, continue.": "Коли підтвердите, продовжуйте.",
-  "Enter this code on the other device, or scan the QR code.": "Введіть цей код на іншому пристрої або відскануйте QR-код.",
-  "QR code": "QR-код",
-  "Copy link": "Копіювати посилання",
   "Expires in {time}": "Спливає через {time}",
   "The code expired": "Термін дії коду минув",
-  "Create code": "Створити код",
   "New code": "Новий код",
   "Enter the code shown on the other device.": "Введіть код, показаний на іншому пристрої.",
   "Connect": "Підключити",
@@ -2762,10 +2758,7 @@
   "Phone": "Телефон",
   "That code is not valid or has expired.": "Цей код недійсний або термін його дії минув.",
   "This account already has a connection.": "Цей обліковий запис уже має з’єднання.",
-  "This code cannot be used on this device.": "Цей код не можна використати на цьому пристрої.",
   "Too many attempts. Try again later.": "Забагато спроб. Спробуйте пізніше.",
-  "The code did not match. Check it and try again.": "Код не збігся. Перевірте його й повторіть.",
-  "This computer is not confirmed in the browser yet.": "Цей комп’ютер ще не підтверджено в браузері.",
   "Disconnected from {device}": "Від'єднано від {device}",
   "{device} opened {name}": "{device} відкрив(ла) {name}",
   "Open on {device}…": "Відкрити на {device}…",
@@ -2777,5 +2770,7 @@
   "Codes differ": "Коди відрізняються",
   "Confirm connection": "Підтвердити підключення",
   "Waiting for confirmation on {name}": "Очікування підтвердження на {name}",
-  "The connection was cancelled.": "Підключення скасовано."
+  "Enter this code on the other computer, under I have a code.": "Введіть цей код на іншому комп’ютері в розділі «У мене є код».",
+  "The code did not match; try again": "Код не збігся; спробуйте ще раз",
+  "This computer is offline or not confirmed in the browser yet. Try again later.": "Цей комп’ютер не в мережі або ще не підтверджений у браузері. Спробуйте пізніше."
 }

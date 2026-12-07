@@ -144,8 +144,9 @@ enum RouteOrigin {
 fn remote_core_route(method: &reqwest::Method, path: &str) -> Option<RouteOrigin> {
     use reqwest::Method;
     match (method, path) {
-        (&Method::POST, "/remote/session" | "/remote/devices" | "/remote/pair/redeem")
+        (&Method::POST, "/remote/session" | "/remote/devices" | "/remote/pair/codes")
         | (&Method::GET | &Method::DELETE, "/remote/pair")
+        | (&Method::DELETE, "/remote/pair/codes")
         | (&Method::PATCH, "/remote/devices/me") => Some(RouteOrigin::RemoteApi),
         (&Method::POST, "/remote/consumer-authorizations") => Some(RouteOrigin::Identity),
         _ => None,
@@ -744,7 +745,8 @@ mod tests {
             (M::POST, "/remote/devices"),
             (M::GET, "/remote/pair"),
             (M::DELETE, "/remote/pair"),
-            (M::POST, "/remote/pair/redeem"),
+            (M::POST, "/remote/pair/codes"),
+            (M::DELETE, "/remote/pair/codes"),
             (M::PATCH, "/remote/devices/me"),
         ] {
             assert_eq!(remote_core_route(&m, p), api, "{m} {p}");
@@ -757,8 +759,8 @@ mod tests {
             (M::GET, "/remote/session"),
             (M::PUT, "/remote/pair"),
             (M::POST, "/remote/pair"),
-            (M::DELETE, "/remote/pair/redeem"),
-            (M::POST, "/remote/pair/codes"),
+            (M::POST, "/remote/pair/redeem"),
+            (M::GET, "/remote/pair/codes"),
             (M::GET, "/remote/devices/me"),
             (M::PATCH, "/remote/devices"),
             (M::GET, "/remote/pair/"),

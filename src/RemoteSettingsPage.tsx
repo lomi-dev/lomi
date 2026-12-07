@@ -28,13 +28,12 @@ import {
 } from "./remote-pairing-model";
 import {
   onPairChanged,
-  onPairLink,
+  onPairCreated,
   remoteDeviceDefaultName,
   remoteDeviceRename,
   remotePairAccessSet,
   remotePairConfirm,
   remotePairState,
-  remotePairTakeLink,
   remotePairUnpair,
   remotePairWatch,
   storeDeviceName,
@@ -187,7 +186,6 @@ export default function RemoteSettingsPage({
   const [dialog, setDialog] = useState<
     "connect" | "redeem" | "disconnect" | null
   >(null);
-  const [linkCode, setLinkCode] = useState("");
   const [name, setName] = useState("");
   const [draft, setDraft] = useState("");
   const [nameError, setNameError] = useState("");
@@ -252,14 +250,7 @@ export default function RemoteSettingsPage({
       alive ? stops.push(unlisten) : unlisten();
     void remotePairWatch().catch((cause) => setError(errorText(cause)));
     void onPairChanged(() => void refresh()).then(keep);
-    const open = (link: string) => {
-      setLinkCode(link);
-      setDialog("redeem");
-    };
-    void onPairLink(open).then(keep);
-    void remotePairTakeLink()
-      .then((link) => link && alive && open(link))
-      .catch(() => {});
+    void onPairCreated(() => void refresh()).then(keep);
     return () => {
       alive = false;
       for (const stop of stops) stop();
@@ -424,10 +415,7 @@ export default function RemoteSettingsPage({
               type="button"
               className="button"
               disabled={!name}
-              onClick={() => {
-                setLinkCode("");
-                setDialog("redeem");
-              }}
+              onClick={() => setDialog("redeem")}
             >
               {t("I have a code")}
             </button>
@@ -528,7 +516,6 @@ export default function RemoteSettingsPage({
       {dialog === "connect" && (
         <ConnectDialog
           name={name}
-          accountId={accountId}
           onClose={() => {
             setDialog(null);
             void refresh();
@@ -538,7 +525,7 @@ export default function RemoteSettingsPage({
       {dialog === "redeem" && (
         <RedeemDialog
           name={name}
-          initialCode={linkCode}
+          accountId={accountId}
           onClose={() => {
             setDialog(null);
             void refresh();

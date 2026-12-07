@@ -5,7 +5,7 @@ import type {
   PairMember,
   PairSnapshot,
   PairStatus,
-  PairCodeCreated,
+  PairCreated,
 } from "./remote-pairing.ts";
 
 // Capability sets of the presets (spec pairing.md §6).
@@ -167,14 +167,9 @@ export function normalizeCode(text: string): string {
     .join("");
 }
 
-/** A code or any pasted link form (`...pair#CODE`, `lomi://pair?code=CODE`). */
-export function extractCode(text: string): string {
-  const link = /[#?&]code=([^&#\s]+)|#([^\s]+)/.exec(text);
-  return normalizeCode(link ? (link[1] ?? link[2]) : text).slice(
-    0,
-    CODE_LENGTH,
-  );
-}
+/** The typed or pasted text as a canonical code, at most `CODE_LENGTH` symbols. */
+export const typedCode = (text: string): string =>
+  normalizeCode(text).slice(0, CODE_LENGTH);
 
 /** `K7Q4M2XD` -> `K7Q4-M2XD`; also the check value. */
 export const formatCode = (code: string) =>
@@ -223,13 +218,15 @@ export function partnerOnline(
 const ERROR_TEXT = {
   PAIR_CODE_INVALID: msg("That code is not valid or has expired."),
   PAIR_EXISTS: msg("This account already has a connection."),
-  PAIR_KIND_INVALID: msg("This code cannot be used on this device."),
   RESOURCE_EXHAUSTED: msg("Too many attempts. Try again later."),
-  CODE_MISMATCH: msg("The code did not match. Check it and try again."),
+  CODE_MISMATCH: msg("The code did not match; try again"),
+  INVALID_ARGUMENT: msg("The code did not match; try again"),
   PAIR_NOT_TRUSTED: msg(
     "Sharing back needs a connection started from this computer with Connect a device.",
   ),
-  HOST_UNAVAILABLE: msg("This computer is not confirmed in the browser yet."),
+  HOST_UNAVAILABLE: msg(
+    "This computer is offline or not confirmed in the browser yet. Try again later.",
+  ),
 } as const;
 export type PairErrorCode = keyof typeof ERROR_TEXT | "REMOTE_NOT_READY";
 
@@ -253,9 +250,9 @@ export interface PartnerView {
   check: string;
   outgoing: PairAccess | null;
   pairId: string;
-  /** Creator: the owner still has to confirm that the security codes match. */
+  /** Sharer: the owner still has to confirm that the security codes match. */
   awaitingConfirm: boolean;
-  /** Redeemer: the creator has not granted any access yet. */
+  /** Viewer: the sharer has not confirmed yet, so no access is granted. */
   waiting: boolean;
   /** hidden: this device cannot share; unavailable: no trusted Host link. */
   share: "hidden" | "unavailable" | "ready";
@@ -308,7 +305,7 @@ export function pageState(input: {
       outgoing,
       pairId: pair.pairId,
       awaitingConfirm: snapshot.host?.pair?.awaitingConfirm === true,
-      // Epoch 1: the creator's Host has not published any access (pairing.md §7.5).
+      // Epoch 1: the sharer's Host has not published any access (pairing.md §7.5).
       waiting: pair.you === 2 && pair.epoch === "1" && pair.access.length === 0,
       share: !canShare
         ? "hidden"
@@ -319,44 +316,59 @@ export function pageState(input: {
   };
 }
 
-// "Connect a device" dialog.
+// "Connect a device" dialog (viewer): shows a code until the sharer redeems it.
 export type ConnectStep =
-  | { step: "choose" }
   | { step: "creating" }
-  | { step: "signin"; userCode: string; verificationUrl: string }
-  | { step: "code"; created: PairCodeCreated }
+  | { step: "code"; display: string; expiresAt: string }
   | { step: "expired" }
-  | {
-      step: "paired";
-      check: string;
-      partnerName: string;
-      /** Creator only: set while the owner has to confirm the security code. */
-      pairId?: string;
-    }
-  | { step: "dissolved" }
+  | { step: "paired"; check: string; partnerName: string }
+  | { step: "mismatch" }
   | { step: "error"; message: string };
 
-/** A pushed Host status moves a shown code to success (pair present) or expiry. */
-export function connectStepOnStatus(
+/** The core's answer to `pair.created`: only a shown code can turn into a connection. */
+export function connectStepOnCreated(
   current: ConnectStep,
-  status: PairStatus,
-  now: number,
+  created: PairCreated,
 ): ConnectStep {
-  if (current.step === "paired" && current.pairId)
-    return !status.pair
-      ? { step: "dissolved" }
-      : status.pair.awaitingConfirm
-        ? current
-        : { ...current, pairId: undefined };
-  if (current.step !== "code") return current;
-  if (status.pair)
-    return {
-      step: "paired",
-      check: formatCode(status.pair.check),
-      partnerName: status.pair.partner.name,
-      ...(status.pair.awaitingConfirm && { pairId: status.pair.pairId }),
-    };
-  if (!status.code || codeExpired(current.created.code.expiresAt, now))
-    return { step: "expired" };
-  return current;
+  if (current.step !== "code" && current.step !== "creating") return current;
+  return created.ok
+    ? {
+        step: "paired",
+        check: formatCode(created.check),
+        partnerName: created.partnerName,
+      }
+    : { step: "mismatch" };
 }
+
+/** The shown code's countdown ran out. */
+export const connectStepOnTick = (
+  current: ConnectStep,
+  now: number,
+): ConnectStep =>
+  current.step === "code" && codeExpired(current.expiresAt, now)
+    ? { step: "expired" }
+    : current;
+
+// "I have a code" dialog (sharer): redeem with the chosen preset, then compare the codes.
+export type RedeemStep =
+  | { step: "form" }
+  | { step: "busy" }
+  | { step: "signin"; userCode: string; verificationUrl: string }
+  | { step: "paired"; check: string; partnerName: string; pairId: string };
+
+/** The pending connection a successful `pair.redeem` reports, else `null`. */
+export function redeemedStep(
+  status: PairStatus,
+): (RedeemStep & { step: "paired" }) | null {
+  const pair = status.pair;
+  if (!pair?.awaitingConfirm || !pair.check) return null;
+  return {
+    step: "paired",
+    check: formatCode(pair.check),
+    partnerName: pair.partner.name,
+    pairId: pair.pairId,
+  };
+}
+
+/** Connect is enabled once the typed code is complete (the preset always has a value). */
+export const canRedeem = (code: string) => code.length === CODE_LENGTH;
