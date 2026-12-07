@@ -2736,5 +2736,6 @@
   "Open on {device}…": "Apri su {device}…",
   "The recent workspaces of {device} are unavailable.": "Gli spazi di lavoro recenti di {device} non sono disponibili.",
   "Recent workspaces": "Spazi di lavoro recenti",
-  "No recent workspaces": "Nessuno spazio di lavoro recente"
+  "No recent workspaces": "Nessuno spazio di lavoro recente",
+  "Control unavailable": "Controllo non disponibile"
 }

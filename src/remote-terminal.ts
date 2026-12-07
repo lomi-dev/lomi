@@ -7,6 +7,7 @@ import {
   type HostTunnel,
 } from "../../remote-web/src/core/tunnel";
 import type { TerminalMessage } from "../../remote-web/src/core/terminal-message";
+import { refusalNotice } from "./remote-terminal-refusal";
 
 /** A Host pane shown by a desktop terminal runtime (the tunnel replaces the local PTY). */
 export interface RemoteTerminalBinding {
@@ -76,6 +77,9 @@ export class RemoteTerminal {
   private inputBytes = 0;
   private sending = false;
   private readonly unsubscribe: () => void;
+  /** The Host refused this device control (View preset): typing is dropped, so say so once. */
+  private denied = false;
+  private readonly refusal = refusalNotice();
 
   constructor(
     private binding: RemoteTerminalBinding,
@@ -83,7 +87,12 @@ export class RemoteTerminal {
   ) {
     this.unsubscribe = binding.tunnel.subscribe(() => this.tunnelChanged());
     this.setInput();
+    this.keys = view.terminal.onKey(() => {
+      if (!this.controlled && this.refusal(this.denied))
+        view.report(t("Control unavailable"));
+    });
   }
+  private readonly keys: { dispose(): void };
 
   start() {
     if (this.started) return;
@@ -164,6 +173,7 @@ export class RemoteTerminal {
     cancelAnimationFrame(this.frame);
     clearTimeout(this.stallTimer);
     this.unsubscribe();
+    this.keys.dispose();
     this.dropInput();
     const channel = this.channel;
     this.channel = undefined;
@@ -357,6 +367,7 @@ export class RemoteTerminal {
     try {
       const result = await channel.claim();
       if (channel !== this.channel) return;
+      this.denied = result.type !== "result";
       if (result.type !== "result") {
         // The Host may need a moment after the owner's approval: ask again a few times.
         if (this.focused && ++this.claimRetries <= 3)
