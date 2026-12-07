@@ -9,6 +9,7 @@
 
 pub(crate) mod bridge;
 pub(crate) mod engine;
+pub(crate) mod pairing;
 #[cfg(debug_assertions)]
 pub(crate) mod probe;
 pub(crate) mod vault;
@@ -109,7 +110,21 @@ enum Cmd {
         bytes: Vec<u8>,
         reply: oneshot::Sender<Result<Option<u32>, String>>,
     },
-    AcceptHostKey(String, String),
+    /// Redeemer: verify the `POST /remote/pair/redeem` body and pin the creator's Host key.
+    PairRedeem {
+        code: zeroize::Zeroizing<String>,
+        device_fp: [u8; 32],
+        body: Vec<u8>,
+        reply: oneshot::Sender<Result<String, String>>,
+    },
+    /// The embedded Host verified a pair: hand its partner Host key to the core.
+    TrustPair {
+        pair_id: String,
+        epoch: String,
+        host_fp: Option<String>,
+        check: Option<String>,
+    },
+    PairState(oneshot::Sender<Option<engine::PairView>>),
     /// Debug probe: the first Host of the list.
     #[cfg(debug_assertions)]
     FirstHost(oneshot::Sender<Option<String>>),
@@ -535,11 +550,35 @@ impl Actor {
             Cmd::FirstHost(reply) => {
                 let _ = reply.send(self.engine.state().hosts.first().map(|h| h.id.clone()));
             }
-            Cmd::AcceptHostKey(host_id, fingerprint) => {
-                let outs = self
-                    .engine
-                    .accept_host_key(&host_id, &fingerprint, self.now());
+            Cmd::PairRedeem {
+                code,
+                device_fp,
+                body,
+                reply,
+            } => {
+                let (result, outs) =
+                    self.engine
+                        .apply_pair_redeem(&code, device_fp, &body, self.now());
                 self.apply(outs);
+                let _ = reply.send(result);
+            }
+            Cmd::TrustPair {
+                pair_id,
+                epoch,
+                host_fp,
+                check,
+            } => {
+                let outs = self.engine.trust_pair(
+                    &pair_id,
+                    &epoch,
+                    host_fp.as_deref(),
+                    check.as_deref(),
+                    self.now(),
+                );
+                self.apply(outs);
+            }
+            Cmd::PairState(reply) => {
+                let _ = reply.send(self.engine.state().pair.clone());
             }
         }
     }
@@ -1169,6 +1208,39 @@ async fn ask<T>(
         .map_err(|_| "Remote core is unavailable.".to_owned())
 }
 
+/// This install's registered device identity for `ids`, cached so a reconnect never reads
+/// the keychain again.
+async fn registered_device(
+    core: &RemoteCore,
+    auth: &crate::auth::AuthController,
+    ids: &Ids,
+) -> Result<(DeviceInfo, zeroize::Zeroizing<Vec<u8>>), String> {
+    let mut cache = core.device.lock().await;
+    if let Some(c) = cache
+        .as_ref()
+        .filter(|c| c.account == ids.account && c.device == ids.device)
+    {
+        return Ok((c.info.clone(), c.seed.clone()));
+    }
+    let store = KeyringStore::with_account(keyring_service(), "device-identity");
+    let fallback = KeyringStore::with_account(keyring_service(), "device-identity-2");
+    let (info, seed) = remote_client::ensure_device_or_fallback(
+        &store,
+        &fallback,
+        auth,
+        &ids.account,
+        &ids.device,
+    )
+    .await?;
+    *cache = Some(CachedDevice {
+        account: ids.account.clone(),
+        device: ids.device.clone(),
+        info: info.clone(),
+        seed: seed.clone(),
+    });
+    Ok((info, seed))
+}
+
 /// Opens the device tunnel to a Host (registering this install's device first). Frames of
 /// the tunnel arrive on `events` as raw bytes (see `remote_client::frame`); returns the
 /// tunnel handle. The core must be started (`remote_core_start`) and its link ready.
@@ -1190,33 +1262,7 @@ pub(crate) async fn remote_client_open(
     let ids = ask(&tx, Cmd::Ids)
         .await?
         .ok_or("DEVICE_UNAVAILABLE".to_owned())?;
-    let (device, seed) = {
-        let mut cache = core.device.lock().await;
-        if let Some(c) = cache
-            .as_ref()
-            .filter(|c| c.account == ids.account && c.device == ids.device)
-        {
-            (c.info.clone(), c.seed.clone())
-        } else {
-            let store = KeyringStore::with_account(keyring_service(), "device-identity");
-            let fallback = KeyringStore::with_account(keyring_service(), "device-identity-2");
-            let (info, seed) = remote_client::ensure_device_or_fallback(
-                &store,
-                &fallback,
-                &*auth,
-                &ids.account,
-                &ids.device,
-            )
-            .await?;
-            *cache = Some(CachedDevice {
-                account: ids.account.clone(),
-                device: ids.device.clone(),
-                info: info.clone(),
-                seed: seed.clone(),
-            });
-            (info, seed)
-        }
-    };
+    let (device, seed) = registered_device(&core, &auth, &ids).await?;
     ask(&tx, |reply| Cmd::TunnelOpen {
         host_id,
         device,
@@ -1324,26 +1370,17 @@ pub(crate) fn remote_client_directory_decode(
     bridge::json_call(0, "directory.decodeMessage", &serde_json::json!({}), bytes)
 }
 
-/// The owner accepted a changed Host key; `fingerprint` is the one displayed, which the core must still hold as pending.
+/// Trust on first use is gone (pairing.md §3): a Host key comes only from a verified pair.
+/// Kept so an older UI build fails cleanly.
 #[tauri::command]
 pub(crate) fn remote_client_accept_host_key(
     window: Window,
     webview: Webview,
-    core: State<'_, RemoteCore>,
-    host_id: String,
-    fingerprint: String,
+    _host_id: String,
+    _fingerprint: String,
 ) -> Result<(), String> {
     trusted(&window, &webview)?;
-    if !valid_uuid(&host_id) {
-        return Err("INVALID_HOST".into());
-    }
-    if fingerprint.len() > 64 {
-        return Err("INVALID_FINGERPRINT".into());
-    }
-    if let Some(tx) = core.tx.lock().ok().and_then(|s| s.clone()) {
-        let _ = tx.send(Cmd::AcceptHostKey(host_id, fingerprint));
-    }
-    Ok(())
+    Err("PAIR_REQUIRED".into())
 }
 
 #[cfg(test)]

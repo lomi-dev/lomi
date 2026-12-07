@@ -46,7 +46,6 @@ mod editor_preferences;
 mod external_files;
 mod files;
 mod git;
-mod host_devices;
 mod keybindings;
 #[cfg(target_os = "linux")]
 mod linux_instance;
@@ -271,7 +270,6 @@ pub fn run() {
             app.state::<shared_host::SharedHost>()
                 .attach(app.handle().clone());
             app.manage(remote_core::RemoteCore::default());
-            host_devices::start_notices(app.handle().clone());
             #[cfg(feature = "stt")]
             app.manage(stt::Stt::default());
             #[cfg(feature = "stt")]
@@ -527,11 +525,6 @@ pub fn run() {
                 settings_window::open_settings,
                 settings_window::settings_tab_ready,
                 shared_host::shared_host_status,
-                host_devices::host_devices_list,
-                host_devices::host_devices_approve,
-                host_devices::host_devices_deny,
-                host_devices::host_devices_revoke,
-                host_devices::host_devices_set_mode,
                 shared_host::shared_host_auth_setup,
                 shared_host::shared_host_auth_configure,
                 shared_host::shared_host_login_status,
@@ -569,6 +562,16 @@ pub fn run() {
                 remote_core::remote_client_send,
                 remote_core::remote_client_directory_decode,
                 remote_core::remote_client_accept_host_key,
+                remote_core::pairing::remote_pair_state,
+                remote_core::pairing::remote_pair_code_create,
+                remote_core::pairing::remote_pair_code_cancel,
+                remote_core::pairing::remote_pair_access_set,
+                remote_core::pairing::remote_pair_redeem,
+                remote_core::pairing::remote_pair_unpair,
+                remote_core::pairing::remote_device_default_name,
+                remote_core::pairing::remote_device_rename,
+                remote_core::pairing::remote_pair_watch,
+                remote_core::pairing::remote_pair_take_link,
                 files::list_directory,
                 files::watch::watch_explorer_directories,
                 files::search::search_project,
@@ -709,6 +712,9 @@ pub fn run() {
     app.run(|app, event| {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = &event {
+            for url in urls.iter().filter(|url| url.scheme() == "lomi") {
+                remote_core::pairing::open_link(app, url);
+            }
             external_files::enqueue(
                 app,
                 urls.iter()

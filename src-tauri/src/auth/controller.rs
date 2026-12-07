@@ -520,6 +520,17 @@ impl AuthController {
         path: &str,
         body: Vec<u8>,
     ) -> Result<(RemoteBinding, u16, Vec<u8>), RemoteHttpError> {
+        self.remote_core_request(reqwest::Method::POST, path, body)
+            .await
+    }
+
+    /// Any allowlisted Remote route (see `remote_core_route`), under the same session guards.
+    pub(crate) async fn remote_core_request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<(RemoteBinding, u16, Vec<u8>), RemoteHttpError> {
         if !crate::desktop_runtime::remote_client_enabled() {
             return Err(RemoteHttpError::local_code("REMOTE_DISABLED"));
         }
@@ -550,7 +561,7 @@ impl AuthController {
             .api
             .as_ref()
             .ok_or_else(|| RemoteHttpError::local_code("SERVICE_UNAVAILABLE"))?
-            .remote_core_post(token.exposed(), path, body)
+            .remote_core_request(token.exposed(), method, path, body)
             .await;
         let current = self
             .remote_binding()

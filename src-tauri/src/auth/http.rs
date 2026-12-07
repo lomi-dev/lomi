@@ -134,6 +134,24 @@ fn push_resource_id(value: &str) -> bool {
         })
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum RouteOrigin {
+    RemoteApi,
+    Identity,
+}
+
+/// The routes the Remote core and pairing may call with the desktop bearer.
+fn remote_core_route(method: &reqwest::Method, path: &str) -> Option<RouteOrigin> {
+    use reqwest::Method;
+    match (method, path) {
+        (&Method::POST, "/remote/session" | "/remote/devices" | "/remote/pair/redeem")
+        | (&Method::GET | &Method::DELETE, "/remote/pair")
+        | (&Method::PATCH, "/remote/devices/me") => Some(RouteOrigin::RemoteApi),
+        (&Method::POST, "/remote/consumer-authorizations") => Some(RouteOrigin::Identity),
+        _ => None,
+    }
+}
+
 fn push_route_allowed(method: &reqwest::Method, path: &str) -> bool {
     if path.len() > 256 {
         return false;
@@ -226,20 +244,20 @@ impl ApiClient {
         })
     }
 
-    /// `POST /remote/session` for the shared Remote core (plan-1.0 P2.19): the desktop
-    /// bearer authenticates, the body is the core's canonical request. The status and
-    /// body go back unparsed: the core owns their meaning.
-    pub async fn remote_core_post(
+    /// Core session, device registration, pairing and rename calls with the desktop bearer.
+    /// Status and body go back unparsed: the core owns their meaning. An empty `body` sends none.
+    pub async fn remote_core_request(
         &self,
         token: &str,
+        method: reqwest::Method,
         path: &str,
         body: Vec<u8>,
     ) -> Result<(u16, Vec<u8>), RemoteHttpError> {
-        let origin = match path {
-            "/remote/session" | "/remote/devices" => self.host_remote_api_origin.as_deref(),
+        let origin = match remote_core_route(&method, path) {
+            Some(RouteOrigin::RemoteApi) => self.host_remote_api_origin.as_deref(),
             // Authorizes this desktop session for Remote; the identity service owns it.
-            "/remote/consumer-authorizations" => self.host_identity_origin.as_deref(),
-            _ => {
+            Some(RouteOrigin::Identity) => self.host_identity_origin.as_deref(),
+            None => {
                 return Err(RemoteHttpError::local(
                     HttpProblem::Rejected,
                     "INVALID_REQUEST",
@@ -249,13 +267,17 @@ impl ApiClient {
         .ok_or_else(|| RemoteHttpError::local(HttpProblem::Rejected, "SERVICE_UNAVAILABLE"))?;
         let url = reqwest::Url::parse(&format!("{origin}{path}"))
             .map_err(|_| RemoteHttpError::local(HttpProblem::InvalidResponse, "INVALID_REQUEST"))?;
-        let response = self
+        let mut request = self
             .client
-            .post(url)
+            .request(method, url)
             .bearer_auth(token)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(body)
-            .timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(10));
+        if !body.is_empty() {
+            request = request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body);
+        }
+        let response = request
             .send()
             .await
             .map_err(|_| RemoteHttpError::local(HttpProblem::Transport, "TRANSPORT_UNKNOWN"))?;
@@ -712,6 +734,40 @@ struct AccountSessionWire {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_core_routes_are_an_exact_allowlist() {
+        use reqwest::Method as M;
+        let api = Some(RouteOrigin::RemoteApi);
+        for (m, p) in [
+            (M::POST, "/remote/session"),
+            (M::POST, "/remote/devices"),
+            (M::GET, "/remote/pair"),
+            (M::DELETE, "/remote/pair"),
+            (M::POST, "/remote/pair/redeem"),
+            (M::PATCH, "/remote/devices/me"),
+        ] {
+            assert_eq!(remote_core_route(&m, p), api, "{m} {p}");
+        }
+        assert_eq!(
+            remote_core_route(&M::POST, "/remote/consumer-authorizations"),
+            Some(RouteOrigin::Identity)
+        );
+        for (m, p) in [
+            (M::GET, "/remote/session"),
+            (M::PUT, "/remote/pair"),
+            (M::POST, "/remote/pair"),
+            (M::DELETE, "/remote/pair/redeem"),
+            (M::POST, "/remote/pair/codes"),
+            (M::GET, "/remote/devices/me"),
+            (M::PATCH, "/remote/devices"),
+            (M::GET, "/remote/pair/"),
+            (M::GET, "/remote/pair?x=1"),
+            (M::GET, "/remote/consumer-authorizations"),
+        ] {
+            assert_eq!(remote_core_route(&m, p), None, "{m} {p}");
+        }
+    }
 
     #[test]
     fn session_id_validation() {

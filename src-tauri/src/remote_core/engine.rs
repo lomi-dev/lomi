@@ -78,6 +78,20 @@ pub struct CoreState {
     pub degraded: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_id: Option<String>,
+    /// The verified pair the directory holds (pairing.md §3), with the partner Host key pinned.
+    pub pair: Option<PairView>,
+}
+
+/// `directory.snapshot` `pair` (the Host key itself stays in the core).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairView {
+    pub pair_id: String,
+    pub epoch: String,
+    pub check: Option<String>,
+    pub partner_name: Option<String>,
+    pub partner_kind: Option<String>,
+    pub host_id: Option<String>,
 }
 
 impl CoreState {
@@ -90,6 +104,7 @@ impl CoreState {
             fresh: false,
             degraded: false,
             account_id: None,
+            pair: None,
         }
     }
 }
@@ -169,6 +184,7 @@ enum Effect {
     Unchanged,
     Changed,
     Revoked,
+    PairRevoked,
 }
 
 /// The registered device identity a tunnel is made with (the seed travels apart).
@@ -229,10 +245,10 @@ pub struct Engine {
     tunnel_hosts: std::collections::HashMap<u32, String>,
     /// Host bundles of the session response and `inventory.changed` (the pin holds only the hash).
     bundles: BTreeMap<String, Value>,
-    /// Host key pins of the account whose directory was wiped last, for the next directory of
+    /// The verified pair of the account whose directory was wiped last, for the next directory of
     /// that account (audit H3-2): a logout must not give the server a new first contact. Kept in
     /// memory only; the sealed directory and its key are destroyed with the wipe.
-    kept_pins: Option<(String, Value)>,
+    kept_pair: Option<(String, Value)>,
     ids: Option<Ids>,
     expected_account: Option<String>,
     state: CoreState,
@@ -277,7 +293,7 @@ impl Engine {
             directories: Default::default(),
             tunnel_hosts: Default::default(),
             bundles: BTreeMap::new(),
-            kept_pins: None,
+            kept_pair: None,
             ids: None,
             expected_account: None,
             state: CoreState::idle(),
@@ -324,6 +340,7 @@ impl Engine {
                     Some("unchanged") => Ok(Effect::Unchanged),
                     Some("changed") => Ok(Effect::Changed),
                     Some("revoked") => Ok(Effect::Revoked),
+                    Some("pairRevoked") => Ok(Effect::PairRevoked),
                     _ => Err(()),
                 }),
         )
@@ -438,8 +455,8 @@ impl Engine {
         }
         if self.dir.is_none() {
             let mut args = json!({ "accountId": account, "deviceId": device });
-            if let Some((_, pins)) = self.kept_pins.as_ref().filter(|(kept, _)| *kept == account) {
-                args["pins"] = pins.clone();
+            if let Some((_, pair)) = self.kept_pair.as_ref().filter(|(kept, _)| *kept == account) {
+                args["pair"] = pair.clone();
             }
             let Ok(dir) = bridge::new_handle("directory.new", &args, &[]) else {
                 return Exchange::Final;
@@ -453,7 +470,7 @@ impl Engine {
         }
         match self.effect("directory.applySession", json!({}), body) {
             Some(Ok(Effect::Unchanged)) => {}
-            Some(Ok(Effect::Changed)) => out.push(Out::Persist),
+            Some(Ok(Effect::Changed | Effect::PairRevoked)) => out.push(Out::Persist),
             _ => {
                 // Revoked or a response that does not fit this directory: forget it.
                 self.wipe_into(Status::SignedOut, now, out);
@@ -501,7 +518,7 @@ impl Engine {
         } else {
             "link.start"
         };
-        self.run_link(op, args, &[], now, out);
+        let _ = self.run_link(op, args, &[], now, out);
     }
 
     // ---- link ----
@@ -782,7 +799,7 @@ impl Engine {
                 self.wipe_into(Status::SignedOut, now, out);
                 false
             }
-            Some(Ok(Effect::Changed)) => {
+            Some(Ok(Effect::Changed | Effect::PairRevoked)) => {
                 self.sync_hosts();
                 self.state.from_memory = false;
                 out.push(Out::Persist);
@@ -952,21 +969,50 @@ impl Engine {
         out
     }
 
-    /// The owner accepted the Host's new key after comparing `fingerprint`: the core pins the
-    /// pending value only if it equals it (else nothing changes).
-    pub fn accept_host_key(&mut self, host_id: &str, fingerprint: &str, now: Now) -> Vec<Out> {
+    /// Redeemer: verifies the `POST /remote/pair/redeem` 200 `body` against the code and this
+    /// device's key, pins the creator's Host key and returns the check value. `Err("PROOF")`
+    /// means the server holds a pair this device cannot verify (the caller deletes it).
+    pub fn apply_pair_redeem(
+        &mut self,
+        code: &str,
+        device_fp: [u8; 32],
+        body: &[u8],
+        now: Now,
+    ) -> (Result<String, String>, Vec<Out>) {
         let mut out = Vec::new();
-        let changed = self
-            .dir_json(
-                "directory.acceptHostKey",
-                json!({ "hostId": host_id, "fingerprint": fingerprint }),
-                &[],
-            )
-            .is_some_and(|v| v["changed"] == true);
-        if changed {
+        let args = json!({ "code": code, "deviceFingerprint": hex(&device_fp) });
+        let result = match self
+            .dir
+            .map(|d| bridge::json_call(d, "directory.applyPairRedeem", &args, body))
+        {
+            Some(Ok(v)) => v["check"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "PROOF".to_owned()),
+            Some(Err(_)) => Err("PROOF".to_owned()),
+            None => Err("REMOTE_NOT_READY".to_owned()),
+        };
+        if result.is_ok() {
             self.sync_hosts();
             out.push(Out::Persist);
         }
+        self.finish(now, &mut out);
+        (result, out)
+    }
+
+    /// Desktop Host verified the pair (`pair.changed`): hands its partner Host key to the core.
+    pub fn trust_pair(
+        &mut self,
+        pair_id: &str,
+        epoch: &str,
+        host_fp: Option<&str>,
+        check: Option<&str>,
+        now: Now,
+    ) -> Vec<Out> {
+        let mut out = Vec::new();
+        let args = json!({ "pairId": pair_id, "epoch": epoch, "hostFingerprint": host_fp, "check": check });
+        let effect = self.effect("directory.trustPair", args, &[]);
+        self.merge(effect, now, &mut out);
         self.finish(now, &mut out);
         out
     }
@@ -1035,10 +1081,10 @@ impl Engine {
         if let Some(dir) = self.dir.take() {
             let kept = bridge::json_call(dir, "directory.wipe", &json!({}), &[])
                 .ok()
-                .map(|v| v["pins"].clone())
-                .filter(|p| p.as_array().is_some_and(|a| !a.is_empty()));
-            if let (Some(pins), Some(ids)) = (kept, &self.ids) {
-                self.kept_pins = Some((ids.account.clone(), pins));
+                .map(|v| v["pair"].clone())
+                .filter(|p| !p.is_null());
+            if let (Some(pair), Some(ids)) = (kept, &self.ids) {
+                self.kept_pair = Some((ids.account.clone(), pair));
             }
             bridge::free(dir);
         }
@@ -1056,6 +1102,18 @@ impl Engine {
     fn sync_hosts(&mut self) {
         let snapshot = self.dir_json("directory.snapshot", json!({}), &[]);
         let text = |v: &Value| v.as_str().map(str::to_owned);
+        self.state.pair = snapshot
+            .as_ref()
+            .map(|s| &s["pair"])
+            .filter(|p| p.is_object())
+            .map(|p| PairView {
+                pair_id: text(&p["pairId"]).unwrap_or_default(),
+                epoch: text(&p["epoch"]).unwrap_or_default(),
+                check: text(&p["check"]),
+                partner_name: text(&p["partnerName"]),
+                partner_kind: text(&p["partnerKind"]),
+                host_id: text(&p["hostId"]),
+            });
         self.state.hosts = snapshot
             .as_ref()
             .and_then(|s| s["hosts"].as_array())
@@ -1154,6 +1212,22 @@ mod tests {
     const HOST: &str = "11111111-1111-4111-8111-111111111111";
     const WS: &str = "22222222-2222-4222-8222-222222222222";
     const EPOCH: &str = "33333333-3333-4333-8333-333333333333";
+    const PAIR: &str = "44444444-4444-4444-8444-444444444444";
+
+    fn host_fp() -> String {
+        "a".repeat(64)
+    }
+
+    /// An engine whose `acc-1` directory starts with a pair verified for `HOST`'s key.
+    fn paired(seed: u64) -> Engine {
+        let mut e = Engine::new(HASH, seed);
+        e.kept_pair = Some(("acc-1".into(), pair_json()));
+        e
+    }
+
+    fn pair_json() -> Value {
+        json!({ "pairId": PAIR, "epoch": "1", "hostFingerprint": host_fp(), "hostId": HOST })
+    }
 
     fn at(ms: u64) -> Now {
         Now {
@@ -1172,8 +1246,11 @@ mod tests {
             "account": { "id": account },
             "sessionExpiresAt": 9_000_000_000_000u64,
             "relay": { "token": TOKEN, "expiresAt": 1_000_000 + 300_000 },
+            "pair": { "pairId": PAIR, "epoch": "1", "you": 2,
+                      "partner": { "slot": 1, "kind": "host", "name": "woro-server" } },
             "hosts": [{ "hostId": HOST, "online": online, "accessEpoch": "1",
-                        "runtimeGeneration": "1", "workspaces": workspaces }],
+                        "runtimeGeneration": "1", "workspaces": workspaces,
+                        "hostFingerprint": host_fp() }],
             "device": { "state": "registered", "deviceId": device },
         }))
         .unwrap()
@@ -1207,7 +1284,7 @@ mod tests {
     fn new_dir(account: &str, device: &str) -> u32 {
         bridge::new_handle(
             "directory.new",
-            &json!({ "accountId": account, "deviceId": device }),
+            &json!({ "accountId": account, "deviceId": device, "pair": pair_json() }),
             &[],
         )
         .unwrap()
@@ -1226,13 +1303,15 @@ mod tests {
 
     /// Session answered, socket opened, READY received at `t`.
     fn connected(user: &str) -> Engine {
-        let mut e = Engine::new(HASH, 7);
+        connect(paired(7), user)
+    }
+
+    fn connect(mut e: Engine, user: &str) -> Engine {
         e.begin_exchange(at(0));
         let (exchange, out) =
             e.on_session(200, &session_body("acc-1", "dev-1", true), user, at(10));
         assert_eq!(exchange, Exchange::Done);
         assert!(has(&out, &Out::Connect));
-        assert!(has(&out, &Out::Persist));
         e.on_open(at(20));
         let out = e.on_message(&ready_frame(1_000_000 + 300_000), at(30));
         assert!(has(&out, &Out::Mark("link-ready", None)));
@@ -1250,7 +1329,7 @@ mod tests {
         )
         .unwrap();
 
-        let mut e = Engine::new(HASH, 1);
+        let mut e = paired(1);
         let ids = Ids {
             account: "acc-1".into(),
             device: "dev-1".into(),
@@ -1326,7 +1405,7 @@ mod tests {
         let mut e = connected("u1");
         // Expiry at wall 1_300_000 (mono 300_000): lead 60 s -> refresh asked at mono 240_000+.
         let at_lead = 300_000 - REFRESH_LEAD_MS;
-        assert_eq!(e.next_deadline().is_some(), true);
+        assert!(e.next_deadline().is_some());
         let mut now = 30;
         let mut asked = false;
         while now <= at_lead + 1_000 && !asked {
@@ -1363,7 +1442,7 @@ mod tests {
         );
         assert!(e.ids().is_none() && e.snapshot().is_none());
 
-        let mut e = Engine::new(HASH, 2);
+        let mut e = paired(2);
         let mut body: Value =
             serde_json::from_slice(&session_body("acc-1", "dev-1", true)).unwrap();
         body["device"] = json!({ "state": "revoked" });
@@ -1389,7 +1468,7 @@ mod tests {
 
     #[test]
     fn server_trouble_is_retried_and_other_refusals_are_final() {
-        let mut e = Engine::new(HASH, 3);
+        let mut e = paired(3);
         assert_eq!(e.on_session(503, b"", "u1", at(1)).0, Exchange::Retry);
         assert_eq!(e.on_session(429, b"", "u1", at(1)).0, Exchange::Retry);
         assert_eq!(e.on_session(404, b"", "u1", at(1)).0, Exchange::Final);
@@ -1411,7 +1490,7 @@ mod tests {
 
     #[test]
     fn expected_account_mismatch_keeps_nothing() {
-        let mut e = Engine::new(HASH, 4);
+        let mut e = paired(4);
         e.set_expected_account(Some("acc-9".into()));
         let (exchange, out) = e.on_session(200, &session_body("acc-1", "dev-1", true), "u1", at(1));
         assert_eq!(exchange, Exchange::Final);
@@ -1470,51 +1549,52 @@ mod tests {
         serde_json::to_vec(&body).unwrap()
     }
 
+    const CHECK: &str = "QS0TWNFM";
+
     #[test]
-    fn a_tunnel_is_refused_for_an_unpinned_or_changed_host_key_until_accepted() {
+    fn a_tunnel_is_refused_for_an_unpinned_or_changed_host_key() {
         let device = DeviceInfo {
             account: "acc-1".into(),
             bundle: json!({}),
             auth_epoch: 1,
         };
         let open = |e: &mut Engine| e.open_tunnel(HOST, "net", &device, &[], &[7; 32], at(100));
-        let mut e = connected("u1");
+        let mut e = connect(Engine::new(HASH, 9), "u1");
+        assert!(e.state().hosts.is_empty());
         assert_eq!(open(&mut e).unwrap_err(), "HOST_NOT_PINNED");
 
-        // First value pinned; another one from the server is a mismatch, never a new pin.
+        // The Host key comes from the pair the desktop Host verified, never from the server.
+        let out = e.trust_pair(PAIR, "1", Some(&"a".repeat(64)), Some(CHECK), at(40));
+        assert!(has(&out, &Out::Persist));
+        let pair = e.state().pair.clone().unwrap();
+        assert_eq!(pair.pair_id, PAIR);
+        assert_eq!(pair.check.as_deref(), Some(CHECK));
         e.on_session(200, &with_pin(Some(&"a".repeat(64))), "u1", at(50));
         assert!(!e.state().hosts[0].pin_mismatch);
+        assert_eq!(
+            e.state().pair.as_ref().unwrap().host_id.as_deref(),
+            Some(HOST)
+        );
+        // Pinned; what is missing is the Host bundle, not the pin.
+        assert_eq!(open(&mut e).unwrap_err(), "HOST_UNKNOWN");
+
+        // Another key from the server is a mismatch, never a new pin.
         e.on_session(200, &with_pin(Some(&"b".repeat(64))), "u1", at(60));
         assert!(e.state().hosts[0].pin_mismatch);
         assert_eq!(open(&mut e).unwrap_err(), "HOST_KEY_CHANGED");
-
-        // A stale or foreign fingerprint pins nothing.
-        let shown = "bbbb ".repeat(8);
-        let shown = shown.trim();
-        let out = e.accept_host_key(HOST, &"aaaa ".repeat(8), at(65));
-        assert!(!has(&out, &Out::Persist));
-        assert!(e.state().hosts[0].pin_mismatch);
-        assert_eq!(
-            e.state().hosts[0].pending_fingerprint.as_deref(),
-            Some(shown)
-        );
-        // The owner accepts the displayed one: the mismatch is gone and the directory is stored.
-        let out = e.accept_host_key(HOST, shown, at(70));
-        assert!(has(&out, &Out::Persist));
-        assert!(!e.state().hosts[0].pin_mismatch);
-        // Pinned now; what is missing is the Host bundle, not the pin.
-        assert_eq!(open(&mut e).unwrap_err(), "HOST_UNKNOWN");
     }
 
-    // Regression for audit H3-2: a logout keeps the Host pins, so the next session cannot pin
+    // Regression for audit H3-2: a logout keeps the pair, so the next session cannot pin
     // whatever key the server now reports.
     #[test]
-    fn a_host_key_pin_survives_a_logout_and_a_new_server_key_stays_pending() {
-        let mut e = connected("u1");
+    fn a_pair_survives_a_logout_and_a_new_server_key_stays_pending() {
+        let mut e = connect(Engine::new(HASH, 10), "u1");
+        e.trust_pair(PAIR, "1", Some(&"a".repeat(64)), None, at(40));
         e.on_session(200, &with_pin(Some(&"a".repeat(64))), "u1", at(50));
         assert!(!e.state().hosts[0].pin_mismatch);
         e.wipe(Status::SignedOut, at(60));
         assert!(e.state().hosts.is_empty());
+        assert!(e.state().pair.is_none());
 
         e.begin_exchange(at(70));
         e.on_session(200, &with_pin(Some(&"b".repeat(64))), "u1", at(80));
@@ -1522,6 +1602,19 @@ mod tests {
             e.state().hosts[0].pin_mismatch,
             "the old key is still pinned"
         );
+        assert_eq!(e.state().pair.as_ref().unwrap().pair_id, PAIR);
+    }
+
+    #[test]
+    fn a_pair_redeem_the_core_cannot_verify_changes_nothing() {
+        let mut e = connect(Engine::new(HASH, 11), "u1");
+        let (result, out) = e.apply_pair_redeem("K7Q4M2XD", [1; 32], b"{}", at(40));
+        assert_eq!(result.unwrap_err(), "PROOF");
+        assert!(!has(&out, &Out::Persist));
+        assert!(e.state().pair.is_none());
+        let mut idle = Engine::new(HASH, 8);
+        let (result, _) = idle.apply_pair_redeem("K7Q4M2XD", [1; 32], b"{}", at(0));
+        assert_eq!(result.unwrap_err(), "REMOTE_NOT_READY");
     }
 
     #[test]
@@ -1553,7 +1646,7 @@ mod tests {
 
     #[test]
     fn a_relay_that_rejects_the_link_is_retried_with_growing_delays() {
-        let mut e = Engine::new(HASH, 6);
+        let mut e = paired(6);
         let body = session_body("acc-1", "dev-1", true);
         let reject = frame::encode_frame(
             &Frame::ReadyErr {
@@ -1618,7 +1711,7 @@ mod tests {
             device: "dev-1".into(),
             user: "u1".into(),
         };
-        let mut e = Engine::new(HASH, 8);
+        let mut e = paired(8);
         e.set_expected_account(Some("ACC-9".into()));
         let out = e.load_cache(dir(), ids(), at(0));
         assert_eq!(out, vec![Out::WipeVault]);
@@ -1667,7 +1760,7 @@ mod tests {
 
     #[test]
     fn direct_records_keep_the_order_the_core_produced_them_in() {
-        let mut e = Engine::new(HASH, 20);
+        let mut e = paired(20);
         with_race(&mut e);
         let direct = |n: u8| {
             let mut b = DIRECT.to_be_bytes().to_vec();
@@ -1695,7 +1788,7 @@ mod tests {
 
     #[test]
     fn the_ui_sees_the_race_handle_the_path_and_the_winner_only() {
-        let mut e = Engine::new(HASH, 21);
+        let mut e = paired(21);
         with_race(&mut e);
         let mut out = Vec::new();
         e.event(
@@ -1737,7 +1830,7 @@ mod tests {
 
     #[test]
     fn a_lost_path_resumes_from_its_cursors_and_a_requested_close_forgets_them() {
-        let mut e = Engine::new(HASH, 22);
+        let mut e = paired(22);
         with_race(&mut e);
         let mut out = Vec::new();
         e.event(
