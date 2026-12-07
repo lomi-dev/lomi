@@ -430,18 +430,14 @@ mod tests {
                 "outgoing": access, "incoming": null,
                 "partnerDeviceFingerprint": null, "partnerHostFingerprint": null, "check": null,
                 "awaitingConfirm": false
-            },
-            "code": null
+            }
         }))
         .unwrap()
     }
 
     #[test]
     fn the_host_resumes_only_after_it_shared_to_the_partner() {
-        let unpaired = PairStatus {
-            pair: None,
-            code: None,
-        };
+        let unpaired = PairStatus { pair: None };
         for (status, resumed) in [
             (status(Some("view")), true),
             (status(None), false),

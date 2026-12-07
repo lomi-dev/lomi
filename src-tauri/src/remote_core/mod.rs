@@ -110,13 +110,13 @@ enum Cmd {
         bytes: Vec<u8>,
         reply: oneshot::Sender<Result<Option<u32>, String>>,
     },
-    /// Redeemer: verify the `POST /remote/pair/redeem` body and pin the creator's Host key.
-    PairRedeem {
-        code: zeroize::Zeroizing<String>,
-        device_fp: [u8; 32],
-        body: Vec<u8>,
-        reply: oneshot::Sender<Result<String, String>>,
+    /// Viewer: a new pairing code (`directory.pairCodeNew`), held by the core.
+    PairCodeNew {
+        device_fp: String,
+        reply: oneshot::Sender<Result<serde_json::Value, String>>,
     },
+    /// Wipes the held code; the reply says whether there was one.
+    PairCodeCancel(oneshot::Sender<bool>),
     /// The embedded Host verified a pair: hand its partner Host key to the core.
     TrustPair {
         pair_id: String,
@@ -269,6 +269,7 @@ impl RemoteCore {
         );
         let (tx, rx) = mpsc::unbounded_channel();
         let actor = Actor::new(
+            app.clone(),
             auth.clone(),
             Box::new(vault),
             Box::new(device),
@@ -309,6 +310,7 @@ fn keyring_service() -> String {
 }
 
 struct Actor {
+    app: tauri::AppHandle,
     auth: crate::auth::AuthController,
     engine: Engine,
     vault: std::sync::mpsc::Sender<VaultJob>,
@@ -340,6 +342,7 @@ struct Actor {
 
 impl Actor {
     fn new(
+        app: tauri::AppHandle,
         auth: crate::auth::AuthController,
         vault: Box<dyn Vault>,
         device: Box<dyn Vault_SecretStore>,
@@ -355,6 +358,7 @@ impl Actor {
         let worker_io = io_tx.clone();
         std::thread::spawn(move || vault_worker(vault, device, vault_rx, worker_io));
         Self {
+            app,
             auth,
             engine: Engine::new(hash, u64::from_le_bytes(seed)),
             vault: vault_tx,
@@ -550,17 +554,11 @@ impl Actor {
             Cmd::FirstHost(reply) => {
                 let _ = reply.send(self.engine.state().hosts.first().map(|h| h.id.clone()));
             }
-            Cmd::PairRedeem {
-                code,
-                device_fp,
-                body,
-                reply,
-            } => {
-                let (result, outs) =
-                    self.engine
-                        .apply_pair_redeem(&code, device_fp, &body, self.now());
-                self.apply(outs);
-                let _ = reply.send(result);
+            Cmd::PairCodeNew { device_fp, reply } => {
+                let _ = reply.send(self.engine.pair_code_new(&device_fp, self.now()));
+            }
+            Cmd::PairCodeCancel(reply) => {
+                let _ = reply.send(self.engine.pair_code_cancel());
             }
             Cmd::TrustPair {
                 pair_id,
@@ -883,6 +881,9 @@ impl Actor {
                             self.apply(outs);
                         }
                     }
+                }
+                Out::PairCreated(result) => {
+                    pairing::on_pair_created(&self.app, &self.auth, result);
                 }
                 Out::State(state) => self.broadcast(CoreEvent::State { state }),
                 Out::Mark(name, detail) => self.broadcast(CoreEvent::Mark {

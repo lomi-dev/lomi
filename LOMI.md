@@ -83,6 +83,14 @@ or acronym.
   of a workspace waiting for approval is dimmed behind an Authenticate card
   whose dialog shows the code. Debug builds can log a tunnel run with
   `LOMI_TUNNEL_PROBE_FILE`.
+- Settings → Remote pairs two devices with a typed code only (no QR code, link
+  or deep link). "Connect a device" (viewer) shows a code the core made
+  (`remote_pair_code_new`, `directory.pairCodeNew`); the actor applies the
+  relay's `pair.created` with `directory.applyPairCreated`, emits
+  `remote-pair-created` and hands the keys to the own Host with `pair.trust`.
+  "I have a code" (sharer) redeems it on the embedded Host with a
+  View/Work/Full preset (`remote_pair_redeem` → `pair.redeem`) and waits for
+  "Codes match".
 - Plain CSS defines the interface and theme in `src/styles.css`.
 - `src/model.ts` owns the persisted layout and pure layout transformations.
   Workspace tabs are terminals with pane layouts, file editors with project-relative
