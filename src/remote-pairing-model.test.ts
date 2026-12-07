@@ -311,6 +311,8 @@ test("kind labels, names and errors", () => {
   assert.equal(cleanDeviceName("a".repeat(41)), null);
   assert.equal(cleanDeviceName("a".repeat(40)), "a".repeat(40));
   assert.equal(cleanDeviceName("a\u0007b"), null);
+  for (const bad of ["a\u202Eb", "a\u200Bb", "a\u2028b", "a\u2029b", "a\uD800b"])
+    assert.equal(cleanDeviceName(bad), null, bad);
   assert.equal(errorCode("PAIR_EXISTS"), "PAIR_EXISTS");
   assert.equal(errorCode(new Error("x REMOTE_NOT_READY")), "REMOTE_NOT_READY");
   assert.equal(errorCode("boom"), "");

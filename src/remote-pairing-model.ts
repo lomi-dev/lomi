@@ -191,7 +191,7 @@ export const codeExpired = (expiresAt: string | number, now: number) =>
 export function cleanDeviceName(name: string): string | null {
   const trimmed = name.trim();
   const length = [...trimmed].length;
-  return length >= 1 && length <= 40 && !/\p{Cc}/u.test(trimmed)
+  return length >= 1 && length <= 40 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u.test(trimmed)
     ? trimmed
     : null;
 }
