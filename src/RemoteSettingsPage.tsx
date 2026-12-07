@@ -364,11 +364,18 @@ export default function RemoteSettingsPage({
       {state.kind === "signed-out" && (
         <SettingsNotice>{t("Sign in to connect devices.")}</SettingsNotice>
       )}
-      {state.kind === "loading" && !error && (
-        <p className="settings-help" role="status">
-          {t("Loading…")}
-        </p>
+      {state.kind === "loading" && coreStatus === "update-required" && (
+        <SettingsNotice>
+          {t("Update Lomi to use remote access.")}
+        </SettingsNotice>
       )}
+      {state.kind === "loading" &&
+        !error &&
+        coreStatus !== "update-required" && (
+          <p className="settings-help" role="status">
+            {t("Loading…")}
+          </p>
+        )}
       {state.kind === "none" && (
         <SettingsSection
           title={t("Connect a device")}

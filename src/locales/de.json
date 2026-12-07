@@ -2706,5 +2706,6 @@
   "The code did not match; try again": "Der Code stimmte nicht überein; versuche es erneut",
   "This computer is offline or not confirmed in the browser yet. Try again later.": "Dieser Computer ist offline oder noch nicht im Browser bestätigt. Versuche es später erneut.",
   "The other device reported different codes. Nothing was shared.": "Das andere Gerät hat abweichende Codes gemeldet. Es wurde nichts freigegeben.",
-  "Something went wrong on this computer. Try again.": "Auf diesem Computer ist ein Fehler aufgetreten. Versuche es erneut."
+  "Something went wrong on this computer. Try again.": "Auf diesem Computer ist ein Fehler aufgetreten. Versuche es erneut.",
+  "Update Lomi to use remote access.": "Aktualisiere Lomi, um den Fernzugriff zu nutzen."
 }
