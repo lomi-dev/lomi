@@ -2677,12 +2677,8 @@
   "Confirm this computer in the browser": "Bestätige diesen Computer im Browser",
   "Code to confirm in the browser": "Code zur Bestätigung im Browser",
   "When you have confirmed it, continue.": "Fahre fort, wenn du bestätigt hast.",
-  "Enter this code on the other device, or scan the QR code.": "Gib diesen Code auf dem anderen Gerät ein oder scanne den QR-Code.",
-  "QR code": "QR-Code",
-  "Copy link": "Link kopieren",
   "Expires in {time}": "Läuft ab in {time}",
   "The code expired": "Der Code ist abgelaufen",
-  "Create code": "Code erstellen",
   "New code": "Neuer Code",
   "Enter the code shown on the other device.": "Gib den Code ein, der auf dem anderen Gerät angezeigt wird.",
   "Connect": "Verbinden",
@@ -2694,10 +2690,7 @@
   "Phone": "Handy",
   "That code is not valid or has expired.": "Dieser Code ist ungültig oder abgelaufen.",
   "This account already has a connection.": "Dieses Konto hat bereits eine Verbindung.",
-  "This code cannot be used on this device.": "Dieser Code kann auf diesem Gerät nicht verwendet werden.",
   "Too many attempts. Try again later.": "Zu viele Versuche. Versuche es später erneut.",
-  "The code did not match. Check it and try again.": "Der Code stimmt nicht überein. Prüfe ihn und versuche es erneut.",
-  "This computer is not confirmed in the browser yet.": "Dieser Computer ist im Browser noch nicht bestätigt.",
   "Disconnected from {device}": "Verbindung zu {device} getrennt",
   "{device} opened {name}": "{device} hat {name} geöffnet",
   "Open on {device}…": "Auf {device} öffnen…",
@@ -2709,5 +2702,7 @@
   "Codes differ": "Codes unterscheiden sich",
   "Confirm connection": "Verbindung bestätigen",
   "Waiting for confirmation on {name}": "Warten auf Bestätigung auf {name}",
-  "The connection was cancelled.": "Die Verbindung wurde abgebrochen."
+  "Enter this code on the other computer, under I have a code.": "Gib diesen Code auf dem anderen Computer unter „Ich habe einen Code“ ein.",
+  "The code did not match; try again": "Der Code stimmte nicht überein; versuche es erneut",
+  "This computer is offline or not confirmed in the browser yet. Try again later.": "Dieser Computer ist offline oder noch nicht im Browser bestätigt. Versuche es später erneut."
 }

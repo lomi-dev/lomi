@@ -2710,12 +2710,8 @@
   "Confirm this computer in the browser": "Confirma este equipo en el navegador",
   "Code to confirm in the browser": "Código para confirmar en el navegador",
   "When you have confirmed it, continue.": "Cuando lo hayas confirmado, continúa.",
-  "Enter this code on the other device, or scan the QR code.": "Introduce este código en el otro dispositivo o escanea el código QR.",
-  "QR code": "Código QR",
-  "Copy link": "Copiar enlace",
   "Expires in {time}": "Caduca en {time}",
   "The code expired": "El código caducó",
-  "Create code": "Crear código",
   "New code": "Código nuevo",
   "Enter the code shown on the other device.": "Introduce el código que muestra el otro dispositivo.",
   "Connect": "Conectar",
@@ -2727,10 +2723,7 @@
   "Phone": "Teléfono",
   "That code is not valid or has expired.": "Este código no es válido o ha caducado.",
   "This account already has a connection.": "Esta cuenta ya tiene una conexión.",
-  "This code cannot be used on this device.": "Este código no se puede usar en este dispositivo.",
   "Too many attempts. Try again later.": "Demasiados intentos. Inténtalo más tarde.",
-  "The code did not match. Check it and try again.": "El código no coincide. Compruébalo e inténtalo de nuevo.",
-  "This computer is not confirmed in the browser yet.": "Este equipo aún no está confirmado en el navegador.",
   "Disconnected from {device}": "Desconectado de {device}",
   "{device} opened {name}": "{device} abrió {name}",
   "Open on {device}…": "Abrir en {device}…",
@@ -2742,5 +2735,7 @@
   "Codes differ": "Los códigos difieren",
   "Confirm connection": "Confirmar conexión",
   "Waiting for confirmation on {name}": "Esperando confirmación en {name}",
-  "The connection was cancelled.": "La conexión se canceló."
+  "Enter this code on the other computer, under I have a code.": "Introduce este código en el otro ordenador, en «Tengo un código».",
+  "The code did not match; try again": "El código no coincide; inténtalo de nuevo",
+  "This computer is offline or not confirmed in the browser yet. Try again later.": "Este ordenador está sin conexión o aún no está confirmado en el navegador. Inténtalo más tarde."
 }

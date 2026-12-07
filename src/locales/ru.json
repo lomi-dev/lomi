@@ -2745,12 +2745,8 @@
   "Confirm this computer in the browser": "Подтвердите этот компьютер в браузере",
   "Code to confirm in the browser": "Код для подтверждения в браузере",
   "When you have confirmed it, continue.": "Когда подтвердите, продолжайте.",
-  "Enter this code on the other device, or scan the QR code.": "Введите этот код на другом устройстве или отсканируйте QR-код.",
-  "QR code": "QR-код",
-  "Copy link": "Копировать ссылку",
   "Expires in {time}": "Истекает через {time}",
   "The code expired": "Срок действия кода истёк",
-  "Create code": "Создать код",
   "New code": "Новый код",
   "Enter the code shown on the other device.": "Введите код, показанный на другом устройстве.",
   "Connect": "Подключить",
@@ -2762,10 +2758,7 @@
   "Phone": "Телефон",
   "That code is not valid or has expired.": "Этот код недействителен или истёк.",
   "This account already has a connection.": "У этой учётной записи уже есть соединение.",
-  "This code cannot be used on this device.": "Этот код нельзя использовать на этом устройстве.",
   "Too many attempts. Try again later.": "Слишком много попыток. Повторите позже.",
-  "The code did not match. Check it and try again.": "Код не совпал. Проверьте его и повторите.",
-  "This computer is not confirmed in the browser yet.": "Этот компьютер ещё не подтверждён в браузере.",
   "Disconnected from {device}": "Отключено от {device}",
   "{device} opened {name}": "{device} открыл(а) {name}",
   "Open on {device}…": "Открыть на {device}…",
@@ -2777,5 +2770,7 @@
   "Codes differ": "Коды различаются",
   "Confirm connection": "Подтвердить подключение",
   "Waiting for confirmation on {name}": "Ожидание подтверждения на {name}",
-  "The connection was cancelled.": "Подключение отменено."
+  "Enter this code on the other computer, under I have a code.": "Введите этот код на другом компьютере в разделе «У меня есть код».",
+  "The code did not match; try again": "Код не совпал; попробуйте ещё раз",
+  "This computer is offline or not confirmed in the browser yet. Try again later.": "Этот компьютер не в сети или ещё не подтверждён в браузере. Повторите попытку позже."
 }

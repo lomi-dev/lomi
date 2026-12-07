@@ -1,24 +1,27 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { errorMessage } from "./api";
 import { CodeDisplay, CodeInput } from "./CodeInput";
-import { Check, Copy } from "./icons";
+import { Check } from "./icons";
 import { t, useT } from "./i18n";
 import {
   CODE_LENGTH,
-  connectStepOnStatus,
+  canRedeem,
+  connectStepOnCreated,
+  connectStepOnTick,
   errorCode,
   errorKey,
-  extractCode,
-  formatCode,
   formatCountdown,
   presetAccess,
+  redeemedStep,
+  typedCode,
   type ConnectStep,
+  type RedeemStep,
 } from "./remote-pairing-model";
 import {
-  onPairChanged,
+  onPairCreated,
   remotePairCodeCancel,
-  remotePairCodeCreate,
+  remotePairCodeNew,
   remotePairConfirm,
   remotePairRedeem,
   remotePairUnpair,
@@ -31,37 +34,204 @@ const errorText = (cause: unknown) => {
   return key ? t(key) : errorMessage(cause);
 };
 
+type Preset = "view" | "work" | "full";
+
+/** "Connected: me ↔ partner" and the security code both devices must show. */
 function Done({
-  step,
+  check,
+  partnerName,
   me,
 }: {
-  step: ConnectStep & { step: "paired" };
+  check: string;
+  partnerName: string;
   me: string;
 }) {
   return (
-    <div className="dialog-content" role="status">
-      <p>
+    <>
+      <p role="status">
         <Check size={14} aria-hidden="true" />{" "}
-        {t("Connected: {me} ↔ {partner}", {
-          me,
-          partner: step.partnerName,
-        })}
+        {t("Connected: {me} ↔ {partner}", { me, partner: partnerName })}
       </p>
       <p>{t("Security code")}</p>
       <CodeDisplay
-        code={step.check.replace("-", "")}
+        code={check.replace("-", "")}
         label={t("Security code")}
         length={CODE_LENGTH}
       />
       <p className="settings-help">
         {t("Check that this code is the same on both devices.")}
       </p>
-    </div>
+    </>
   );
 }
 
-/** Creates a pairing code (Host side) and waits until the other device redeems it. */
+/** Viewer: shows a code until the sharing computer redeems it, then the security code. */
 export function ConnectDialog({
+  name,
+  onClose,
+}: {
+  name: string;
+  onClose: () => void;
+}) {
+  useT();
+  const [step, setStep] = useState<ConnectStep>({ step: "creating" });
+  const [now, setNow] = useState(Date.now());
+
+  const create = async () => {
+    setStep({ step: "creating" });
+    try {
+      const shown = await remotePairCodeNew(name);
+      // The relay's answer may already have moved the dialog on.
+      setStep((s) => (s.step === "creating" ? { step: "code", ...shown } : s));
+    } catch (cause) {
+      setStep({ step: "error", message: errorText(cause) });
+    }
+  };
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void create();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let alive = true;
+    void onPairCreated((created) =>
+      setStep((current) => connectStepOnCreated(current, created)),
+    ).then((unlisten) => (alive ? (stop = unlisten) : unlisten()));
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, []);
+
+  const shown = step.step === "code";
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      setStep((s) => connectStepOnTick(s, current));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [shown]);
+
+  const close = () => {
+    if (step.step === "code" || step.step === "creating")
+      void remotePairCodeCancel().catch(() => {});
+    onClose();
+  };
+
+  // "Codes differ" disconnects; "Codes match" is only this device's acknowledgement.
+  const differ = async () => {
+    try {
+      await remotePairUnpair();
+      onClose();
+    } catch (cause) {
+      setStep({ step: "error", message: errorText(cause) });
+    }
+  };
+
+  return (
+    <Modal
+      title={t("Connect a device")}
+      className="remote-sharing-dialog device-approval-dialog"
+      onClose={close}
+    >
+      <div
+        className="dialog-form dialog-layout"
+        aria-busy={step.step === "creating"}
+      >
+        <div className="dialog-content">
+          {step.step === "creating" && (
+            <p role="status">{t("Creating the code…")}</p>
+          )}
+          {step.step === "code" && (
+            <>
+              <p>
+                {t(
+                  "Enter this code on the other computer, under I have a code.",
+                )}
+              </p>
+              <CodeDisplay
+                code={step.display.replace("-", "")}
+                label={t("Pairing code")}
+                length={CODE_LENGTH}
+              />
+              <p className="settings-help" role="timer">
+                {t("Expires in {time}", {
+                  time: formatCountdown(step.expiresAt, now),
+                })}
+              </p>
+            </>
+          )}
+          {step.step === "expired" && (
+            <p role="alert">{t("The code expired")}</p>
+          )}
+          {step.step === "mismatch" && (
+            <p role="alert">{t("The code did not match; try again")}</p>
+          )}
+          {step.step === "paired" && (
+            <>
+              <Done
+                check={step.check}
+                partnerName={step.partnerName}
+                me={name}
+              />
+              <p className="settings-help">
+                {t("Waiting for confirmation on {name}", {
+                  name: step.partnerName,
+                })}
+              </p>
+            </>
+          )}
+          {step.step === "error" && <p role="alert">{step.message}</p>}
+        </div>
+        <div className="dialog-actions">
+          {step.step === "paired" ? (
+            <>
+              <button
+                type="button"
+                className="button"
+                onClick={() => void differ()}
+              >
+                {t("Codes differ")}
+              </button>
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={onClose}
+              >
+                {t("Codes match")}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="button" onClick={close}>
+              {t("Cancel")}
+            </button>
+          )}
+          {(step.step === "expired" ||
+            step.step === "mismatch" ||
+            step.step === "error") && (
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => void create()}
+            >
+              {t("New code")}
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Sharer: types the viewer's code, chooses the access and connects. */
+export function RedeemDialog({
   name,
   accountId,
   onClose,
@@ -71,43 +241,23 @@ export function ConnectDialog({
   onClose: () => void;
 }) {
   useT();
-  const [preset, setPreset] = useState<"view" | "work" | "full">("work");
-  const [step, setStep] = useState<ConnectStep>({ step: "choose" });
-  const [now, setNow] = useState(Date.now());
-  const [copied, setCopied] = useState(false);
+  const [code, setCode] = useState("");
+  const [preset, setPreset] = useState<Preset>("work");
+  const [step, setStep] = useState<RedeemStep>({ step: "form" });
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    let stop: (() => void) | undefined;
-    let alive = true;
-    void onPairChanged((status) =>
-      setStep((current) => connectStepOnStatus(current, status, Date.now())),
-    ).then((unlisten) => (alive ? (stop = unlisten) : unlisten()));
-    return () => {
-      alive = false;
-      stop?.();
-    };
-  }, []);
-
-  const expiresAt = step.step === "code" ? step.created.code.expiresAt : null;
-  useEffect(() => {
-    if (!expiresAt) return;
-    const timer = setInterval(() => {
-      const current = Date.now();
-      setNow(current);
-      if (current >= Number(expiresAt))
-        setStep((s) => (s.step === "code" ? { step: "expired" } : s));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [expiresAt]);
-
-  const create = async () => {
-    setStep({ step: "creating" });
-    setNow(Date.now());
+  const redeem = () => remotePairRedeem(code, presetAccess(preset), name);
+  const finish = (status: Awaited<ReturnType<typeof redeem>>) => {
+    const paired = redeemedStep(status);
+    if (paired) setStep(paired);
+    else throw new Error("INVALID_ARGUMENT");
+  };
+  const connect = async () => {
+    if (step.step === "busy" || !canRedeem(code)) return;
+    setStep({ step: "busy" });
+    setError("");
     try {
-      setStep({
-        step: "code",
-        created: await remotePairCodeCreate(presetAccess(preset), name),
-      });
+      finish(await redeem());
     } catch (cause) {
       if (errorCode(cause) === "HOST_UNAVAILABLE" && accountId) {
         try {
@@ -124,46 +274,37 @@ export function ConnectDialog({
           for (let attempt = 0; attempt < 4; attempt++) {
             await new Promise((resolve) => setTimeout(resolve, 1500));
             try {
-              setStep({
-                step: "code",
-                created: await remotePairCodeCreate(presetAccess(preset), name),
-              });
+              finish(await redeem());
               return;
             } catch (retry) {
               if (errorCode(retry) !== "HOST_UNAVAILABLE") {
-                setStep({ step: "error", message: errorText(retry) });
+                setError(errorText(retry));
+                setStep({ step: "form" });
                 return;
               }
             }
           }
         } catch (signIn) {
-          setStep({ step: "error", message: errorText(signIn) });
+          setError(errorText(signIn));
+          setStep({ step: "form" });
           return;
         }
       }
-      setStep({ step: "error", message: errorText(cause) });
+      setError(errorText(cause));
+      setStep({ step: "form" });
     }
   };
 
-  // "Codes match" grants the access on this computer; "Codes differ" disconnects.
+  // "Codes match" grants the chosen access on this computer; "Codes differ" disconnects.
   const decide = async (match: boolean) => {
-    if (step.step !== "paired" || !step.pairId) return;
+    if (step.step !== "paired") return;
     try {
-      if (match) {
-        await remotePairConfirm(step.pairId);
-        setStep({ ...step, pairId: undefined });
-      } else {
-        await remotePairUnpair();
-        onClose();
-      }
+      if (match) await remotePairConfirm(step.pairId);
+      else await remotePairUnpair();
+      onClose();
     } catch (cause) {
-      setStep({ step: "error", message: errorText(cause) });
+      setError(errorText(cause));
     }
-  };
-
-  const close = () => {
-    if (step.step === "code") void remotePairCodeCancel().catch(() => {});
-    onClose();
   };
 
   const presets = [
@@ -171,132 +312,84 @@ export function ConnectDialog({
     ["work", t("Work")],
     ["full", t("Full")],
   ] as const;
+  const busy = step.step === "busy";
   return (
     <Modal
-      title={t("Connect a device")}
+      title={t("I have a code")}
       className="remote-sharing-dialog device-approval-dialog"
-      onClose={close}
+      onClose={onClose}
     >
-      <div
-        className="dialog-form dialog-layout"
-        aria-busy={step.step === "creating"}
-      >
-        {step.step === "choose" && (
-          <div className="dialog-content">
-            <p>{t("What can the other device do on this computer?")}</p>
-            <div className="pair-presets" role="group" aria-label={t("Access")}>
-              {presets.map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`button${preset === id ? " button-primary" : ""}`}
-                  aria-pressed={preset === id}
-                  onClick={() => setPreset(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="settings-help">
-              {preset === "view"
-                ? t("View: see terminals, chats, files and Git.")
-                : preset === "work"
-                  ? t("Work: also type, edit files and send chat messages.")
-                  : t(
-                      "Full: everything, including Git push and agent permissions.",
-                    )}
-            </p>
-          </div>
-        )}
-        {step.step === "creating" && (
-          <div className="dialog-content">
-            <p role="status">{t("Creating the code…")}</p>
-          </div>
-        )}
-        {step.step === "signin" && (
-          <div className="dialog-content">
-            <p>{t("Confirm this computer in the browser")}</p>
-            <CodeDisplay
-              code={step.userCode.replace(/[^A-Za-z0-9]/g, "")}
-              label={t("Code to confirm in the browser")}
-              length={Math.min(
-                8,
-                step.userCode.replace(/[^A-Za-z0-9]/g, "").length,
-              )}
-            />
-            <p className="settings-help">
-              {t("When you have confirmed it, continue.")}
-            </p>
-          </div>
-        )}
-        {step.step === "code" && (
-          <div className="dialog-content">
-            <p>
-              {t("Enter this code on the other device, or scan the QR code.")}
-            </p>
-            <CodeDisplay
-              code={step.created.code.code}
-              label={t("Pairing code")}
-              length={CODE_LENGTH}
-            />
-            <svg
-              className="pair-qr"
-              viewBox={`0 0 ${step.created.qr.size} ${step.created.qr.size}`}
-              role="img"
-              aria-label={t("QR code")}
-              shapeRendering="crispEdges"
-            >
-              <rect
-                x="0"
-                y="0"
-                width={step.created.qr.size}
-                height={step.created.qr.size}
-                fill="#fff"
+      <div className="dialog-form dialog-layout" aria-busy={busy}>
+        <div className="dialog-content">
+          {(step.step === "form" || step.step === "busy") && (
+            <>
+              <p>{t("Enter the code shown on the other device.")}</p>
+              <CodeInput
+                label={t("Pairing code")}
+                length={CODE_LENGTH}
+                normalize={typedCode}
+                value={code}
+                disabled={busy}
+                invalid={!!error}
+                autoFocus
+                onChange={(value) => {
+                  setCode(value);
+                  if (value) setError("");
+                }}
               />
-              <path d={step.created.qr.path} fill="#000" />
-            </svg>
-            <div className="pair-link">
-              <code>{step.created.link}</code>
-              <button
-                type="button"
-                className="icon-button"
-                title={t("Copy link")}
-                aria-label={t("Copy link")}
-                onClick={() =>
-                  void navigator.clipboard
-                    .writeText(step.created.link)
-                    .then(() => setCopied(true))
-                    .catch(() => {})
-                }
+              <p>{t("What can the other device do on this computer?")}</p>
+              <div
+                className="pair-presets"
+                role="group"
+                aria-label={t("Access")}
               >
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-              </button>
-            </div>
-            <p className="settings-help" role="timer">
-              {t("Expires in {time}", {
-                time: formatCountdown(step.created.code.expiresAt, now),
-              })}
-            </p>
-          </div>
-        )}
-        {step.step === "expired" && (
-          <div className="dialog-content">
-            <p role="alert">{t("The code expired")}</p>
-          </div>
-        )}
-        {step.step === "paired" && <Done step={step} me={name} />}
-        {step.step === "dissolved" && (
-          <div className="dialog-content">
-            <p role="alert">{t("The connection was cancelled.")}</p>
-          </div>
-        )}
-        {step.step === "error" && (
-          <div className="dialog-content">
-            <p role="alert">{step.message}</p>
-          </div>
-        )}
+                {presets.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`button${preset === id ? " button-primary" : ""}`}
+                    aria-pressed={preset === id}
+                    disabled={busy}
+                    onClick={() => setPreset(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="settings-help">
+                {preset === "view"
+                  ? t("View: see terminals, chats, files and Git.")
+                  : preset === "work"
+                    ? t("Work: also type, edit files and send chat messages.")
+                    : t(
+                        "Full: everything, including Git push and agent permissions.",
+                      )}
+              </p>
+            </>
+          )}
+          {step.step === "signin" && (
+            <>
+              <p>{t("Confirm this computer in the browser")}</p>
+              <CodeDisplay
+                code={step.userCode.replace(/[^A-Za-z0-9]/g, "")}
+                label={t("Code to confirm in the browser")}
+                length={Math.min(
+                  8,
+                  step.userCode.replace(/[^A-Za-z0-9]/g, "").length,
+                )}
+              />
+              <p className="settings-help">
+                {t("When you have confirmed it, continue.")}
+              </p>
+            </>
+          )}
+          {step.step === "paired" && (
+            <Done check={step.check} partnerName={step.partnerName} me={name} />
+          )}
+          {error && <p role="alert">{error}</p>}
+        </div>
         <div className="dialog-actions">
-          {step.step === "paired" && step.pairId ? (
+          {step.step === "paired" ? (
             <>
               <button
                 type="button"
@@ -314,121 +407,19 @@ export function ConnectDialog({
               </button>
             </>
           ) : (
-            <button type="button" className="button" onClick={close}>
-              {step.step === "paired" || step.step === "dissolved"
-                ? t("Close")
-                : t("Cancel")}
-            </button>
-          )}
-          {(step.step === "choose" || step.step === "error") && (
-            <button
-              type="button"
-              className="button button-primary"
-              onClick={() => void create()}
-            >
-              {t("Create code")}
-            </button>
-          )}
-          {step.step === "signin" && (
-            <button
-              type="button"
-              className="button button-primary"
-              onClick={() => void create()}
-            >
-              {t("Continue")}
-            </button>
-          )}
-          {step.step === "expired" && (
-            <button
-              type="button"
-              className="button button-primary"
-              onClick={() => void create()}
-            >
-              {t("New code")}
-            </button>
-          )}
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-/** Redeems a code (or link) from another device. */
-export function RedeemDialog({
-  name,
-  initialCode,
-  onClose,
-}: {
-  name: string;
-  initialCode: string;
-  onClose: () => void;
-}) {
-  useT();
-  const [code, setCode] = useState(extractCode(initialCode));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [done, setDone] = useState<{ check: string; partnerName: string }>();
-  const redeem = async (value = code) => {
-    if (busy || value.length !== CODE_LENGTH) return;
-    setBusy(true);
-    setError("");
-    try {
-      setDone(await remotePairRedeem(value, name));
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal
-      title={t("I have a code")}
-      className="remote-sharing-dialog device-approval-dialog"
-      onClose={onClose}
-    >
-      <div className="dialog-form dialog-layout" aria-busy={busy}>
-        {done ? (
-          <Done
-            step={{
-              step: "paired",
-              check: formatCode(done.check),
-              partnerName: done.partnerName,
-            }}
-            me={name}
-          />
-        ) : (
-          <div className="dialog-content">
-            <p>{t("Enter the code shown on the other device.")}</p>
-            <CodeInput
-              label={t("Pairing code")}
-              length={CODE_LENGTH}
-              normalize={extractCode}
-              value={code}
-              disabled={busy}
-              invalid={!!error}
-              autoFocus
-              onChange={(value) => {
-                setCode(value);
-                if (value) setError("");
-              }}
-              onComplete={(value) => void redeem(value)}
-            />
-            {error && <p role="alert">{error}</p>}
-          </div>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="button" onClick={onClose}>
-            {done ? t("Close") : t("Cancel")}
-          </button>
-          {!done && (
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={busy || code.length !== CODE_LENGTH}
-              onClick={() => void redeem()}
-            >
-              {t("Connect")}
-            </button>
+            <>
+              <button type="button" className="button" onClick={onClose}>
+                {t("Cancel")}
+              </button>
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={busy || (step.step === "form" && !canRedeem(code))}
+                onClick={() => void connect()}
+              >
+                {step.step === "signin" ? t("Continue") : t("Connect")}
+              </button>
+            </>
           )}
         </div>
       </div>

@@ -2710,12 +2710,8 @@
   "Confirm this computer in the browser": "Conferma questo computer nel browser",
   "Code to confirm in the browser": "Codice da confermare nel browser",
   "When you have confirmed it, continue.": "Dopo la conferma, continua.",
-  "Enter this code on the other device, or scan the QR code.": "Inserisci questo codice sull’altro dispositivo o scansiona il codice QR.",
-  "QR code": "Codice QR",
-  "Copy link": "Copia link",
   "Expires in {time}": "Scade tra {time}",
   "The code expired": "Il codice è scaduto",
-  "Create code": "Crea codice",
   "New code": "Nuovo codice",
   "Enter the code shown on the other device.": "Inserisci il codice mostrato sull’altro dispositivo.",
   "Connect": "Collega",
@@ -2727,10 +2723,7 @@
   "Phone": "Telefono",
   "That code is not valid or has expired.": "Questo codice non è valido o è scaduto.",
   "This account already has a connection.": "Questo account ha già una connessione.",
-  "This code cannot be used on this device.": "Questo codice non può essere usato su questo dispositivo.",
   "Too many attempts. Try again later.": "Troppi tentativi. Riprova più tardi.",
-  "The code did not match. Check it and try again.": "Il codice non corrisponde. Controllalo e riprova.",
-  "This computer is not confirmed in the browser yet.": "Questo computer non è ancora confermato nel browser.",
   "Disconnected from {device}": "Disconnesso da {device}",
   "{device} opened {name}": "{device} ha aperto {name}",
   "Open on {device}…": "Apri su {device}…",
@@ -2742,5 +2735,7 @@
   "Codes differ": "I codici sono diversi",
   "Confirm connection": "Conferma connessione",
   "Waiting for confirmation on {name}": "In attesa di conferma su {name}",
-  "The connection was cancelled.": "La connessione è stata annullata."
+  "Enter this code on the other computer, under I have a code.": "Inserisci questo codice sull’altro computer, in «Ho un codice».",
+  "The code did not match; try again": "Il codice non corrisponde; riprova",
+  "This computer is offline or not confirmed in the browser yet. Try again later.": "Questo computer è offline o non è ancora confermato nel browser. Riprova più tardi."
 }
