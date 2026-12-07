@@ -117,6 +117,23 @@ export function ConnectDialog({
             setStep({ step: "signin", ...presentation });
             return;
           }
+          // Already signed in: a Host started by this call serves pairing only after its
+          // first heartbeat, so try a few more times before reporting it unavailable.
+          for (let attempt = 0; attempt < 4; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            try {
+              setStep({
+                step: "code",
+                created: await remotePairCodeCreate(presetAccess(preset), name),
+              });
+              return;
+            } catch (retry) {
+              if (errorCode(retry) !== "HOST_UNAVAILABLE") {
+                setStep({ step: "error", message: errorText(retry) });
+                return;
+              }
+            }
+          }
         } catch (signIn) {
           setStep({ step: "error", message: errorText(signIn) });
           return;
