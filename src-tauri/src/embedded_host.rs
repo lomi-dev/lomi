@@ -69,6 +69,30 @@ impl EmbeddedHost {
         }
     }
 
+    /// Gives the next account a new Host: a Host identity is pinned to one account forever.
+    /// Stops the Host and retires its profile and resume marker; the next `ensure` makes a
+    /// new identity. shortcut: the old profile's key-encryption key stays in the OS keychain
+    /// (no lomi_host API deletes it), remove it there if the orphan matters.
+    pub(crate) fn reset(&self, app: &AppHandle) -> Result<(), String> {
+        self.stop(app);
+        let data = app
+            .path()
+            .app_data_dir()
+            .map_err(|_| "App data is unavailable.")?;
+        let dir = data.join("host");
+        match std::fs::symlink_metadata(&dir) {
+            Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&dir),
+            Ok(_) => return Err("The Host profile is not a directory.".into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+        .map_err(|error| error.to_string())?;
+        match std::fs::remove_file(marker_path(app)?) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        }
+    }
+
     /// Starts the Host on first use (or after it failed) and returns its profile.
     pub(crate) fn ensure(&self, app: &AppHandle) -> Result<PathBuf, String> {
         let profile = profile(app)?;
@@ -143,7 +167,8 @@ pub(crate) fn embedded_host_id(app: AppHandle) -> Option<String> {
 }
 
 /// Follows `host.events` of the Host started as `generation` until it stops. A broken
-/// subscription is renewed while that Host runs.
+/// subscription is renewed while that Host runs: `host.events` answers `UNAVAILABLE` until the
+/// Host's sign-in is ready, which can take minutes on a first start (device approval).
 fn follow_events(app: AppHandle, profile: PathBuf, generation: u64) {
     let spawned = std::thread::Builder::new()
         .name("lomi-host-events".into())
@@ -154,7 +179,7 @@ fn follow_events(app: AppHandle, profile: PathBuf, generation: u64) {
             // Host resumed at sign-in is trusted without opening Settings -> Remote.
             crate::remote_core::pairing::start_watch(&app);
             let mut failures = 0u32;
-            while current() && failures < 5 {
+            while current() {
                 if let Ok(mut client) = HostClient::connect(&profile) {
                     if let Ok(Ok(LocalResult::PairStatus(status))) =
                         client.request(LocalCall::HostEvents {}).map(|r| r.result)
@@ -181,10 +206,10 @@ fn follow_events(app: AppHandle, profile: PathBuf, generation: u64) {
                 if !host.running() {
                     break;
                 }
-                failures += 1;
+                failures = (failures + 1).min(5);
                 std::thread::sleep(std::time::Duration::from_secs(failures.into()));
             }
-            // A follower that gave up on a running Host must not report it stopped.
+            // Reached once this Host stopped or another replaced it (`report` drops a replaced one).
             if !host.running() {
                 host.report(&app, Some(generation), None);
             }
@@ -437,5 +462,22 @@ mod tests {
         assert_eq!(device_name(" woro-linux\n").as_deref(), Some("woro-linux"));
         assert_eq!(device_name("WORO-SERVER").as_deref(), Some("woro-server"));
         assert_eq!(device_name("  "), None);
+    }
+}
+
+/// Whether the Host was approved for another account than `account`.
+pub(crate) fn owner_differs(owner: Option<&str>, account: &str) -> bool {
+    owner.is_some_and(|owner| owner != account)
+}
+
+#[cfg(test)]
+mod reset_tests {
+    use super::owner_differs;
+
+    #[test]
+    fn only_another_known_owner_resets() {
+        assert!(!owner_differs(None, "a"));
+        assert!(!owner_differs(Some("a"), "a"));
+        assert!(owner_differs(Some("a"), "b"));
     }
 }
