@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -35,6 +36,7 @@ export function useUpdater(
   const checking = useRef(false);
   const resource = useRef<Update | null>(null);
   const downloaded = useRef(false);
+  const verified = useRef(0);
   const installed = useRef(false);
   const sequence = useRef(0);
 
@@ -100,11 +102,20 @@ export function useUpdater(
         let total: number | undefined;
         let received = 0;
         // Native connect/read timeouts bound stalls without limiting total time.
-        await update.download((event) => {
-          if (event.event === "Started") total = event.data.contentLength;
-          if (event.event === "Progress") received += event.data.chunkLength;
+        // Rust also checks the post-quantum signature; only then can it be installed.
+        const events = new Channel<
+          | { event: "started"; data: { contentLength?: number } }
+          | { event: "progress"; data: { chunkLength: number } }
+        >();
+        events.onmessage = (event) => {
+          if (event.event === "started") total = event.data.contentLength;
+          if (event.event === "progress") received += event.data.chunkLength;
           if (total)
             setProgress(Math.min(100, Math.round((received / total) * 100)));
+        };
+        verified.current = await api<number>("download_app_update", {
+          rid: update.rid,
+          onEvent: events,
         });
         downloaded.current = true;
       }
@@ -119,7 +130,10 @@ export function useUpdater(
       await api("reset_terminals");
       if (!installed.current) {
         setStatus("installing");
-        await update.install();
+        await api("install_app_update", {
+          rid: update.rid,
+          bytesRid: verified.current,
+        });
         installed.current = true;
       }
       setStatus("installed");
@@ -127,12 +141,16 @@ export function useUpdater(
       restartRequested = true;
     } catch (error) {
       setError(
-        downloaded.current
-          ? errorMessage(error)
-          : t(
-              "Could not download or verify the update: {error}. Try again or use GitHub Releases.",
-              { error: errorMessage(error) },
-            ),
+        errorMessage(error) === "pq-signature-invalid"
+          ? t(
+              "The update has no valid post-quantum signature and was not installed.",
+            )
+          : downloaded.current
+            ? errorMessage(error)
+            : t(
+                "Could not download or verify the update: {error}. Try again or use GitHub Releases.",
+                { error: errorMessage(error) },
+              ),
       );
       setStatus("error");
     } finally {
