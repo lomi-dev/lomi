@@ -260,6 +260,92 @@ fn lost_import_root(binding: Option<&WorkspaceBinding>) -> Option<String> {
         .map(|binding| binding.root_path.clone())
 }
 
+/// Applies the Host's answer to the local bindings; returns the relocated IDs and whether
+/// anything changed.
+fn apply_host_bindings(
+    bindings: &mut WorkspaceBindings,
+    captured: &[DesktopWorkspaceBindingSnapshot],
+    host_bindings: &[HostWorkspaceBinding],
+) -> Result<(HashSet<String>, bool), String> {
+    let host_by_import_id: BTreeMap<_, _> = host_bindings
+        .iter()
+        .map(|binding| (String::from(workspace_binding_import_id(binding)), binding))
+        .collect();
+    let mut changed = false;
+    let mut relocated = HashSet::new();
+    for snapshot in captured {
+        let Some(host_binding) = host_by_import_id.get(&snapshot.workspace_id) else {
+            continue;
+        };
+        let current_matches =
+            bindings
+                .workspaces
+                .get(&snapshot.workspace_id)
+                .is_some_and(|current| {
+                    current.root_path == snapshot.root_path
+                        && current.generation == snapshot.generation
+                        && current
+                            .canonical_workspace_id
+                            .as_deref()
+                            .unwrap_or(&snapshot.workspace_id)
+                            == snapshot.canonical_workspace_id
+                });
+        if !current_matches {
+            continue;
+        }
+        match host_binding {
+            HostWorkspaceBinding::Active {
+                workspace_id,
+                root_path,
+                ..
+            } => {
+                let canonical_workspace_id: String = workspace_id.clone().into();
+                let root_path = root_path.as_str();
+                if !Path::new(root_path).is_absolute() || root_path.len() > 4096 {
+                    return Err("The Host returned an invalid workspace root path.".into());
+                }
+                let needs_update =
+                    bindings
+                        .workspaces
+                        .get(&snapshot.workspace_id)
+                        .is_some_and(|current| {
+                            current.root_path != root_path
+                                || current.canonical_workspace_id.as_deref()
+                                    != Some(canonical_workspace_id.as_str())
+                        });
+                if needs_update {
+                    let generation = bindings.next_generation;
+                    let next_generation = generation
+                        .checked_add(1)
+                        .ok_or("The local workspace binding generation is exhausted.")?;
+                    let Some(current) = bindings.workspaces.get_mut(&snapshot.workspace_id) else {
+                        continue;
+                    };
+                    current.root_path = root_path.to_owned();
+                    current.canonical_workspace_id = Some(canonical_workspace_id);
+                    current.generation = generation;
+                    bindings.next_generation = next_generation;
+                    relocated.insert(snapshot.workspace_id.clone());
+                    changed = true;
+                }
+            }
+            HostWorkspaceBinding::Retired { .. } => {
+                bindings.workspaces.remove(&snapshot.workspace_id);
+                changed = true;
+            }
+            // The Host has no such import (its profile was replaced): forget the confirmation so
+            // the next share imports the workspace again.
+            HostWorkspaceBinding::Missing { .. } => {
+                if let Some(current) = bindings.workspaces.get_mut(&snapshot.workspace_id) {
+                    changed |= current.canonical_workspace_id.take().is_some();
+                }
+            }
+            HostWorkspaceBinding::Pending { .. } => {}
+        }
+    }
+    Ok((relocated, changed))
+}
+
 pub(crate) struct WorkspaceBindingReconcileResult {
     pub(crate) host_id: String,
     pub(crate) runtime_id: String,
@@ -2205,76 +2291,7 @@ impl SharedHost {
             .map_err(|_| "Local workspace binding state is unavailable.")?;
         let _file_lock = Self::bindings_file_lock(&path)?;
         let mut bindings = Self::read_bindings(&path)?;
-        let host_by_import_id: BTreeMap<_, _> = host_bindings
-            .iter()
-            .map(|binding| (String::from(workspace_binding_import_id(binding)), binding))
-            .collect();
-        let mut changed = false;
-        let mut relocated = HashSet::new();
-        for snapshot in captured {
-            let Some(host_binding) = host_by_import_id.get(&snapshot.workspace_id) else {
-                continue;
-            };
-            let current_matches =
-                bindings
-                    .workspaces
-                    .get(&snapshot.workspace_id)
-                    .is_some_and(|current| {
-                        current.root_path == snapshot.root_path
-                            && current.generation == snapshot.generation
-                            && current
-                                .canonical_workspace_id
-                                .as_deref()
-                                .unwrap_or(&snapshot.workspace_id)
-                                == snapshot.canonical_workspace_id
-                    });
-            if !current_matches {
-                continue;
-            }
-            match host_binding {
-                HostWorkspaceBinding::Active {
-                    workspace_id,
-                    root_path,
-                    ..
-                } => {
-                    let canonical_workspace_id: String = workspace_id.clone().into();
-                    let root_path = root_path.as_str();
-                    if !Path::new(root_path).is_absolute() || root_path.len() > 4096 {
-                        return Err("The Host returned an invalid workspace root path.".into());
-                    }
-                    let needs_update =
-                        bindings
-                            .workspaces
-                            .get(&snapshot.workspace_id)
-                            .is_some_and(|current| {
-                                current.root_path != root_path
-                                    || current.canonical_workspace_id.as_deref()
-                                        != Some(canonical_workspace_id.as_str())
-                            });
-                    if needs_update {
-                        let generation = bindings.next_generation;
-                        let next_generation = generation
-                            .checked_add(1)
-                            .ok_or("The local workspace binding generation is exhausted.")?;
-                        let Some(current) = bindings.workspaces.get_mut(&snapshot.workspace_id)
-                        else {
-                            continue;
-                        };
-                        current.root_path = root_path.to_owned();
-                        current.canonical_workspace_id = Some(canonical_workspace_id);
-                        current.generation = generation;
-                        bindings.next_generation = next_generation;
-                        relocated.insert(snapshot.workspace_id.clone());
-                        changed = true;
-                    }
-                }
-                HostWorkspaceBinding::Retired { .. } => {
-                    bindings.workspaces.remove(&snapshot.workspace_id);
-                    changed = true;
-                }
-                HostWorkspaceBinding::Missing { .. } | HostWorkspaceBinding::Pending { .. } => {}
-            }
-        }
+        let (relocated, changed) = apply_host_bindings(&mut bindings, captured, host_bindings)?;
         if changed {
             Self::write_bindings(&path, &mut bindings)?;
         }
@@ -5198,6 +5215,72 @@ mod binding_wire_tests {
             Some("/r")
         );
         assert_eq!(super::lost_import_root(None), None);
+    }
+
+    fn host_reset_fixture() -> (
+        super::WorkspaceBindings,
+        Vec<super::DesktopWorkspaceBindingSnapshot>,
+    ) {
+        let binding = super::WorkspaceBinding {
+            root_path: "/r".into(),
+            generation: 1,
+            canonical_workspace_id: Some("00000000-0000-4000-8000-000000000002".into()),
+            aliases: Vec::new(),
+        };
+        let snapshot = super::DesktopWorkspaceBindingSnapshot {
+            workspace_id: "00000000-0000-4000-8000-000000000001".into(),
+            root_path: "/r".into(),
+            generation: 1,
+            canonical_workspace_id: "00000000-0000-4000-8000-000000000002".into(),
+        };
+        let bindings = super::WorkspaceBindings {
+            version: 2,
+            workspaces: [("00000000-0000-4000-8000-000000000001".to_owned(), binding)].into(),
+            next_generation: 2,
+            apply_ledger: Default::default(),
+        };
+        (bindings, vec![snapshot])
+    }
+
+    #[test]
+    fn host_without_the_project_makes_the_workspace_importable_again() {
+        let (mut bindings, captured) = host_reset_fixture();
+        let missing = [super::HostWorkspaceBinding::Missing {
+            import_id: "00000000-0000-4000-8000-000000000001"
+                .to_owned()
+                .try_into()
+                .unwrap(),
+        }];
+        let (_, changed) = super::apply_host_bindings(&mut bindings, &captured, &missing).unwrap();
+        assert!(changed);
+        let kept = &bindings.workspaces["00000000-0000-4000-8000-000000000001"];
+        assert_eq!(kept.canonical_workspace_id, None);
+        assert_eq!(super::lost_import_root(Some(kept)), None);
+    }
+
+    #[test]
+    fn host_with_the_project_changes_nothing() {
+        let (mut bindings, captured) = host_reset_fixture();
+        let active = [super::HostWorkspaceBinding::Active {
+            import_id: "00000000-0000-4000-8000-000000000001"
+                .to_owned()
+                .try_into()
+                .unwrap(),
+            workspace_id: "00000000-0000-4000-8000-000000000002"
+                .to_owned()
+                .try_into()
+                .unwrap(),
+            root_path: "/r".to_owned().try_into().unwrap(),
+        }];
+        let (relocated, changed) =
+            super::apply_host_bindings(&mut bindings, &captured, &active).unwrap();
+        assert!(!changed && relocated.is_empty());
+        assert_eq!(
+            bindings.workspaces["00000000-0000-4000-8000-000000000001"]
+                .canonical_workspace_id
+                .as_deref(),
+            Some("00000000-0000-4000-8000-000000000002")
+        );
     }
 
     /// The sharing UI looks bindings up by `workspaceId` (src/shared-host.ts).
