@@ -72,7 +72,8 @@ pub async fn check_app_update(
 const PQ_REFUSED: &str = "pq-signature-invalid";
 
 /// Composite (Ed25519 + ML-DSA-65) public key of the `lomi-desktop` release key pair.
-/// PLACEHOLDER: the owner supplies the production key (spec pq-crypto.md section 6, D17).
+/// PLACEHOLDER: the owner generates and pastes the production key; see
+/// lomi-remote/release/PQ-KEYS.md (spec pq-crypto.md section 6, D17).
 /// While it is all zeros it is not a valid key, so every update is refused.
 const RELEASE_PUBLIC_KEY: [u8; sig::PUBLIC_KEY_LEN] = [0; sig::PUBLIC_KEY_LEN];
 

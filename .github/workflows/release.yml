@@ -182,6 +182,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "Configure TAURI_SIGNING_PRIVATE_KEY before publishing."; exit 1; }
 
+      - name: require the post-quantum release key
+        shell: bash
+        env:
+          LOMI_RELEASE_PQ_DESKTOP_KEY: ${{ secrets.LOMI_RELEASE_PQ_DESKTOP_KEY }}
+        run: test -n "$LOMI_RELEASE_PQ_DESKTOP_KEY" || { echo "Configure LOMI_RELEASE_PQ_DESKTOP_KEY before publishing."; exit 1; }
+
       - name: require the Remote build configuration
         shell: bash
         env:
@@ -230,6 +236,31 @@ jobs:
           # audio-input entitlement used with the hardened runtime.
           # The GPU overlay in matrix.args must follow it: it lists both workers.
           args: --config src-tauri/tauri.stt.conf.json ${{ matrix.args }} --features stt -- --locked
+
+      # Every updater artifact (the files with a minisign .sig) also gets a
+      # composite ML-DSA-65 + Ed25519 .pqsig, which the app checks before
+      # installing. The tool comes from the pinned lomi-remote checkout.
+      - name: sign updater artifacts with the post-quantum key
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          LOMI_RELEASE_PQ_DESKTOP_KEY: ${{ secrets.LOMI_RELEASE_PQ_DESKTOP_KEY }}
+        run: |
+          set -euo pipefail
+          test -f ../lomi-remote/release/pq-sign/Cargo.toml || { echo "The pinned lomi-remote source has no release/pq-sign." >&2; exit 1; }
+          mapfile -t sigs < <(find src-tauri/target -path '*/release/bundle/*' -name '*.sig')
+          if [ "${#sigs[@]}" -eq 0 ]; then
+            echo "No updater artifacts found to sign." >&2
+            exit 1
+          fi
+          for sig in "${sigs[@]}"; do
+            artifact="${sig%.sig}"
+            test -f "$artifact" || { echo "Missing updater artifact $artifact." >&2; exit 1; }
+            cargo run --locked --quiet --manifest-path ../lomi-remote/release/pq-sign/Cargo.toml -- \
+              sign --kind desktop-artifact --key-env LOMI_RELEASE_PQ_DESKTOP_KEY "$artifact"
+            gh release upload "$RELEASE_TAG" "$artifact.pqsig" --clobber
+          done
 
       - name: verify AppImage backend selection before publishing
         if: runner.os == 'Linux'
