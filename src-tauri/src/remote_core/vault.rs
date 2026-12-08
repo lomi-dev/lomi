@@ -42,8 +42,8 @@ pub trait SecretStore: Send {
     fn delete(&self) -> Result<(), VaultError>;
 }
 
-/// Largest keychain item read on macOS. The post-quantum device identity (seed plus a
-/// bundle with ML-DSA-65 and X-Wing keys and its self-signature) is ~14 KB of JSON.
+/// Largest keychain item read on macOS. Device identities written before the bundle was
+/// derived from the seed hold the ~14 KB post-quantum bundle and must still load.
 pub const MAX_ITEM_BYTES: usize = 64 * 1024;
 
 pub struct KeyringStore {

@@ -148,13 +148,16 @@ impl<T> Pump<T> {
     }
 }
 
-/// What the keychain item holds: public bundle and secret seed of this install's device.
+/// What the keychain item holds: the secret seed of this install's device. The public bundle
+/// (~14 KB with post-quantum keys, over the 2560-byte Windows credential limit) is derived
+/// from the seed on every load and never stored; items of older builds that hold it still load.
 #[derive(Serialize, Deserialize)]
 struct Stored {
     account: String,
     device: String,
     /// Hex of the 97-byte seed blob.
     seed: String,
+    #[serde(default, skip_serializing)]
     bundle: Value,
     registered: bool,
     auth_epoch: u64,
@@ -206,13 +209,25 @@ fn load(store: &dyn SecretStore, account: &str, device: &str) -> Option<Stored> 
         Err(_) => "device-load read-error".into(),
     });
     let text = got.ok()??;
-    let stored: Stored = serde_json::from_str(&text).ok()?;
+    let mut stored: Stored = serde_json::from_str(&text).ok()?;
     let seed = unhex(&stored.seed)?;
-    (stored.account == account
-        && stored.device == device
-        && seed.len() == SEED_BYTES
-        && seed[0] == SEED_TAG)
-        .then_some(stored)
+    if stored.account != account
+        || stored.device != device
+        || seed.len() != SEED_BYTES
+        || seed[0] != SEED_TAG
+    {
+        return None;
+    }
+    stored.bundle = derive_bundle(account, device, &seed).ok()?;
+    Some(stored)
+}
+
+/// The public bundle of the device whose seed blob is `seed`.
+fn derive_bundle(account: &str, device: &str, seed: &[u8]) -> Result<Value, Fail> {
+    let args = json!({ "accountId": core_id(account), "deviceId": core_id(device) });
+    let data = bridge::call(0, "device.bundle", &args, seed)?;
+    let info: Value = serde_json::from_slice(&data).map_err(|_| "DEVICE_STORE".to_owned())?;
+    Ok(info["bundle"].clone())
 }
 
 fn save(store: &dyn SecretStore, stored: &Stored) -> Result<(), Fail> {
@@ -379,15 +394,24 @@ mod tests {
     }
 
     #[test]
-    fn stored_identity_fits_the_keychain_read_limit() {
-        let stored = create(
+    fn stored_identity_fits_every_platform_store_and_rederives_its_bundle() {
+        let (acc, dev) = (
             "6f1c2a8e-0b4d-4e7a-9c3f-1d2e3f4a5b6c",
             "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d",
-        )
-        .unwrap();
+        );
+        let stored = create(acc, dev).unwrap();
         let text = serde_json::to_string(&stored).unwrap();
-        assert!(text.len() > 4096, "PQ identity is {} bytes", text.len());
-        assert!(text.len() <= crate::remote_core::vault::MAX_ITEM_BYTES);
+        // Windows Credential Manager: 2560 bytes of UTF-16.
+        assert!(text.len() * 2 <= 2560, "item is {} chars", text.len());
+        let store = MemSecrets::default();
+        store.set(&text).unwrap();
+        let loaded = load(&store, acc, dev).unwrap();
+        assert_eq!(loaded.bundle, stored.bundle);
+        // An item of an older build (bundle stored) still loads.
+        let mut old = serde_json::to_value(&stored).unwrap();
+        old["bundle"] = stored.bundle.clone();
+        store.set(&old.to_string()).unwrap();
+        assert_eq!(load(&store, acc, dev).unwrap().bundle, stored.bundle);
     }
 
     #[test]
