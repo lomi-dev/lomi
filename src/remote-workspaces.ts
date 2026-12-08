@@ -508,8 +508,8 @@ export function useRemoteWorkspaces(
         }
       }
     };
-    // shortcut: chat tabs opened on another device have no Host push; they arrive with the
-    // next tab or session change here. Add a chat-tab stream event when the Host offers one.
+    // shortcut: chat tabs opened on another device have no Host push, so a shared workspace
+    // re-reads them every 5 s (coalesced refresh); drop the poll when the Host streams chat-tab events.
     const watch = (id: string) => {
       if (watchers.has(id)) return;
       watchers.set(
@@ -528,9 +528,13 @@ export function useRemoteWorkspaces(
     };
     refreshRef.current = refresh;
     void refresh();
+    const poll = setInterval(() => {
+      if (watchers.size) void refreshRef.current();
+    }, 5_000);
     return () => {
       alive = false;
       clearTimeout(retry);
+      clearInterval(poll);
       if (refreshRef.current === refresh) refreshRef.current = async () => {};
     };
     // `share` reads only refs and stable callbacks.
