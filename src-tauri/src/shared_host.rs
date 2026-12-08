@@ -6,9 +6,10 @@ use lomi_remote_protocol::ipc::{
     LocalNativeGitInput, LocalNativeGitPrepare, LocalNativeGitResult, LocalNativeGitState,
     LocalNativeResultJson, LocalOperatorIntent, LocalProcessArgument, LocalRelayEndpoint,
     LocalResult, LocalRootPath, LocalSharing, LocalShellIntegration, LocalShellKind,
-    LocalShellProfileRegister, LocalStreamAck, LocalWorkspaceImport, LocalWorkspaceRead,
-    LocalWorkspaceSummary, LocalWorkspaceTarget, NativeEditorDisposition, NativeIntentId,
-    NativeIntentTarget, WorkspaceBinding as HostWorkspaceBinding, WorkspaceBindingsRead,
+    LocalShellProfileRegister, LocalStreamAck, LocalWorkspaceImport, LocalWorkspaceLogoImage,
+    LocalWorkspaceLogoSet, LocalWorkspaceRead, LocalWorkspaceSummary, LocalWorkspaceTarget,
+    NativeEditorDisposition, NativeIntentId, NativeIntentTarget,
+    WorkspaceBinding as HostWorkspaceBinding, WorkspaceBindingsRead,
 };
 use lomi_remote_protocol::{
     rpc::{BoundedList, Confirmed},
@@ -3938,6 +3939,41 @@ pub async fn shared_host_set_workspace_sharing(
             adopt_host_terminals(&host, &app, &view, workspace_id, &terminals, true)?;
         }
         Ok(workspace)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Hands the owner's picked logo to the embedded Host; `None` returns the workspace to the
+/// Host's automatic logo (project favicon, then GitHub owner).
+#[tauri::command]
+pub async fn shared_host_set_workspace_logo(
+    window: Window,
+    webview: Webview,
+    app: tauri::AppHandle,
+    state: State<'_, SharedHost>,
+    workspace_id: String,
+    image: Option<LocalWorkspaceLogoImage>,
+) -> Result<(), String> {
+    trusted_full_window(&window, &webview)?;
+    let workspace_id = lomi_remote_protocol::WorkspaceId::try_from(workspace_id)
+        .map_err(|_| "The desktop workspace ID is invalid.")?;
+    let host = state.inner().clone();
+    let app = app.clone();
+    let view = webview.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let workspace_id = host.canonical_workspace_id(&app, &workspace_id)?;
+        let target = LocalWorkspaceTarget {
+            workspace_id,
+            operator_intent: Confirmed::Confirmed,
+        };
+        match host.request(
+            &view,
+            LocalCall::WorkspaceLogoSet(LocalWorkspaceLogoSet { target, image }),
+        )? {
+            LocalResult::Workspace(_) => Ok(()),
+            _ => Err("Local host returned an invalid logo response.".into()),
+        }
     })
     .await
     .map_err(|error| error.to_string())?

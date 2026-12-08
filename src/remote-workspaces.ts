@@ -4,6 +4,7 @@ import { panes, tabTitle } from "./model";
 import type { AppInfo, Layout, Session, TerminalTab } from "./model";
 import { runningTerminal } from "./terminal-runtime";
 import { t } from "./i18n";
+import { hostLogoImage } from "./workspace-logo-sync";
 import { listen } from "@tauri-apps/api/event";
 import { WorkspaceStreamAssembler } from "@lomi/terminal-renderer-experimental/workspace-stream";
 import {
@@ -49,6 +50,8 @@ const errorText = (cause: unknown) => {
 // Per shared workspace, the tabs both this app and the Host showed after the last refresh: a
 // side that differs from it changed since, which tells whose change to apply to the other.
 const lastSync = new Map<string, string>();
+// Per shared workspace, the picked logo last handed to the Host (id, data URL or ""): only changes are sent.
+const sentLogos = new Map<string, string>();
 // Per shared workspace, the chat tabs (tab id to thread) both sides showed after the last sync.
 const lastChatTabs = new Map<string, ChatTabMap>();
 // Shared workspaces whose Host has no chat tabs: they keep their local chat tabs.
@@ -543,6 +546,30 @@ export function useRemoteWorkspaces(
     startTerminals,
     applyHostChatTabs,
   ]);
+
+  // The Host serves the owner's picked logo to the other devices: send it once per app run
+  // and on every change; no pick (`image: null`) leaves the Host's automatic logo.
+  useEffect(() => {
+    if (!state || !sharing || legacyHost) return;
+    const workspaces = _session?.projects.flatMap((p) => p.workspaces) ?? [];
+    for (const { id, shared } of state.workspaces) {
+      const appearance = workspaces.find((w) => w.id === id)?.appearance;
+      const key = appearance?.logo ?? appearance?.image ?? "";
+      if (!shared || sentLogos.get(id) === key) continue;
+      sentLogos.set(id, key);
+      void (async () => {
+        const picked = appearance?.logo
+          ? await api<string | null>("workspace_logo_read", {
+              id: appearance.logo,
+            })
+          : null;
+        await api("shared_host_set_workspace_logo", {
+          workspaceId: id,
+          image: hostLogoImage(picked ?? appearance?.image),
+        });
+      })().catch(() => sentLogos.delete(id)); // retried on the next refresh
+    }
+  }, [state, sharing, legacyHost, _session]);
 
   const workspaceTerminals = (workspaceId: string) =>
     (

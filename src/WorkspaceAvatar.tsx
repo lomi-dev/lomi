@@ -1,8 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Folder, Globe } from "./icons";
 import { api } from "./api";
 import { githubOwner } from "./workspace-logo";
 import type { WorkspaceAppearance } from "./workspace-appearance";
+import { getCoreClient } from "./remote-core-instance";
+import {
+  remoteLogoHash,
+  remoteLogoImage,
+  remoteLogoUrl,
+  type RemoteLogo,
+} from "./remote-logo";
+import { tunnelFor, workspaceContext } from "../../remote-web/src/core/tunnel";
+import { rpcParams } from "../../remote-web/src/core/workbench-actions";
 
 // Resolved once per key for the app lifetime; project favicons refresh on restart.
 const autoLogos = new Map<string, Promise<string | null>>();
@@ -90,6 +99,63 @@ export default function WorkspaceAvatar({
         </>
       ) : (
         <Folder size={19} />
+      )}
+    </span>
+  );
+}
+
+/** A remote workspace's logo (GitHub avatar, or the Host's image fetched while its tunnel is open); the globe without one or when it fails to load. */
+export function RemoteWorkspaceAvatar({
+  hostId,
+  workspaceId,
+  logo,
+}: {
+  hostId: string;
+  workspaceId: string;
+  logo?: RemoteLogo | null;
+}) {
+  const tunnel = tunnelFor(
+    getCoreClient() as unknown as Parameters<typeof tunnelFor>[0],
+    hostId,
+  );
+  const view = useSyncExternalStore(tunnel.subscribe, tunnel.getView);
+  const directory = view.workspaces?.find((w) => w.id === workspaceId);
+  const open = view.phase === "open" && !!directory;
+  const hash = remoteLogoHash(logo);
+  const [fetched, setFetched] = useState<{ hash: string; src: string }>();
+  useEffect(() => {
+    if (!hash || !open || !directory) return;
+    let current = true;
+    void remoteLogoImage(hash, async () =>
+      rpcParams(
+        await tunnel.rpc(
+          {
+            method: "workspace.logo",
+            params: { context: workspaceContext(directory) },
+          } as never,
+          { workspaceId },
+        ),
+        "workspace.logo",
+      ),
+    ).then(
+      (src) => current && setFetched({ hash, src }),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+    // `directory` changes with every directory update; the hash is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hash, open, tunnel, workspaceId]);
+  const src =
+    remoteLogoUrl(logo) ?? (fetched?.hash === hash ? fetched?.src : undefined);
+  const [failed, setFailed] = useState<string>();
+  return (
+    <span className="workspace-avatar" aria-hidden="true">
+      {src && src !== failed ? (
+        <img src={src} alt="" onError={() => setFailed(src)} />
+      ) : (
+        <Globe size={19} />
       )}
     </span>
   );

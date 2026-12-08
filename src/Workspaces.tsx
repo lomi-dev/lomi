@@ -29,7 +29,7 @@ import ContextMenu from "./ContextMenu";
 import { reportAppNotification } from "./app-notifications";
 import { showToast } from "./toasts";
 import { IconButton } from "./ui";
-import WorkspaceAvatar from "./WorkspaceAvatar";
+import WorkspaceAvatar, { RemoteWorkspaceAvatar } from "./WorkspaceAvatar";
 import { ProjectSourcesMenu, type SourceKind } from "./project-sources";
 import WorkspaceAppearanceDialog from "./WorkspaceAppearanceDialog";
 import {
@@ -547,10 +547,12 @@ export default function Workspaces({
                   onClick={() => onSelectRemote?.(row)}
                 >
                   <span className="workspace-name-row">
-                    {/* The Host sends no workspace logo: the globe stands in for it and marks the row remote. */}
-                    <span className="workspace-avatar" aria-hidden="true">
-                      <Globe size={19} />
-                    </span>
+                    {/* Without a Host logo the globe stands in for it and marks the row remote. */}
+                    <RemoteWorkspaceAvatar
+                      hostId={row.hostId}
+                      workspaceId={row.workspaceId}
+                      logo={row.logo}
+                    />
                     <span className="workspace-name">{row.name}</span>
                   </span>
                   <span className="workspace-folder-row">

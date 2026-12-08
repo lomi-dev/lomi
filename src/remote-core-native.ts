@@ -9,6 +9,7 @@ import type {
   DirectoryTerminal,
 } from "../../remote-web/src/core/host";
 import type { DesktopTunnelPort, TunnelEvent } from "./remote-client";
+import type { RemoteLogo } from "./remote-logo";
 
 export interface NativeHost {
   id: string;
@@ -23,6 +24,8 @@ export interface NativeHost {
   workspaces: Array<{
     id: string;
     name: string | null;
+    /** Absent until the Host reports one. */
+    logo?: RemoteLogo | null;
     epoch: string;
     chats?: DirectoryChat[];
     terminals?: DirectoryTerminal[];

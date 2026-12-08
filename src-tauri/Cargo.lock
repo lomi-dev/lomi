@@ -3941,6 +3941,7 @@ dependencies = [
 name = "lomi-remote-protocol"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "postcard",
  "schemars 1.2.2",
  "serde",
