@@ -123,6 +123,11 @@ export function RemoteWorkspaceAvatar({
   const open = view.phase === "open" && !!directory;
   const hash = remoteLogoHash(logo);
   const [fetched, setFetched] = useState<{ hash: string; src: string }>();
+  // The image comes only through the tunnel, which the sidebar does not open by itself.
+  // Only from idle: a failed open stays closed instead of retrying on every render.
+  useEffect(() => {
+    if (hash && view.phase === "idle") void tunnel.open().catch(() => {});
+  }, [hash, view.phase, tunnel]);
   useEffect(() => {
     if (!hash || !open || !directory) return;
     let current = true;
