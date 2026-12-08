@@ -379,6 +379,18 @@ mod tests {
     }
 
     #[test]
+    fn stored_identity_fits_the_keychain_read_limit() {
+        let stored = create(
+            "6f1c2a8e-0b4d-4e7a-9c3f-1d2e3f4a5b6c",
+            "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d",
+        )
+        .unwrap();
+        let text = serde_json::to_string(&stored).unwrap();
+        assert!(text.len() > 4096, "PQ identity is {} bytes", text.len());
+        assert!(text.len() <= crate::remote_core::vault::MAX_ITEM_BYTES);
+    }
+
+    #[test]
     fn records_reach_only_the_sink_of_their_tunnel() {
         let (a, b) = (Rec::default(), Rec::default());
         let mut router = Router::default();

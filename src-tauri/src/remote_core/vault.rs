@@ -42,6 +42,10 @@ pub trait SecretStore: Send {
     fn delete(&self) -> Result<(), VaultError>;
 }
 
+/// Largest keychain item read on macOS. The post-quantum device identity (seed plus a
+/// bundle with ML-DSA-65 and X-Wing keys and its self-signature) is ~14 KB of JSON.
+pub const MAX_ITEM_BYTES: usize = 64 * 1024;
+
 pub struct KeyringStore {
     service: String,
     account: &'static str,
@@ -63,7 +67,7 @@ impl KeyringStore {
 
 impl SecretStore for KeyringStore {
     fn get(&self) -> Result<Option<Zeroizing<String>>, VaultError> {
-        match crate::credential_store::get_password(&self.service, self.account, 4096) {
+        match crate::credential_store::get_password(&self.service, self.account, MAX_ITEM_BYTES) {
             Ok(value) => Ok(Some(Zeroizing::new(value))),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(error) => {
