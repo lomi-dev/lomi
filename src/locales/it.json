@@ -2741,5 +2741,6 @@
   "The other device reported different codes. Nothing was shared.": "L'altro dispositivo ha segnalato codici diversi. Non è stato condiviso nulla.",
   "Something went wrong on this computer. Try again.": "Si è verificato un problema su questo computer. Riprova.",
   "Update Lomi to use remote access.": "Aggiorna Lomi per usare l'accesso remoto.",
-  "The update has no valid post-quantum signature and was not installed.": "L’aggiornamento non ha una firma post-quantistica valida e non è stato installato."
+  "The update has no valid post-quantum signature and was not installed.": "L’aggiornamento non ha una firma post-quantistica valida e non è stato installato.",
+  "Connect a device shows a new code and cancels a code shown on another device. If the other device already shows a code, choose I have a code.": "«Collega un dispositivo» mostra un nuovo codice e annulla il codice mostrato su un altro dispositivo. Se l'altro dispositivo mostra già un codice, scegli «Ho un codice»."
 }

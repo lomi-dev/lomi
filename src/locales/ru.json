@@ -2776,5 +2776,6 @@
   "The other device reported different codes. Nothing was shared.": "Другое устройство сообщило, что коды разные. Ничего не было открыто.",
   "Something went wrong on this computer. Try again.": "На этом компьютере произошла ошибка. Попробуйте ещё раз.",
   "Update Lomi to use remote access.": "Обновите Lomi, чтобы использовать удалённый доступ.",
-  "The update has no valid post-quantum signature and was not installed.": "У обновления нет действительной постквантовой подписи, оно не установлено."
+  "The update has no valid post-quantum signature and was not installed.": "У обновления нет действительной постквантовой подписи, оно не установлено.",
+  "Connect a device shows a new code and cancels a code shown on another device. If the other device already shows a code, choose I have a code.": "«Подключить устройство» показывает новый код и отменяет код, показанный на другом устройстве. Если другое устройство уже показывает код, выберите «У меня есть код»."
 }

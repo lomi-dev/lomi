@@ -409,7 +409,12 @@ export default function RemoteSettingsPage({
               {nameError}
             </SettingsNotice>
           )}
-          <SettingRow label={t("Pair")}>
+          <SettingRow
+            label={t("Pair")}
+            description={t(
+              "Connect a device shows a new code and cancels a code shown on another device. If the other device already shows a code, choose I have a code.",
+            )}
+          >
             <button
               type="button"
               className="button button-primary"
