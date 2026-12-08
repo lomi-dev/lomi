@@ -30,7 +30,13 @@ fails early unless these repository variables are set: the five public
 bootstrap pins `LOMI_HOST_IDENTITY_ORIGIN`, `LOMI_HOST_REMOTE_API_ORIGIN`,
 `LOMI_HOST_RELAY_ENDPOINT`, `LOMI_HOST_CLIENT_ID` and
 `LOMI_HOST_REMOTE_WEB_ORIGIN`, plus `LOMI_REMOTE_CONTRACT_HASH`, the contract
-hash of the pinned host source. Local and debug builds without the pins
+hash of the pinned host source (stage PQ0: `f5805ffce1d220cb891b20c6643beefdef808d6f078c881b78ea0414b7e336ac`).
+Every updater artifact must be published with `<artifact>.pqsig`, a composite
+ML-DSA-65 + Ed25519 signature (kind `desktop-artifact`, see
+`lomi-remote/docs/specs/pq-crypto.md` section 6); the app refuses to install
+an update without a valid one, and `RELEASE_PUBLIC_KEY` in
+`src-tauri/src/updater.rs` is a placeholder until the owner supplies the
+production key. Local and debug builds without the pins
 still work fully; only Remote is unavailable.
 
 Before enabling desktop release builds, publish the canonical host source to

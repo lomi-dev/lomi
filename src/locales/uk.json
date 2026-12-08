@@ -2775,5 +2775,6 @@
   "This computer is offline or not confirmed in the browser yet. Try again later.": "Цей комп’ютер не в мережі або ще не підтверджений у браузері. Спробуйте пізніше.",
   "The other device reported different codes. Nothing was shared.": "Інший пристрій повідомив, що коди різні. Нічого не було надано.",
   "Something went wrong on this computer. Try again.": "На цьому комп’ютері сталася помилка. Спробуйте ще раз.",
-  "Update Lomi to use remote access.": "Оновіть Lomi, щоб користуватися віддаленим доступом."
+  "Update Lomi to use remote access.": "Оновіть Lomi, щоб користуватися віддаленим доступом.",
+  "The update has no valid post-quantum signature and was not installed.": "Оновлення не має дійсного постквантового підпису й не було встановлено."
 }

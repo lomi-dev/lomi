@@ -21,6 +21,8 @@ use std::future::Future;
 use zeroize::Zeroizing;
 
 const SEED_BYTES: usize = 97;
+/// First byte of a current identity blob; an older item (tag 0x01) is dropped, not migrated.
+const SEED_TAG: u8 = 2;
 
 /// Frames sent to the UI: `kind u8 | stream u32 BE | bytes`.
 /// Kind 1 is one logical stream message (raw bytes); kind 2 an event (JSON in `bytes`,
@@ -206,7 +208,10 @@ fn load(store: &dyn SecretStore, account: &str, device: &str) -> Option<Stored> 
     let text = got.ok()??;
     let stored: Stored = serde_json::from_str(&text).ok()?;
     let seed = unhex(&stored.seed)?;
-    (stored.account == account && stored.device == device && seed.len() == SEED_BYTES)
+    (stored.account == account
+        && stored.device == device
+        && seed.len() == SEED_BYTES
+        && seed[0] == SEED_TAG)
         .then_some(stored)
 }
 
@@ -508,7 +513,7 @@ mod tests {
         let calls = http.calls.lock().unwrap().clone();
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0].0, "/remote/devices");
-        assert_eq!(calls[1].1["signature"].as_str().unwrap().len(), 128);
+        assert_eq!(calls[1].1["signature"].as_str().unwrap().len(), 6746);
         // The seed is in the keychain item, not in what the caller can persist elsewhere.
         assert!(store
             .value
@@ -528,6 +533,28 @@ mod tests {
             .await
             .unwrap();
         assert_ne!(other.bundle, again.bundle);
+    }
+
+    #[tokio::test]
+    async fn an_identity_of_the_old_format_is_replaced_by_a_new_one() {
+        let store = MemSecrets::default();
+        let http = FakeHttp {
+            calls: Mutex::default(),
+            status: 200,
+        };
+        let old = Stored {
+            account: ACC.into(),
+            device: DEV.into(),
+            seed: hex(&[1u8; SEED_BYTES]).to_string(),
+            bundle: json!({}),
+            registered: true,
+            auth_epoch: 1,
+        };
+        save(&store, &old).unwrap();
+        let (_, seed) = ensure_device(&store, &http, ACC, DEV).await.unwrap();
+        assert_eq!(seed[0], SEED_TAG);
+        // Registered again with the new key.
+        assert_eq!(http.calls.lock().unwrap().len(), 2);
     }
 
     /// A keychain item this build cannot read, delete or overwrite.

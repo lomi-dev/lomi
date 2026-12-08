@@ -518,6 +518,8 @@ pub fn run() {
                 settings_window::about_info,
                 updater::update_environment,
                 updater::check_app_update,
+                updater::download_app_update,
+                updater::install_app_update,
                 updater::request_update_check,
                 updater::restart_after_update,
                 show_ready_window,
