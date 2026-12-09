@@ -3750,6 +3750,7 @@ dependencies = [
  "lomi-chat",
  "lomi-cli-usage",
  "lomi-files",
+ "lomi-fs-policy",
  "lomi-git",
  "lomi-host-auth",
  "lomi-host-http",
