@@ -89,8 +89,10 @@ or acronym.
   relay's `pair.created` with `directory.applyPairCreated`, emits
   `remote-pair-created` and hands the keys to the own Host with `pair.trust`.
   "I have a code" (sharer) redeems it on the embedded Host with a
-  View/Work/Full preset (`remote_pair_redeem` → `pair.redeem`) and waits for
-  "Codes match".
+  View/Work/Full preset (`remote_pair_redeem` → `pair.redeem`). Both sides
+  run CPace on the code; the server only relays opaque values. A wrong code
+  fails locally and the viewer starts a new exchange (3 per code); the viewer
+  confirms with `POST /remote/pair/confirm` and the pair is ready.
 - Plain CSS defines the interface and theme in `src/styles.css`.
 - `src/model.ts` owns the persisted layout and pure layout transformations.
   Workspace tabs are terminals with pane layouts, file editors with project-relative
