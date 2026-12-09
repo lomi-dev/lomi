@@ -187,24 +187,6 @@ fn host_call(
         .map_err(|error| map_local_error(&error, conflict))
 }
 
-/// `pair.redeem` outlasts the 10 s request deadline of the Unix local client while the Host
-/// waits for the viewer. When the connection gives up, the pair the Host stored in the meantime
-/// is reported as still awaiting confirmation (`pair.changed` delivers the end).
-fn redeem_on_host(app: &tauri::AppHandle, call: LocalCall) -> Result<Value, String> {
-    let mut client = host_client(app, true)?;
-    match client.request(call) {
-        Ok(response) => response
-            .result
-            .map_err(|error| map_local_error(&error, "PAIR_EXISTS"))
-            .and_then(status_json),
-        Err(_) => host_call(app, LocalCall::PairStatus {}, false, "HOST_ERROR")
-            .and_then(status_json)
-            .ok()
-            .filter(|status| !status["pair"].is_null())
-            .ok_or_else(|| "HOST_UNAVAILABLE".to_owned()),
-    }
-}
-
 fn status_json(result: LocalResult) -> Result<Value, String> {
     match result {
         LocalResult::PairStatus(status) => {
@@ -490,7 +472,9 @@ pub(crate) async fn remote_pair_redeem(
         &device_fingerprint(&info)?,
     )?;
     let handle = app.clone();
-    let status = blocking(move || redeem_on_host(&handle, call)).await?;
+    let status =
+        blocking(move || host_call(&handle, call, true, "PAIR_EXISTS").and_then(status_json))
+            .await?;
     start_watch(&app);
     Ok(status)
 }
