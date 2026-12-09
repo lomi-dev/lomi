@@ -569,7 +569,6 @@ pub fn run() {
                 remote_core::pairing::remote_pair_code_new,
                 remote_core::pairing::remote_pair_code_cancel,
                 remote_core::pairing::remote_pair_access_set,
-                remote_core::pairing::remote_pair_confirm,
                 remote_core::pairing::remote_pair_redeem,
                 remote_core::pairing::remote_pair_unpair,
                 remote_core::pairing::remote_device_default_name,

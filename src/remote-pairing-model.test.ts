@@ -15,7 +15,6 @@ import {
   errorCode,
   errorKey,
   typedCode,
-  formatCode,
   formatCountdown,
   normalizeCode,
   pageState,
@@ -57,7 +56,7 @@ const pair = (
     access: [],
   }) as GetPair;
 const snapshot = (p: GetPair | null, host: PairStatus | null = null) =>
-  ({ deviceId: "d", pair: p, host, check: "QS0TWNFM" }) as PairSnapshot;
+  ({ deviceId: "d", pair: p, host }) as PairSnapshot;
 const base = {
   native: true,
   available: true,
@@ -73,7 +72,6 @@ const hostStatus = (outgoing = presetAccess("work")): PairStatus => ({
     partner: { slot: 2, kind: "mobile", name: "n2" },
     outgoing,
     incoming: null,
-    check: "AAAABBBB",
   },
 });
 
@@ -102,18 +100,16 @@ test("page states", () => {
   });
 });
 
-test("paired state: partner, check, sharing", () => {
+test("paired state: partner, sharing", () => {
   const s = pageState({ ...base, snapshot: snapshot(pair(1), hostStatus()) });
   assert.equal(s.kind, "paired");
   if (s.kind !== "paired") return;
   assert.equal(s.partner.name, "n2");
-  assert.equal(s.partner.check, "AAAA-BBBB");
   assert.equal(s.partner.share, "ready");
   assert.equal(s.partner.outgoing?.preset, "work");
-  // No Host status: sharing back is disabled; check falls back to the pair state.
+  // No Host status: sharing back is disabled.
   const noHost = pageState({ ...base, snapshot: snapshot(pair(1)) });
   assert.ok(noHost.kind === "paired" && noHost.partner.share === "unavailable");
-  assert.ok(noHost.kind === "paired" && noHost.partner.check === "QS0T-WNFM");
   // A denied switch (PAIR_NOT_TRUSTED) disables it too.
   const denied = pageState({
     ...base,
@@ -161,44 +157,50 @@ test("outgoing falls back to the mirror entry", () => {
   assert.ok(s.kind === "paired" && s.partner.outgoing?.preset === "view");
 });
 
-test("unconfirmed pair: creator confirms, redeemer waits", () => {
+test("unconfirmed pair: the sharer waits for the viewer", () => {
   const awaiting = hostStatus(null as never);
   awaiting.pair!.awaitingConfirm = true;
-  const creator = pageState({ ...base, snapshot: snapshot(pair(1), awaiting) });
-  assert.ok(
-    creator.kind === "paired" &&
-      creator.partner.awaitingConfirm &&
-      creator.partner.pairId === "p" &&
-      !creator.partner.waiting,
-  );
+  const sharer = pageState({ ...base, snapshot: snapshot(pair(1), awaiting) });
+  assert.ok(sharer.kind === "paired" && sharer.partner.awaitingConfirm);
   const confirmed = pageState({
     ...base,
     snapshot: snapshot(pair(1), hostStatus()),
   });
   assert.ok(confirmed.kind === "paired" && !confirmed.partner.awaitingConfirm);
-  const redeemer = pageState({ ...base, snapshot: snapshot(pair(2)) });
-  assert.ok(redeemer.kind === "paired" && redeemer.partner.waiting);
+  const viewer = pageState({ ...base, snapshot: snapshot(pair(2)) });
+  assert.ok(viewer.kind === "paired" && !viewer.partner.awaitingConfirm);
+  // Disconnect: a snapshot without a pair is the "none" state again.
+  assert.equal(pageState({ ...base, snapshot: snapshot(null) }).kind, "none");
 });
 
-test("viewer dialog: code -> paired or mismatch, expiry", () => {
+test("viewer dialog: code -> paired, retry, mismatch, expiry", () => {
   const shown: ConnectStep = {
     step: "code",
     display: "K7Q4-M2XD",
     expiresAt: String(NOW + 600_000),
+    exchange: 1,
   };
   const created = {
-    ok: true as const,
+    outcome: "paired" as const,
     pairId: "p",
-    check: "AAAABBBB",
     partnerName: "n1",
   };
   assert.deepEqual(connectStepOnCreated(shown, created), {
     step: "paired",
-    check: "AAAA-BBBB",
     partnerName: "n1",
   });
+  // A typo keeps the code on screen for the next attempt.
   assert.deepEqual(
-    connectStepOnCreated(shown, { ok: false, error: "CODE_MISMATCH" }),
+    connectStepOnCreated(shown, {
+      outcome: "retry",
+      exchange: 2,
+      display: "K7Q4-M2XD",
+      expiresAt: String(NOW + 600_000),
+    }),
+    { ...shown, exchange: 2 },
+  );
+  assert.deepEqual(
+    connectStepOnCreated(shown, { outcome: "failed", error: "CODE_MISMATCH" }),
     { step: "mismatch" },
   );
   // Without a shown code (closed or expired dialog) an event changes nothing.
@@ -209,33 +211,29 @@ test("viewer dialog: code -> paired or mismatch, expiry", () => {
   assert.equal(connectStepOnTick(expired, NOW + 600_000), expired);
 });
 
-test("sharer dialog: Connect needs a full code; a redeem waits for confirmation", () => {
+test("sharer dialog: Connect needs a full code; a redeem is confirmed or waits", () => {
   assert.ok(!canRedeem("K7Q4M2X"));
   assert.ok(canRedeem("K7Q4M2XD"));
-  assert.equal(redeemedStep(hostStatus()), null);
   assert.equal(redeemedStep({ pair: null }), null);
+  assert.deepEqual(redeemedStep(hostStatus()), {
+    step: "paired",
+    partnerName: "n2",
+    pairId: "p",
+  });
   const pending = hostStatus();
   pending.pair!.awaitingConfirm = true;
   pending.pair!.outgoing = null;
   assert.deepEqual(redeemedStep(pending), {
-    step: "paired",
-    check: "AAAA-BBBB",
+    step: "waiting",
     partnerName: "n2",
     pairId: "p",
   });
 });
 
-test("the Host's sharing card still waits for the owner's confirmation", () => {
-  const awaiting = hostStatus();
-  awaiting.pair!.awaitingConfirm = true;
-  const state = pageState({ ...base, snapshot: snapshot(pair(1), awaiting) });
-  assert.ok(state.kind === "paired" && state.partner.awaitingConfirm);
-  // Disconnect: a snapshot without a pair is the "none" state again.
-  assert.equal(
-    pageState({ ...base, snapshot: snapshot(pair(1)) }).kind,
-    "paired",
-  );
-  assert.equal(pageState({ ...base, snapshot: snapshot(null) }).kind, "none");
+test("redeem errors name the failed code", () => {
+  assert.equal(errorCode("INVALID_ARGUMENT"), "INVALID_ARGUMENT");
+  assert.equal(errorCode("CANCELLED"), "CANCELLED");
+  assert.equal(errorKey("CANCELLED"), "The other device cancelled the code");
 });
 
 test("presets and capabilities", () => {
@@ -314,8 +312,6 @@ test("code normalization", () => {
   assert.equal(normalizeCode("O0 Il1 U"), "00111");
   assert.equal(typedCode("k7q4 m2xd"), "K7Q4M2XD");
   assert.equal(typedCode("K7Q4-M2XDZZZ"), "K7Q4M2XD");
-  assert.equal(formatCode("K7Q4M2XD"), "K7Q4-M2XD");
-  assert.equal(formatCode("K7Q"), "K7Q");
 });
 
 test("countdown", () => {
@@ -359,7 +355,14 @@ test("kind labels, names and errors", () => {
   assert.equal(errorCode("PAIR_EXISTS"), "PAIR_EXISTS");
   assert.equal(errorCode(new Error("x REMOTE_NOT_READY")), "REMOTE_NOT_READY");
   assert.equal(errorCode("boom"), "");
-  // The Host's wrong-code answer and the viewer's refused `pair.created` read the same.
-  assert.equal(errorKey("INVALID_ARGUMENT"), errorKey("CODE_MISMATCH"));
+  // A typo on the sharer asks to type again; a refused code on the viewer needs a new one.
+  assert.equal(
+    errorKey("INVALID_ARGUMENT"),
+    "The code did not match; try again",
+  );
+  assert.equal(
+    errorKey("CODE_MISMATCH"),
+    "The code did not match. Generate a new code.",
+  );
   assert.equal(errorKey("boom"), null);
 });

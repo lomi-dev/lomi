@@ -23,9 +23,7 @@ import {
   onPairCreated,
   remotePairCodeCancel,
   remotePairCodeNew,
-  remotePairConfirm,
   remotePairRedeem,
-  remotePairUnpair,
 } from "./remote-pairing";
 import { sharedHostSignIn } from "./shared-host";
 import { Modal } from "./ui";
@@ -37,36 +35,16 @@ const errorText = (cause: unknown) => {
 
 type Preset = "view" | "work" | "full";
 
-/** "Connected: me ↔ partner" and the security code both devices must show. */
-function Done({
-  check,
-  partnerName,
-  me,
-}: {
-  check: string;
-  partnerName: string;
-  me: string;
-}) {
+function Done({ partnerName, me }: { partnerName: string; me: string }) {
   return (
-    <>
-      <p role="status">
-        <Check size={14} aria-hidden="true" />{" "}
-        {t("Connected: {me} ↔ {partner}", { me, partner: partnerName })}
-      </p>
-      <p>{t("Security code")}</p>
-      <CodeDisplay
-        code={check.replace("-", "")}
-        label={t("Security code")}
-        length={CODE_LENGTH}
-      />
-      <p className="settings-help">
-        {t("Check that this code is the same on both devices.")}
-      </p>
-    </>
+    <p role="status">
+      <Check size={14} aria-hidden="true" />{" "}
+      {t("Connected: {me} ↔ {partner}", { me, partner: partnerName })}
+    </p>
   );
 }
 
-/** Viewer: shows a code until the sharing computer redeems it, then the security code. */
+/** Viewer: shows a code until the sharing computer redeems it. */
 export function ConnectDialog({
   name,
   onClose,
@@ -83,7 +61,9 @@ export function ConnectDialog({
     try {
       const shown = await remotePairCodeNew(name);
       // The relay's answer may already have moved the dialog on.
-      setStep((s) => (s.step === "creating" ? { step: "code", ...shown } : s));
+      setStep((s) =>
+        s.step === "creating" ? { step: "code", ...shown, exchange: 1 } : s,
+      );
     } catch (cause) {
       setStep({ step: "error", message: errorText(cause) });
     }
@@ -126,16 +106,6 @@ export function ConnectDialog({
     onClose();
   };
 
-  // "Codes differ" disconnects; "Codes match" is only this device's acknowledgement.
-  const differ = async () => {
-    try {
-      await remotePairUnpair();
-      onClose();
-    } catch (cause) {
-      setStep({ step: "error", message: errorText(cause) });
-    }
-  };
-
   return (
     <Modal
       title={t("Connect a device")}
@@ -162,6 +132,14 @@ export function ConnectDialog({
                 label={t("Pairing code")}
                 length={CODE_LENGTH}
               />
+              {step.exchange > 1 && (
+                <p role="alert">
+                  {t(
+                    "The code did not match. Type it again on the other device.",
+                  )}{" "}
+                  {t("Attempt {n} of 3", { n: step.exchange })}
+                </p>
+              )}
               <p className="settings-help" role="timer">
                 {t("Expires in {time}", {
                   time: formatCountdown(step.expiresAt, now),
@@ -173,42 +151,24 @@ export function ConnectDialog({
             <p role="alert">{t("The code expired")}</p>
           )}
           {step.step === "mismatch" && (
-            <p role="alert">{t("The code did not match; try again")}</p>
+            <p role="alert">
+              {t("The code did not match. Generate a new code.")}
+            </p>
           )}
           {step.step === "paired" && (
-            <>
-              <Done
-                check={step.check}
-                partnerName={step.partnerName}
-                me={name}
-              />
-              <p className="settings-help">
-                {t("Waiting for confirmation on {name}", {
-                  name: step.partnerName,
-                })}
-              </p>
-            </>
+            <Done partnerName={step.partnerName} me={name} />
           )}
           {step.step === "error" && <p role="alert">{step.message}</p>}
         </div>
         <div className="dialog-actions">
           {step.step === "paired" ? (
-            <>
-              <button
-                type="button"
-                className="button"
-                onClick={() => void differ()}
-              >
-                {t("Codes differ")}
-              </button>
-              <button
-                type="button"
-                className="button button-primary"
-                onClick={onClose}
-              >
-                {t("Codes match")}
-              </button>
-            </>
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={onClose}
+            >
+              {t("Done")}
+            </button>
           ) : (
             <button type="button" className="button" onClick={close}>
               {t("Cancel")}
@@ -249,8 +209,8 @@ export function RedeemDialog({
 
   const redeem = () => remotePairRedeem(code, presetAccess(preset), name);
   const finish = (status: Awaited<ReturnType<typeof redeem>>) => {
-    const paired = redeemedStep(status);
-    if (paired) setStep(paired);
+    const next = redeemedStep(status);
+    if (next) setStep(next);
     else throw new Error("INVALID_ARGUMENT");
   };
   const connect = async () => {
@@ -296,32 +256,19 @@ export function RedeemDialog({
     }
   };
 
-  // The other device answered "Codes differ" (or the pair ended): nothing was granted.
-  const pendingPair = step.step === "paired" ? step.pairId : null;
+  // The viewer's confirmation arrives as `pair.changed`; a pair that ends first granted nothing.
+  const pendingPair = step.step === "waiting" ? step.pairId : null;
   useEffect(() => {
     if (!pendingPair) return;
     const off = onPairChanged((status) => {
-      if (status.pair?.pairId === pendingPair) return;
+      const next = status.pair?.pairId === pendingPair && redeemedStep(status);
+      if (next) return setStep(next);
       setCode("");
       setStep({ step: "form" });
-      setError(
-        t("The other device reported different codes. Nothing was shared."),
-      );
+      setError(t("The code did not match; try again"));
     });
     return () => void off.then((unlisten) => unlisten());
   }, [pendingPair]);
-
-  // "Codes match" grants the chosen access on this computer; "Codes differ" disconnects.
-  const decide = async (match: boolean) => {
-    if (step.step !== "paired") return;
-    try {
-      if (match) await remotePairConfirm(step.pairId);
-      else await remotePairUnpair();
-      onClose();
-    } catch (cause) {
-      setError(errorText(cause));
-    }
-  };
 
   const presets = [
     ["view", t("View")],
@@ -399,29 +346,25 @@ export function RedeemDialog({
               </p>
             </>
           )}
+          {step.step === "waiting" && (
+            <p role="status">
+              {t("Waiting for {name} to confirm", { name: step.partnerName })}
+            </p>
+          )}
           {step.step === "paired" && (
-            <Done check={step.check} partnerName={step.partnerName} me={name} />
+            <Done partnerName={step.partnerName} me={name} />
           )}
           {error && <p role="alert">{error}</p>}
         </div>
         <div className="dialog-actions">
-          {step.step === "paired" ? (
-            <>
-              <button
-                type="button"
-                className="button"
-                onClick={() => void decide(false)}
-              >
-                {t("Codes differ")}
-              </button>
-              <button
-                type="button"
-                className="button button-primary"
-                onClick={() => void decide(true)}
-              >
-                {t("Codes match")}
-              </button>
-            </>
+          {step.step === "paired" || step.step === "waiting" ? (
+            <button
+              type="button"
+              className={`button${step.step === "paired" ? " button-primary" : ""}`}
+              onClick={onClose}
+            >
+              {step.step === "paired" ? t("Done") : t("Close")}
+            </button>
           ) : (
             <>
               <button type="button" className="button" onClick={onClose}>

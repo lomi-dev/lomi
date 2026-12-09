@@ -171,10 +171,6 @@ export function normalizeCode(text: string): string {
 export const typedCode = (text: string): string =>
   normalizeCode(text).slice(0, CODE_LENGTH);
 
-/** `K7Q4M2XD` -> `K7Q4-M2XD`; also the check value. */
-export const formatCode = (code: string) =>
-  code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
-
 export function formatCountdown(expiresAt: string | number, now: number) {
   const seconds = Math.max(0, Math.ceil((Number(expiresAt) - now) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -219,8 +215,9 @@ const ERROR_TEXT = {
   PAIR_CODE_INVALID: msg("That code is not valid or has expired."),
   PAIR_EXISTS: msg("This account already has a connection."),
   RESOURCE_EXHAUSTED: msg("Too many attempts. Try again later."),
-  CODE_MISMATCH: msg("The code did not match; try again"),
+  CODE_MISMATCH: msg("The code did not match. Generate a new code."),
   INVALID_ARGUMENT: msg("The code did not match; try again"),
+  CANCELLED: msg("The other device cancelled the code"),
   PAIR_NOT_TRUSTED: msg(
     "Sharing back needs a connection started from this computer with Connect a device.",
   ),
@@ -248,13 +245,9 @@ export interface PartnerView {
   name: string;
   kind: PairKind;
   online: boolean;
-  check: string;
   outgoing: PairAccess | null;
-  pairId: string;
-  /** Sharer: the owner still has to confirm that the security codes match. */
+  /** Sharer: the viewer has not confirmed yet, so no access is granted. */
   awaitingConfirm: boolean;
-  /** Viewer: the sharer has not confirmed yet, so no access is granted. */
-  waiting: boolean;
   /** hidden: this device cannot share; unavailable: no trusted Host link. */
   share: "hidden" | "unavailable" | "ready";
 }
@@ -302,12 +295,8 @@ export function pageState(input: {
       name: partner.name,
       kind: partner.kind,
       online: partnerOnline(partner, input.hosts, input.now),
-      check: formatCode(snapshot.host?.pair?.check ?? snapshot.check ?? ""),
       outgoing,
-      pairId: pair.pairId,
       awaitingConfirm: snapshot.host?.pair?.awaitingConfirm === true,
-      // Epoch 1: the sharer's Host has not published any access (pairing.md §7.5).
-      waiting: pair.you === 2 && pair.epoch === "1" && pair.access.length === 0,
       share: !canShare
         ? "hidden"
         : !snapshot.host || input.shareDenied
@@ -320,9 +309,9 @@ export function pageState(input: {
 // "Connect a device" dialog (viewer): shows a code until the sharer redeems it.
 export type ConnectStep =
   | { step: "creating" }
-  | { step: "code"; display: string; expiresAt: string }
+  | { step: "code"; display: string; expiresAt: string; exchange: number }
   | { step: "expired" }
-  | { step: "paired"; check: string; partnerName: string }
+  | { step: "paired"; partnerName: string }
   | { step: "mismatch" }
   | { step: "error"; message: string };
 
@@ -332,13 +321,19 @@ export function connectStepOnCreated(
   created: PairCreated,
 ): ConnectStep {
   if (current.step !== "code" && current.step !== "creating") return current;
-  return created.ok
-    ? {
-        step: "paired",
-        check: formatCode(created.check),
-        partnerName: created.partnerName,
-      }
-    : { step: "mismatch" };
+  switch (created.outcome) {
+    case "paired":
+      return { step: "paired", partnerName: created.partnerName };
+    case "retry":
+      return {
+        step: "code",
+        display: created.display,
+        expiresAt: created.expiresAt,
+        exchange: created.exchange,
+      };
+    case "failed":
+      return { step: "mismatch" };
+  }
 }
 
 /** The shown code's countdown ran out. */
@@ -350,22 +345,22 @@ export const connectStepOnTick = (
     ? { step: "expired" }
     : current;
 
-// "I have a code" dialog (sharer): redeem with the chosen preset, then compare the codes.
+// "I have a code" dialog (sharer): redeem with the chosen preset, then wait for the viewer.
 export type RedeemStep =
   | { step: "form" }
   | { step: "busy" }
   | { step: "signin"; userCode: string; verificationUrl: string }
-  | { step: "paired"; check: string; partnerName: string; pairId: string };
+  | { step: "waiting"; partnerName: string; pairId: string }
+  | { step: "paired"; partnerName: string; pairId: string };
 
-/** The pending connection a successful `pair.redeem` reports, else `null`. */
+/** The connection a `pair.redeem` or a later `pair.changed` reports, else `null`. */
 export function redeemedStep(
   status: PairStatus,
-): (RedeemStep & { step: "paired" }) | null {
+): (RedeemStep & { step: "waiting" | "paired" }) | null {
   const pair = status.pair;
-  if (!pair?.awaitingConfirm || !pair.check) return null;
+  if (!pair) return null;
   return {
-    step: "paired",
-    check: formatCode(pair.check),
+    step: pair.awaitingConfirm ? "waiting" : "paired",
     partnerName: pair.partner.name,
     pairId: pair.pairId,
   };

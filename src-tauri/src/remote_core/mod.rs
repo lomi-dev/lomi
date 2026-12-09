@@ -114,6 +114,8 @@ enum Cmd {
     PairCodeNew {
         device_fp: String,
         viewer_host_fp: Option<String>,
+        name: String,
+        host_id: Option<String>,
         reply: oneshot::Sender<Result<serde_json::Value, String>>,
     },
     /// Wipes the held code; the reply says whether there was one.
@@ -123,9 +125,7 @@ enum Cmd {
         pair_id: String,
         epoch: String,
         host_fp: Option<String>,
-        check: Option<String>,
     },
-    PairState(oneshot::Sender<Option<engine::PairView>>),
     /// Debug probe: the first Host of the list.
     #[cfg(debug_assertions)]
     FirstHost(oneshot::Sender<Option<String>>),
@@ -558,11 +558,15 @@ impl Actor {
             Cmd::PairCodeNew {
                 device_fp,
                 viewer_host_fp,
+                name,
+                host_id,
                 reply,
             } => {
                 let _ = reply.send(self.engine.pair_code_new(
                     &device_fp,
                     viewer_host_fp.as_deref(),
+                    &name,
+                    host_id.as_deref(),
                     self.now(),
                 ));
             }
@@ -573,19 +577,11 @@ impl Actor {
                 pair_id,
                 epoch,
                 host_fp,
-                check,
             } => {
-                let outs = self.engine.trust_pair(
-                    &pair_id,
-                    &epoch,
-                    host_fp.as_deref(),
-                    check.as_deref(),
-                    self.now(),
-                );
+                let outs = self
+                    .engine
+                    .trust_pair(&pair_id, &epoch, host_fp.as_deref(), self.now());
                 self.apply(outs);
-            }
-            Cmd::PairState(reply) => {
-                let _ = reply.send(self.engine.state().pair.clone());
             }
         }
     }

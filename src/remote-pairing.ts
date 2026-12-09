@@ -42,8 +42,7 @@ export interface PairStatus {
     partner: { slot: number; kind: PairKind; name: string };
     outgoing: PairAccess | null;
     incoming: PairAccess | null;
-    check: string;
-    /** Sharer: the owner has not confirmed the security code yet; no access is granted. */
+    /** Sharer: the viewer has not confirmed yet; no access is granted. */
     awaitingConfirm?: boolean;
   } | null;
 }
@@ -51,17 +50,20 @@ export interface PairSnapshot {
   deviceId: string;
   pair: GetPair | null;
   host: PairStatus | null;
-  check: string | null;
 }
 /** The code this device shows (viewer); `display` is `XXXX-XXXX`, `expiresAt` decimal milliseconds. */
 export interface PairCodeShown {
   display: string;
   expiresAt: string;
 }
-/** The relay's `pair.created` for the shown code, after the core verified (or refused) it. */
+/**
+ * The relay's `pair.created` for the shown code, after the core verified it: connected, a typo
+ * (the same code stays shown, `exchange` is the attempt, 2 or 3) or refused.
+ */
 export type PairCreated =
-  | { ok: true; pairId: string; check: string; partnerName: string }
-  | { ok: false; error: string };
+  | { outcome: "paired"; pairId: string; partnerName: string }
+  | { outcome: "retry"; exchange: number; display: string; expiresAt: string }
+  | { outcome: "failed"; error: string };
 
 export const remotePairState = () => invoke<PairSnapshot>("remote_pair_state");
 export const remotePairCodeNew = (name: string) =>
@@ -70,8 +72,6 @@ export const remotePairCodeCancel = () =>
   invoke<{ cancelled: boolean }>("remote_pair_code_cancel");
 export const remotePairAccessSet = (access: PairAccess | null) =>
   invoke<PairStatus>("remote_pair_access_set", { access });
-export const remotePairConfirm = (pairId: string) =>
-  invoke<PairStatus>("remote_pair_confirm", { pairId });
 export const remotePairRedeem = (
   input: string,
   access: PairAccess,

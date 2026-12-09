@@ -7565,8 +7565,3 @@ h3 {
   display: flex;
   gap: var(--space-8);
 }
-.pair-check {
-  font-family: var(--font-family-mono);
-  font-size: var(--font-size-18);
-  color: var(--color-surface-text);
-}

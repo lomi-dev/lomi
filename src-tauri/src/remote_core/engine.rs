@@ -88,7 +88,6 @@ pub struct CoreState {
 pub struct PairView {
     pub pair_id: String,
     pub epoch: String,
-    pub check: Option<String>,
     pub partner_name: Option<String>,
     pub partner_kind: Option<String>,
     pub host_id: Option<String>,
@@ -152,7 +151,8 @@ pub enum Out {
     /// The link stopped without an automatic retry: fetch a new token after this many ms.
     NeedTokenLater(u64),
     State(CoreState),
-    /// `pair.created` applied: the adopted pair (`directory.applyPairCreated`) or its error code.
+    /// `pair.created` applied: the outcome of `directory.applyPairCreated` (`paired`, `retry` or
+    /// `failed`) or its error code.
     PairCreated(Result<Value, String>),
     Mark(&'static str, Option<(&'static str, u64)>),
     Tunnel(TunnelOut),
@@ -974,18 +974,22 @@ impl Engine {
         out
     }
 
-    /// Viewer: a fresh pairing code held by the core for 10 minutes. The answer carries what
-    /// `POST /remote/pair/codes` needs (`lookup`, `deviceProof`), the code to show and `expiresAt`.
+    /// Viewer: a fresh pairing code held by the core for 10 minutes. The answer carries the
+    /// `POST /remote/pair/codes` body (`request`), the code to show and `expiresAt`.
     pub fn pair_code_new(
         &self,
         device_fp: &str,
         viewer_host_fp: Option<&str>,
+        name: &str,
+        host_id: Option<&str>,
         now: Now,
     ) -> Result<Value, String> {
         let dir = self.dir.ok_or_else(|| "REMOTE_NOT_READY".to_owned())?;
         let args = json!({
             "deviceFingerprint": device_fp,
             "viewerHostFingerprint": viewer_host_fp,
+            "name": name,
+            "hostId": host_id,
             "nowMs": now.wall_ms,
         });
         bridge::json_call(dir, "directory.pairCodeNew", &args, &[])
@@ -997,17 +1001,22 @@ impl Engine {
             .is_some_and(|v| v["cancelled"] == true)
     }
 
-    /// The relay's `pair.created` for this viewer device: the core verifies `hostProof` with the
-    /// held code and pins the sharer's Host. `Err("proofMismatch")`: the caller deletes the pair.
+    /// The relay's `pair.created` for this viewer device: the core verifies `hostConfirm` with the
+    /// held code and pins the sharer's Host. The caller makes the HTTP call the outcome names;
+    /// `Err("proofMismatch")` means it deletes the pair. A stale event (`ignored`) is dropped.
     fn apply_pair_created(&mut self, data: &Value, now: Now, out: &mut Vec<Out>) {
         let args = json!({ "data": data, "nowMs": now.wall_ms });
         let result = match self.dir {
             Some(dir) => bridge::json_call(dir, "directory.applyPairCreated", &args, &[]),
             None => Err("REMOTE_NOT_READY".to_owned()),
         };
-        if result.is_ok() {
-            self.sync_hosts();
-            out.push(Out::Persist);
+        match &result {
+            Ok(v) if v["outcome"] == "ignored" => return,
+            Ok(v) if v["outcome"] == "paired" => {
+                self.sync_hosts();
+                out.push(Out::Persist);
+            }
+            _ => {}
         }
         out.push(Out::PairCreated(result));
     }
@@ -1018,11 +1027,10 @@ impl Engine {
         pair_id: &str,
         epoch: &str,
         host_fp: Option<&str>,
-        check: Option<&str>,
         now: Now,
     ) -> Vec<Out> {
         let mut out = Vec::new();
-        let args = json!({ "pairId": pair_id, "epoch": epoch, "hostFingerprint": host_fp, "check": check });
+        let args = json!({ "pairId": pair_id, "epoch": epoch, "hostFingerprint": host_fp });
         let effect = self.effect("directory.trustPair", args, &[]);
         self.merge(effect, now, &mut out);
         self.finish(now, &mut out);
@@ -1121,7 +1129,6 @@ impl Engine {
             .map(|p| PairView {
                 pair_id: text(&p["pairId"]).unwrap_or_default(),
                 epoch: text(&p["epoch"]).unwrap_or_default(),
-                check: text(&p["check"]),
                 partner_name: text(&p["partnerName"]),
                 partner_kind: text(&p["partnerKind"]),
                 host_id: text(&p["hostId"]),
@@ -1561,8 +1568,6 @@ mod tests {
         serde_json::to_vec(&body).unwrap()
     }
 
-    const CHECK: &str = "QS0TWNFM";
-
     #[test]
     fn a_tunnel_is_refused_for_an_unpinned_or_changed_host_key() {
         let device = DeviceInfo {
@@ -1576,11 +1581,10 @@ mod tests {
         assert_eq!(open(&mut e).unwrap_err(), "HOST_NOT_PINNED");
 
         // The Host key comes from the pair the desktop Host verified, never from the server.
-        let out = e.trust_pair(PAIR, "1", Some(&"a".repeat(64)), Some(CHECK), at(40));
+        let out = e.trust_pair(PAIR, "1", Some(&"a".repeat(64)), at(40));
         assert!(has(&out, &Out::Persist));
         let pair = e.state().pair.clone().unwrap();
         assert_eq!(pair.pair_id, PAIR);
-        assert_eq!(pair.check.as_deref(), Some(CHECK));
         e.on_session(200, &with_pin(Some(&"a".repeat(64))), "u1", at(50));
         assert!(!e.state().hosts[0].pin_mismatch);
         assert_eq!(
@@ -1601,7 +1605,7 @@ mod tests {
     #[test]
     fn a_pair_survives_a_logout_and_a_new_server_key_stays_pending() {
         let mut e = connect(Engine::new(HASH, 10), "u1");
-        e.trust_pair(PAIR, "1", Some(&"a".repeat(64)), None, at(40));
+        e.trust_pair(PAIR, "1", Some(&"a".repeat(64)), at(40));
         e.on_session(200, &with_pin(Some(&"a".repeat(64))), "u1", at(50));
         assert!(!e.state().hosts[0].pin_mismatch);
         e.wipe(Status::SignedOut, at(60));
@@ -1619,8 +1623,10 @@ mod tests {
 
     const ACCOUNT: &str = "55555555-5555-4555-8555-555555555555";
 
-    fn pair_created(proof: &str) -> Value {
-        json!({ "seq": "1", "pairId": PAIR, "epoch": "1", "you": 2, "hostProof": proof,
+    fn pair_created(sid: &str, r: &lomi_remote_crypto_canonical::pairing::HostResponse) -> Value {
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        json!({ "seq": "1", "pairId": PAIR, "epoch": "1", "you": 2,
+            "sid": sid, "yb": hex(&r.yb), "hostConfirm": hex(&r.host_confirm),
             "partner": { "slot": 1, "kind": "desktop", "name": "woro-server",
                 "deviceId": "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c", "hostId": HOST,
                 "deviceFingerprint": "b".repeat(64), "hostFingerprint": host_fp(),
@@ -1632,48 +1638,100 @@ mod tests {
     }
 
     #[test]
-    fn a_pair_created_for_the_held_code_is_adopted_once_and_a_wrong_proof_is_refused() {
-        use lomi_remote_crypto_canonical::pairing::{self as crypto, PairKey};
+    fn a_pair_created_is_confirmed_retried_or_exhausted_by_the_core() {
+        use lomi_remote_crypto_canonical::pairing::{self as crypto};
         let mut e = Engine::new(HASH, 11);
         e.begin_exchange(at(0));
         e.on_session(200, &session_body(ACCOUNT, "dev-1", true), "u1", at(10));
         assert_eq!(
             Engine::new(HASH, 8)
-                .pair_code_new(&"7".repeat(64), None, at(0))
+                .pair_code_new(&"7".repeat(64), None, "me", None, at(0))
                 .unwrap_err(),
             "REMOTE_NOT_READY"
         );
-        let offer = e
-            .pair_code_new(&"7".repeat(64), Some(&"8".repeat(64)), at(20))
-            .unwrap();
-        assert_eq!(offer["code"].as_str().unwrap().len(), 8);
         let account: [u8; 16] = lomi_remote_core::tunnel::unhex(&ACCOUNT.replace('-', "")).unwrap();
-        let fp = [0xaa; 32];
-        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let pair_id: [u8; 16] = lomi_remote_core::tunnel::unhex(&PAIR.replace('-', "")).unwrap();
+        // The sharer's answer to the exchange `request` for `code` (device and viewer Host keys
+        // as `pair_code_new` got them).
+        let answer = |code: &str, request: &Value| {
+            let sid: [u8; 16] =
+                lomi_remote_core::tunnel::unhex(request["sid"].as_str().unwrap()).unwrap();
+            let ya: [u8; 32] =
+                lomi_remote_core::tunnel::unhex(request["ya"].as_str().unwrap()).unwrap();
+            let r = crypto::respond(
+                &crypto::parse_code(code).unwrap(),
+                &account,
+                &sid,
+                &ya,
+                &[0xaa; 32],
+                &[0xbb; 32],
+                &[0x77; 32],
+                &[0x88; 32],
+                &pair_id,
+            )
+            .unwrap();
+            pair_created(request["sid"].as_str().unwrap(), &r)
+        };
+        let outcome = |e: &mut Engine, data: Value, now| {
+            let mut out = Vec::new();
+            e.link_event(&server_event(data), at(now), &mut out);
+            out
+        };
 
-        // A proof made with another code uses the held code up.
-        let other = PairKey::derive(&crypto::parse_code("K7Q4M2XD").unwrap(), &account);
-        let mut out = Vec::new();
-        let bad = hex(&other.host_proof(&fp, &crypto::NONE));
-        e.link_event(&server_event(pair_created(&bad)), at(30), &mut out);
-        assert_eq!(out, [Out::PairCreated(Err("proofMismatch".into()))]);
+        let offer = e
+            .pair_code_new(&"7".repeat(64), Some(&"8".repeat(64)), "me", None, at(20))
+            .unwrap();
+        let code = offer["code"].as_str().unwrap().to_owned();
+        assert_eq!(code.len(), 8);
+        assert_eq!(offer["request"]["name"], "me");
+
+        // An event for another exchange is dropped.
+        let mut stale = answer(&code, &offer["request"]);
+        stale["sid"] = json!("00".repeat(16));
+        assert!(outcome(&mut e, stale, 25).is_empty());
+
+        // Two typos keep the code and start a new exchange each; the third one uses it up.
+        let wrong = if code == "K7Q4M2XD" {
+            "K7Q4M2XE"
+        } else {
+            "K7Q4M2XD"
+        };
+        let mut request = offer["request"].clone();
+        for exchange in 2..=3 {
+            let out = outcome(&mut e, answer(wrong, &request), 30);
+            let Some(Out::PairCreated(Ok(done))) = out.last() else {
+                panic!("no retry: {out:?}");
+            };
+            assert_eq!(done["outcome"], "retry");
+            assert_eq!(done["exchange"], exchange);
+            assert_eq!(done["code"], code);
+            assert_ne!(done["retry"]["sid"], request["sid"]);
+            request = done["retry"].clone();
+        }
+        let out = outcome(&mut e, answer(wrong, &request), 35);
+        let Some(Out::PairCreated(Ok(done))) = out.last() else {
+            panic!("not failed: {out:?}");
+        };
+        assert_eq!(
+            (done["outcome"].as_str(), done["reason"].as_str()),
+            (Some("failed"), Some("exhausted"))
+        );
         assert!(!e.pair_code_cancel());
 
-        // The right proof is adopted: the check comes back and the code is gone.
-        let again = e.pair_code_new(&"7".repeat(64), None, at(40)).unwrap();
-        let proof = hex(&PairKey::derive(
-            &crypto::parse_code(again["code"].as_str().unwrap()).unwrap(),
-            &account,
-        )
-        .host_proof(&fp, &[0xbb; 32]));
-        let mut out = Vec::new();
-        e.link_event(&server_event(pair_created(&proof)), at(50), &mut out);
+        // A fresh code answered correctly is adopted and the key pinned.
+        let offer = e
+            .pair_code_new(&"7".repeat(64), Some(&"8".repeat(64)), "me", None, at(40))
+            .unwrap();
+        let code = offer["code"].as_str().unwrap();
+        let out = outcome(&mut e, answer(code, &offer["request"]), 50);
         let Some(Out::PairCreated(Ok(done))) = out.last() else {
             panic!("not adopted: {out:?}");
         };
+        assert_eq!(done["outcome"], "paired");
         assert_eq!(done["partnerName"], "woro-server");
         assert_eq!(done["pairId"], PAIR);
-        assert_eq!(done["check"].as_str().unwrap().len(), 8);
+        assert_eq!(done["confirm"]["pairId"], PAIR);
+        assert_eq!(done["confirm"]["deviceConfirm"].as_str().unwrap().len(), 64);
         assert_eq!(done["partnerDeviceFingerprint"], "b".repeat(64));
         assert!(out.contains(&Out::Persist));
         assert_eq!(e.state().pair.as_ref().unwrap().pair_id, PAIR);

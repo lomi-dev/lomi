@@ -32,7 +32,6 @@ import {
   remoteDeviceDefaultName,
   remoteDeviceRename,
   remotePairAccessSet,
-  remotePairConfirm,
   remotePairState,
   remotePairUnpair,
   remotePairWatch,
@@ -310,18 +309,6 @@ export default function RemoteSettingsPage({
     }
   };
 
-  const confirmCodes = async (pairId: string) => {
-    setBusy(true);
-    try {
-      await remotePairConfirm(pairId);
-      await refresh();
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const disconnect = async () => {
     setBusy(true);
     try {
@@ -448,48 +435,18 @@ export default function RemoteSettingsPage({
                 {state.partner.online ? t("Online") : t("Offline")}
               </span>
             </SettingRow>
-            <SettingRow
-              label={t("Security code")}
-              description={t(
-                "Check that this code is the same on both devices.",
-              )}
-            >
-              <code className="pair-check">{state.partner.check}</code>
-            </SettingRow>
             {state.partner.awaitingConfirm ? (
-              <SettingRow label={t("Confirm connection")}>
-                <button
-                  type="button"
-                  className="button"
-                  disabled={busy}
-                  onClick={() => void disconnect()}
-                >
-                  {t("Codes differ")}
-                </button>
-                <button
-                  type="button"
-                  className="button button-primary"
-                  disabled={busy}
-                  onClick={() => void confirmCodes(state.partner.pairId)}
-                >
-                  {t("Codes match")}
-                </button>
-              </SettingRow>
+              <SettingRow
+                label={t("Waiting for {name} to confirm", {
+                  name: state.partner.name,
+                })}
+              />
             ) : (
-              <>
-                {state.partner.waiting && (
-                  <SettingRow
-                    label={t("Waiting for confirmation on {name}", {
-                      name: state.partner.name,
-                    })}
-                  />
-                )}
-                <Sharing
-                  partner={state.partner}
-                  onSet={(a) => void setAccess(a)}
-                  busy={busy}
-                />
-              </>
+              <Sharing
+                partner={state.partner}
+                onSet={(a) => void setAccess(a)}
+                busy={busy}
+              />
             )}
             <SettingRow label={t("Disconnect")}>
               <button

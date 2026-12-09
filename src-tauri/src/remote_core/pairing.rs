@@ -25,8 +25,9 @@ type HostClient = lomi_platform::windows::LocalClient;
 const MAX_INPUT_BYTES: usize = 512;
 const NAME_MAX_CHARS: usize = 40;
 const DEFAULT_NAME: &str = "lomi-desktop";
-/// `{ok: true, pairId, check, partnerName}` once the core verified the sharer, else
-/// `{ok: false, error}` (the pair was taken back).
+/// The viewer's answer to the relay's `pair.created`: `{outcome: "paired", pairId, partnerName}`,
+/// `{outcome: "retry", exchange, display, expiresAt}` (typo, the code stays shown) or
+/// `{outcome: "failed", error}` (the pair was taken back).
 const PAIR_CREATED_EVENT: &str = "remote-pair-created";
 
 static WATCHING: AtomicBool = AtomicBool::new(false);
@@ -81,6 +82,7 @@ fn map_local_error(error: &LocalError, conflict: &str) -> String {
     match error {
         LocalError::Conflict => conflict.into(),
         LocalError::InvalidArgument => "INVALID_ARGUMENT".into(),
+        LocalError::Cancelled => "CANCELLED".into(),
         LocalError::Unavailable => "HOST_UNAVAILABLE".into(),
         LocalError::PermissionDenied => "HOST_PERMISSION_DENIED".into(),
         LocalError::VersionMismatch => "UPDATE_REQUIRED".into(),
@@ -185,6 +187,24 @@ fn host_call(
         .map_err(|error| map_local_error(&error, conflict))
 }
 
+/// `pair.redeem` outlasts the 10 s request deadline of the Unix local client while the Host
+/// waits for the viewer. When the connection gives up, the pair the Host stored in the meantime
+/// is reported as still awaiting confirmation (`pair.changed` delivers the end).
+fn redeem_on_host(app: &tauri::AppHandle, call: LocalCall) -> Result<Value, String> {
+    let mut client = host_client(app, true)?;
+    match client.request(call) {
+        Ok(response) => response
+            .result
+            .map_err(|error| map_local_error(&error, "PAIR_EXISTS"))
+            .and_then(status_json),
+        Err(_) => host_call(app, LocalCall::PairStatus {}, false, "HOST_ERROR")
+            .and_then(status_json)
+            .ok()
+            .filter(|status| !status["pair"].is_null())
+            .ok_or_else(|| "HOST_UNAVAILABLE".to_owned()),
+    }
+}
+
 fn status_json(result: LocalResult) -> Result<Value, String> {
     match result {
         LocalResult::PairStatus(status) => {
@@ -230,7 +250,6 @@ fn trust_pair(app: &tauri::AppHandle, status: &Value) {
             pair_id,
             epoch,
             host_fp: Some(fp.to_owned()),
-            check: text(&pair["check"]),
         });
     }
 }
@@ -307,7 +326,7 @@ async fn request_ok(
 
 // ---- commands ----
 
-/// `{deviceId, pair, host, check}`; `pair` is the server's `GET /remote/pair` value, `host` the
+/// `{deviceId, pair, host}`; `pair` is the server's `GET /remote/pair` value, `host` the
 /// Host's `PairStatus` (only while the embedded Host runs; this never starts it).
 #[tauri::command]
 pub(crate) async fn remote_pair_state(
@@ -340,23 +359,11 @@ pub(crate) async fn remote_pair_state(
         trust_pair(&app, host);
         start_watch(&app);
     }
-    let pair_id = pair["pairId"].as_str();
-    let host_check = host
-        .as_ref()
-        .filter(|h| pair_id.is_some() && h["pair"]["pairId"].as_str() == pair_id)
-        .and_then(|h| h["pair"]["check"].as_str().map(str::to_owned));
-    let check = match host_check {
-        Some(check) => Some(check),
-        None => ask(&tx, Cmd::PairState)
-            .await?
-            .filter(|p| pair_id == Some(p.pair_id.as_str()))
-            .and_then(|p| p.check),
-    };
-    Ok(json!({ "deviceId": ids.device, "pair": pair, "host": host, "check": check }))
+    Ok(json!({ "deviceId": ids.device, "pair": pair, "host": host }))
 }
 
 /// Viewer: shows a new code. `{display, expiresAt}`; the core keeps the code, the server the
-/// lookup and the device proof (`POST /remote/pair/codes`). Errors: `PAIR_EXISTS`,
+/// first CPace message (`POST /remote/pair/codes`). Errors: `PAIR_EXISTS`,
 /// `RESOURCE_EXHAUSTED`, `REMOTE_NOT_READY`, else the error text.
 #[tauri::command]
 pub(crate) async fn remote_pair_code_new(
@@ -392,16 +399,12 @@ pub(crate) async fn remote_pair_code_new(
     let offer = ask(&tx, |reply| Cmd::PairCodeNew {
         device_fp,
         viewer_host_fp,
+        name,
+        host_id,
         reply,
     })
     .await??;
-    let body = serde_json::to_vec(&json!({
-        "lookup": offer["lookup"],
-        "deviceProof": offer["deviceProof"],
-        "name": name,
-        "hostId": host_id,
-    }))
-    .map_err(|_| "INVALID_ARGUMENT".to_owned())?;
+    let body = serde_json::to_vec(&offer["request"]).map_err(|_| "INVALID_ARGUMENT".to_owned())?;
     match request(&auth, reqwest::Method::POST, "/remote/pair/codes", body).await {
         Ok((200, _)) => Ok(json!({ "display": offer["display"], "expiresAt": offer["expiresAt"] })),
         failed => {
@@ -455,26 +458,11 @@ pub(crate) async fn remote_pair_access_set(
     blocking(move || host_call(&app, call, false, "PAIR_NOT_TRUSTED").and_then(status_json)).await
 }
 
-/// The owner saw the same security code on both devices: the Host grants the chosen access.
-#[tauri::command]
-pub(crate) async fn remote_pair_confirm(
-    window: Window,
-    webview: Webview,
-    app: tauri::AppHandle,
-    pair_id: String,
-) -> Result<Value, String> {
-    trusted(&window, &webview)?;
-    let call: LocalCall = serde_json::from_value(json!({
-        "method": "pair.confirm",
-        "params": { "pairId": pair_id, "operatorIntent": "confirmed" },
-    }))
-    .map_err(|_| "INVALID_ARGUMENT".to_owned())?;
-    blocking(move || host_call(&app, call, false, "HOST_ERROR").and_then(status_json)).await
-}
-
 /// Sharer: redeems the code typed by the owner on this desktop's own Host with the chosen
-/// access (pending until `remote_pair_confirm`). Returns the Host's `PairStatus` with `check`.
-/// Errors: `INVALID_ARGUMENT` (wrong code), `PAIR_EXISTS`, `HOST_UNAVAILABLE`.
+/// access. The Host waits up to 30 s for the viewer's confirmation; the answer is its
+/// `PairStatus` (`awaitingConfirm` while the viewer has not confirmed, `pair.changed` follows).
+/// Errors: `INVALID_ARGUMENT` (wrong code), `CANCELLED` (the viewer cancelled the code),
+/// `PAIR_EXISTS`, `HOST_UNAVAILABLE`.
 #[tauri::command]
 pub(crate) async fn remote_pair_redeem(
     window: Window,
@@ -502,9 +490,7 @@ pub(crate) async fn remote_pair_redeem(
         &device_fingerprint(&info)?,
     )?;
     let handle = app.clone();
-    let status =
-        blocking(move || host_call(&handle, call, true, "PAIR_EXISTS").and_then(status_json))
-            .await?;
+    let status = blocking(move || redeem_on_host(&handle, call)).await?;
     start_watch(&app);
     Ok(status)
 }
@@ -559,31 +545,47 @@ pub(crate) fn remote_pair_watch(
     Ok(())
 }
 
-/// The core applied `pair.created` (viewer). Success: tells the window and hands the sharer's
-/// verified keys to this desktop's own Host. Failure: the server holds a pair this device cannot
-/// vouch for, so it is taken back (one retry) before the window hears of it.
+/// The core applied `pair.created` (viewer) and the outcome names the next relay call.
+/// `paired`: confirms with the relay (the sharer's Host then grants access), tells the window and
+/// hands the sharer's verified keys to this desktop's own Host. `retry`: a typo, the same code
+/// goes on with a fresh exchange. `failed` or an error: the server holds a pair or code this
+/// device cannot vouch for, so it is taken back (one retry) before the window hears of it.
 pub(crate) fn on_pair_created(
     app: &tauri::AppHandle,
     auth: &AuthController,
     result: Result<Value, String>,
 ) {
-    match result {
-        Ok(done) => {
-            let _ = app.emit_to(
-                "main",
-                PAIR_CREATED_EVENT,
-                json!({
-                    "ok": true,
-                    "pairId": done["pairId"],
-                    "check": done["check"],
-                    "partnerName": done["partnerName"],
-                }),
-            );
-            trust_own_host(app, &done);
-        }
-        Err(_) => {
-            let (app, auth) = (app.clone(), auth.clone());
-            tauri::async_runtime::spawn(async move {
+    let (app, auth) = (app.clone(), auth.clone());
+    tauri::async_runtime::spawn(async move {
+        let sent = match &result {
+            Ok(done) => match done["outcome"].as_str() {
+                Some("paired") => send_confirm(&auth, done).await,
+                Some("retry") => {
+                    send(
+                        &auth,
+                        reqwest::Method::PUT,
+                        "/remote/pair/codes",
+                        &done["retry"],
+                    )
+                    .await
+                }
+                _ => Err("CODE_MISMATCH".to_owned()),
+            },
+            Err(_) => Err("CODE_MISMATCH".to_owned()),
+        };
+        let done = result.unwrap_or(Value::Null);
+        let event = match sent {
+            Ok(()) if done["outcome"] == "paired" => {
+                trust_own_host(&app, &done);
+                json!({ "outcome": "paired", "pairId": done["pairId"], "partnerName": done["partnerName"] })
+            }
+            Ok(()) => json!({
+                "outcome": "retry",
+                "exchange": done["exchange"],
+                "display": done["display"],
+                "expiresAt": done["expiresAt"],
+            }),
+            Err(error) => {
                 for _ in 0..2 {
                     if let Ok((200 | 404, _)) =
                         request(&auth, reqwest::Method::DELETE, "/remote/pair", Vec::new()).await
@@ -591,14 +593,43 @@ pub(crate) fn on_pair_created(
                         break;
                     }
                 }
-                let _ = app.emit_to(
-                    "main",
-                    PAIR_CREATED_EVENT,
-                    json!({ "ok": false, "error": "CODE_MISMATCH" }),
-                );
-            });
-        }
+                json!({ "outcome": "failed", "error": error })
+            }
+        };
+        let _ = app.emit_to("main", PAIR_CREATED_EVENT, event);
+    });
+}
+
+/// One relay call with a JSON body; the server's error code on failure.
+async fn send(
+    auth: &AuthController,
+    method: reqwest::Method,
+    path: &str,
+    body: &Value,
+) -> Result<(), String> {
+    let body = serde_json::to_vec(body).map_err(|_| "INVALID_ARGUMENT".to_owned())?;
+    request_ok(auth, method, path, body).await.map(|_| ())
+}
+
+/// `POST /remote/pair/confirm`, once more when the first try fails.
+async fn send_confirm(auth: &AuthController, done: &Value) -> Result<(), String> {
+    let result = send(
+        auth,
+        reqwest::Method::POST,
+        "/remote/pair/confirm",
+        &done["confirm"],
+    )
+    .await;
+    if result.is_ok() {
+        return result;
     }
+    send(
+        auth,
+        reqwest::Method::POST,
+        "/remote/pair/confirm",
+        &done["confirm"],
+    )
+    .await
 }
 
 /// `pair.trust` on the own Host, once per pair and only while it runs. The Host may not have
