@@ -2737,7 +2737,7 @@
   "Connected: {me} ↔ {partner}": "Подключено: {me} ↔ {partner}",
   "What can the other device do on this computer?": "Что сможет делать другое устройство на этом компьютере?",
   "View: see terminals, chats, files and Git.": "Просмотр: видит терминалы, чаты, файлы и Git.",
-  "Work: also type, edit files and send chat messages.": "Работа: также печатает, правит файлы и отправляет сообщения в чате.",
+  "Work: also type in terminals, edit files and chat. A terminal can read and change everything your account can on this computer.": "Работа: также печатает в терминалах, правит файлы и пишет в чат. Терминал может читать и менять всё, к чему у вашей учётной записи есть доступ на этом компьютере.",
   "Full: everything, including Git push and agent permissions.": "Полный: всё, включая Git push и разрешения агента.",
   "Creating the code…": "Создание кода…",
   "Confirm this computer in the browser": "Подтвердите этот компьютер в браузере",

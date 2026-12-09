@@ -2702,7 +2702,7 @@
   "Connected: {me} ↔ {partner}": "Collegato: {me} ↔ {partner}",
   "What can the other device do on this computer?": "Cosa può fare l’altro dispositivo su questo computer?",
   "View: see terminals, chats, files and Git.": "Vista: vede terminali, chat, file e Git.",
-  "Work: also type, edit files and send chat messages.": "Lavoro: inoltre scrive, modifica file e invia messaggi in chat.",
+  "Work: also type in terminals, edit files and chat. A terminal can read and change everything your account can on this computer.": "Lavoro: inoltre scrive nei terminali, modifica file e chatta. Un terminale può leggere e modificare tutto ciò a cui il tuo account ha accesso su questo computer.",
   "Full: everything, including Git push and agent permissions.": "Completo: tutto, inclusi Git push e permessi dell’agente.",
   "Creating the code…": "Creazione del codice…",
   "Confirm this computer in the browser": "Conferma questo computer nel browser",

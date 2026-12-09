@@ -323,7 +323,9 @@ export function RedeemDialog({
                 {preset === "view"
                   ? t("View: see terminals, chats, files and Git.")
                   : preset === "work"
-                    ? t("Work: also type, edit files and send chat messages.")
+                    ? t(
+                        "Work: also type in terminals, edit files and chat. A terminal can read and change everything your account can on this computer.",
+                      )
                     : t(
                         "Full: everything, including Git push and agent permissions.",
                       )}

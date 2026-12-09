@@ -2737,7 +2737,7 @@
   "Connected: {me} ↔ {partner}": "Підключено: {me} ↔ {partner}",
   "What can the other device do on this computer?": "Що зможе робити інший пристрій на цьому комп’ютері?",
   "View: see terminals, chats, files and Git.": "Перегляд: бачить термінали, чати, файли та Git.",
-  "Work: also type, edit files and send chat messages.": "Робота: також друкує, редагує файли та надсилає повідомлення в чаті.",
+  "Work: also type in terminals, edit files and chat. A terminal can read and change everything your account can on this computer.": "Робота: також друкує в терміналах, редагує файли та пише в чат. Термінал може читати й змінювати все, до чого має доступ ваш обліковий запис на цьому комп’ютері.",
   "Full: everything, including Git push and agent permissions.": "Повний: усе, зокрема Git push і дозволи агента.",
   "Creating the code…": "Створення коду…",
   "Confirm this computer in the browser": "Підтвердьте цей комп’ютер у браузері",
