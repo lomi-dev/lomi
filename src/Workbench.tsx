@@ -3999,6 +3999,7 @@ export default function Workbench() {
                   key={remoteWorkspace.id}
                   stripRef={tabStrip}
                   tabs={remoteTabs}
+                  usage={workspaceUsage}
                   activeTabId={remoteActiveId ?? ""}
                   remote={{ chat: remotePanels.canChat }}
                   settings={{
@@ -4957,6 +4958,7 @@ export default function Workbench() {
               key={workspace.id}
               stripRef={tabStrip}
               tabs={workspace.tabs}
+              usage={workspaceUsage}
               modified={
                 new Set(
                   workspace.tabs

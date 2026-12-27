@@ -22,6 +22,8 @@ import { useTabDrag } from "./tab-drag";
 import { useT } from "./i18n";
 import { ThreadStatusDot } from "./thread-status";
 import { IconButton } from "./ui";
+import TerminalTabLabel from "./TerminalTabLabel";
+import type { CliUsage } from "./workspace-cli-icon";
 import TabContextMenu from "./TabContextMenu";
 import type { TabMenuAnchor } from "./TabContextMenu";
 import ContextMenu from "./ContextMenu";
@@ -52,6 +54,7 @@ interface Props {
   stripRef?: RefObject<HTMLDivElement | null>;
   modified?: ReadonlySet<string>;
   settings?: SettingsTabControl;
+  usage?: CliUsage;
   /** A remote workspace: the new-tab button offers only terminals and, when allowed, chats. */
   remote?: { chat: boolean };
 }
@@ -125,6 +128,7 @@ export default function TabBar({
   modified = new Set<string>(),
   remote,
   settings,
+  usage,
 }: Props) {
   const { t } = useT();
   const selectedId = settings?.active ? SETTINGS_TAB_ID : activeTabId;
@@ -174,7 +178,13 @@ export default function TabBar({
     revealActive();
     const observer = new ResizeObserver(revealActive);
     observer.observe(element);
-    return () => observer.disconnect();
+    // A terminal tab changes width with its running tools.
+    const widths = new ResizeObserver(updateScroll);
+    for (const tab of element.children) widths.observe(tab);
+    return () => {
+      observer.disconnect();
+      widths.disconnect();
+    };
   }, [selectedId, tabs.length, settings?.opened, updateScroll, strip]);
 
   const focusTab = (id: string) => {
@@ -296,7 +306,9 @@ export default function TabBar({
                       : tab.untitled
                         ? tab.title
                         : tab.relative
-                    : tabTitle(tab)
+                    : tab.type === "terminal"
+                      ? undefined // TerminalTabLabel lists the running tools.
+                      : tabTitle(tab)
                 }
                 onClick={(event) => {
                   // The first click selects the tab before double-click fires.
@@ -360,9 +372,9 @@ export default function TabBar({
                 ) : tab.type === "plugin" ? (
                   <Puzzle size={14} />
                 ) : (
-                  <Terminal size={14} />
+                  <TerminalTabLabel tab={tab} usage={usage} />
                 )}
-                <span>{tabTitle(tab)}</span>
+                {tab.type !== "terminal" && <span>{tabTitle(tab)}</span>}
                 {(tab.type === "thread" || tab.type === "terminal") && (
                   <ThreadStatusDot
                     threadIds={

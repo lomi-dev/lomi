@@ -1,12 +1,19 @@
-File type logos (src/file-badges.ts)
+File type and terminal tool logos (src/file-badges.ts,
+src/terminal-tools.ts)
 
-C, C++, CSS, HTML5, Kotlin, Lua, Python, React, Rust, Svelte and Swift logo
-paths come from Simple Icons 16.42.0 (https://simpleicons.org), released under
+Bun, C, C++, CSS, Docker, Git, HTML5, Kotlin, Lua, Neovim, Node.js, Python,
+React, Rust, Svelte, Swift, tmux and Vim logo paths come from Simple Icons 16.42.0 (https://simpleicons.org), released under
 CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Colors were
 changed.
 
 Rust logo: Rust Foundation (https://www.rust-lang.org), CC BY-SA 4.0
 (https://creativecommons.org/licenses/by-sa/4.0/). Color was changed.
 
+Git logo: Jason Long (https://git-scm.com/community/logos), CC BY 3.0
+(https://creativecommons.org/licenses/by/3.0/).
+
+Neovim logo: Jason Long (https://neovim.io), CC BY-SA 3.0
+(https://creativecommons.org/licenses/by-sa/3.0/). Color was changed.
+
 Names and logos are trademarks of their respective owners and only identify
-file types. They do not imply endorsement.
+file types and tools. They do not imply endorsement.

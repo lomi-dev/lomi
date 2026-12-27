@@ -1032,6 +1032,32 @@ svg {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.tab-terminal {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--space-7);
+  min-width: 0;
+}
+.tab-tools {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-5);
+}
+/* Status dots overhang their icon. */
+.tab > [role="tab"] :is(.tab-terminal, .tab-tools, .workspace-cli-icon) {
+  overflow: visible;
+}
+.tab-tools .cli-agent-icon {
+  width: 14px;
+  height: 14px;
+}
+.tab-tools small {
+  color: var(--color-muted-text);
+  font-size: var(--font-size-11);
+}
 .tab-close {
   flex-shrink: 0;
   width: 24px;

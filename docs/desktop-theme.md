@@ -27,6 +27,10 @@ quiet navigation chrome and one raised content surface.
   (`src/file-badges.ts`): a language logo that stays legible at 9 px, else a
   tile with up to two characters. Pictures use the image icon; files without
   an extension stay plain. A file icon theme replaces all of them.
+- A terminal tab shows the tools running in its panes (`src/terminal-tools.ts`):
+  up to three icons, their names while the tab has no name of its own, and the
+  same status dots as the workspace list. Programs that end within about a
+  second are ignored, so quick commands do not make tabs jump.
 - Mona Sans carries the interface (Expanded 700-800 for display headlines);
   Geist Mono carries code, terminals, labels and anything the machine says.
   Labels use sentence case; mono eyebrows use capitals with +4% tracking.

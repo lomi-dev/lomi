@@ -71,7 +71,7 @@ const shell = tile("$", "#2f8f2f");
 const sass = tile("S", "#c2528a");
 const markup = tile("<>", "#0369a1");
 
-const badges = new Map<string, FileBadge>(
+export const badges = new Map<string, FileBadge>(
   Object.entries({
     lua,
     ts: typescript,
