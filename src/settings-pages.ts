@@ -2,6 +2,7 @@ export const settingsPageIds = [
   "general",
   "keybinds",
   "notifications",
+  "editor",
   "terminal",
   "speech",
   "themes",

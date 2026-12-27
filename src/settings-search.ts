@@ -17,6 +17,7 @@ export const settingsPageLabels: Record<SettingsPageId, string> = {
   themes: msg("Themes"),
   keybinds: msg("Keybinds"),
   notifications: msg("Notifications"),
+  editor: msg("Editor"),
   terminal: msg("Terminal"),
   speech: msg("Speech"),
   android: msg("Android"),
@@ -588,6 +589,49 @@ const about = build(
   ],
 );
 
+const editor = build(
+  "editor",
+  "code editor, file editor, text editor, vs code",
+  [
+    [
+      msg("Saving"),
+      "save",
+      [[msg("Auto save"), undefined, "autosave, save automatically"]],
+    ],
+    [
+      msg("Display"),
+      "view, appearance",
+      [
+        [msg("Minimap"), undefined, "overview, map, scrollbar"],
+        [msg("Indent guides"), undefined, "indentation lines, rulers"],
+        [
+          msg("Bracket pair colors"),
+          undefined,
+          "brackets, colorization, parentheses",
+        ],
+        [msg("Sticky scroll"), undefined, "pinned, headers, scope"],
+        [msg("Breadcrumbs"), undefined, "path, navigation bar"],
+        [
+          msg("Render whitespace"),
+          undefined,
+          "spaces, tabs, invisible characters",
+        ],
+      ],
+    ],
+    [
+      msg("Code intelligence"),
+      "lsp, language server, intellisense",
+      [
+        [
+          msg("Language servers"),
+          undefined,
+          "lsp, completion, hover, diagnostics, go to definition, rename, format, typescript, rust-analyzer, pyright, gopls, clangd",
+        ],
+      ],
+    ],
+  ],
+);
+
 const terminal = build(
   "terminal",
   "shell, console, command line, tty, font, cursor, colors",
@@ -860,6 +904,7 @@ export const settingsSearchIndex: SettingsSearchEntry[] = [
   ...themes,
   ...keybinds,
   ...notifications,
+  ...editor,
   ...terminal,
   ...speech,
   ...android,

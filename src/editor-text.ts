@@ -1,5 +1,6 @@
 import { EditorState, StateEffect, StateField } from "@codemirror/state";
-import { invertedEffects } from "@codemirror/commands";
+import type { TransactionSpec } from "@codemirror/state";
+import { invertedEffects, isolateHistory } from "@codemirror/commands";
 
 export interface LineEndings {
   separator: string;
@@ -73,4 +74,43 @@ export function lineEndingLabel(state: EditorState): string {
       : value.separator === "\r"
         ? "CR"
         : "LF";
+}
+
+/** One undoable transaction that turns the buffer into `content`. */
+export function replaceEditorText(
+  state: EditorState,
+  content: string,
+): TransactionSpec {
+  const parsed = readEditorText(content);
+  const current = state.doc.toString();
+  const max = Math.min(current.length, parsed.doc.length);
+  let from = 0;
+  while (from < max && current[from] === parsed.doc[from]) ++from;
+  let end = 0;
+  while (
+    end < max - from &&
+    current[current.length - 1 - end] ===
+      parsed.doc[parsed.doc.length - 1 - end]
+  )
+    ++end;
+  // A minimal change keeps selections and scroll outside the edited region.
+  return {
+    changes: {
+      from,
+      to: current.length - end,
+      insert: parsed.doc.slice(from, parsed.doc.length - end),
+    },
+    effects: sameEndings(state.field(lineEndings), parsed.lineEndings)
+      ? []
+      : restoreEndings.of(parsed.lineEndings),
+    annotations: isolateHistory.of("full"),
+  };
+}
+
+function sameEndings(a: LineEndings, b: LineEndings) {
+  return (
+    a.separator === b.separator &&
+    (a.endings ?? []).join() === (b.endings ?? []).join() &&
+    !a.endings === !b.endings
+  );
 }

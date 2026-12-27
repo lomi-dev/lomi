@@ -159,6 +159,25 @@ or acronym.
   mounts visible file panels. `src/editor-text.ts` preserves exact line endings.
   `src-tauri/src/files/editor.rs` implements scoped reads, atomic saves with
   revision checks, encoding preservation, and native file watches.
+  Disk reloads (external changes, Reload) apply as one undoable change
+  (`replaceEditorText`), so undo history survives them; large-file mode
+  switches through compartments without replacing the state.
+- Settings → Editor (`src/EditorSettingsPage.tsx`) stores display and save
+  options in webview storage (`src/editor-view-settings.ts`): auto save (off,
+  after 1 s, on focus change; never for conflicts, read-only or untitled
+  files), minimap, indent guides, bracket pair colors, sticky scroll,
+  breadcrumbs (path and enclosing symbols), rendered whitespace and language
+  servers. `src/editor-visuals.ts` builds the display extensions; large files
+  get only whitespace rendering.
+- Language servers: `src-tauri/src/lsp.rs` starts only servers from a fixed
+  catalog that are already installed (typescript-language-server,
+  rust-analyzer, pyright/basedpyright/pylsp, gopls, clangd,
+  vscode-langservers-extracted, yaml-language-server), one per server and
+  project root, and pipes framed JSON-RPC to `src/editor-lsp.ts`
+  (`@codemirror/lsp-client`). The setting is off by default because servers
+  run project code (build scripts, plugins). Lomi never installs or configures a server; a
+  missing one shows "No language server" in the editor status bar. Cross-file
+  jumps open the file through `showEditorFile` in `src/editor-service.ts`.
 - `src/editor-preferences.ts` validates indentation preferences;
   `src/EditorPreferencesProvider.tsx` synchronizes them across windows.
   Persisted editor preferences in `editor-preferences.json` are handled through
@@ -734,7 +753,8 @@ or acronym.
   reload or overwrite choice. Session restoration loads fresh file contents,
   not unsaved editor buffers. Preserve encodings, line endings, and permissions.
 - Capture configured application shortcuts before xterm forwards input to the
-  PTY. Ctrl+D opens a panel in the current tab; Ctrl+W closes the active panel.
+  PTY. Ctrl+D opens a panel in the current tab (inside a file editor it selects
+  the next occurrence instead); Ctrl+W closes the active panel.
   Unassigned keys, composition, and ordinary form editing must remain intact.
 - Persist shortcuts separately in `keybindings.json`, apply changes across
   windows without restarting terminals, and preserve invalid settings until

@@ -50,6 +50,22 @@ export default function FileEditorStatus({
           {t("Large file mode")}
         </span>
       )}
+      {status.languageServer.startsWith("missing:") ? (
+        <span
+          title={t(
+            "Install {servers} to get completion, errors and go to definition.",
+            { servers: status.languageServer.slice("missing:".length) },
+          )}
+        >
+          {t("No language server")}
+        </span>
+      ) : (
+        status.languageServer && (
+          <span title={t("Language server running")}>
+            {t("LSP: {name}", { name: status.languageServer })}
+          </span>
+        )
+      )}
       <span>{status.encoding}</span>
       <span>{status.lineEnding}</span>
       <button

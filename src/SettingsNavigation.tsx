@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   Bell,
+  FileCode,
   Globe,
   Info,
   Keyboard,
@@ -62,6 +63,11 @@ const groups = [
   {
     label: msg("Workspace"),
     pages: [
+      {
+        id: "editor",
+        label: msg("Editor"),
+        icon: FileCode,
+      },
       {
         id: "terminal",
         label: msg("Terminal"),

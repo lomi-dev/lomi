@@ -1,5 +1,6 @@
 import ResourceIcon from "./ResourceIcon";
 import {
+  Fragment,
   lazy,
   Suspense,
   useEffect,
@@ -31,6 +32,10 @@ import SvgPreview from "./SvgPreview";
 import { useAgentPreview } from "./agent-preview";
 import { useT } from "./i18n";
 import { displayPath } from "./file-path";
+import {
+  editorViewSettings,
+  subscribeEditorViewSettings,
+} from "./editor-view-settings";
 
 const MarkdownPreview = lazy(() => import("./MarkdownPreview"));
 
@@ -116,6 +121,11 @@ function DocumentEditor({
   const { t } = useT();
   const agentPreview = useAgentPreview(tab.id);
   const status = useSyncExternalStore(document.subscribe, document.getSnapshot);
+  const { breadcrumbs } = useSyncExternalStore(
+    subscribeEditorViewSettings,
+    editorViewSettings,
+  );
+  const symbols = status.symbols ? status.symbols.split("\n") : [];
   const { bindings } = useKeybindings();
   const host = useRef<HTMLDivElement>(null);
   const positionCallback = useRef(onPosition);
@@ -189,7 +199,33 @@ function DocumentEditor({
       <header className="editor-heading" data-pane-drag-handle>
         <ResourceIcon path={document.path} size={15} />
         <span className="editor-path" title={displayPath(document.path)}>
-          {tab.untitled ? tab.title : tab.relative}
+          {tab.untitled
+            ? tab.title
+            : breadcrumbs
+              ? [...tab.relative.split(/[\\/]/), ...symbols].map(
+                  (part, index, parts) => (
+                    <Fragment key={index}>
+                      {index > 0 && (
+                        <span
+                          className="editor-crumb-separator"
+                          aria-hidden="true"
+                        >
+                          ›
+                        </span>
+                      )}
+                      <span
+                        className={
+                          index >= parts.length - symbols.length
+                            ? "editor-crumb-symbol"
+                            : undefined
+                        }
+                      >
+                        {part}
+                      </span>
+                    </Fragment>
+                  ),
+                )
+              : tab.relative}
           {status.dirty ? " •" : ""}
         </span>
         <div className="editor-actions">
@@ -396,7 +432,7 @@ function DocumentEditor({
               <p>
                 {confirmation === "reload"
                   ? t(
-                      "Reloading replaces the editor contents and clears its undo history. Any unsaved edits to this file will be discarded.",
+                      "Reloading replaces the editor contents with the version on disk. Unsaved edits can be brought back with Undo.",
                     )
                   : t(
                       "Saving replaces the version currently on disk with your editor contents. Changes made by another program will be replaced.",

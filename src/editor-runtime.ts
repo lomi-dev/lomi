@@ -1,4 +1,5 @@
 import {
+  Annotation,
   Compartment,
   EditorSelection,
   EditorState,
@@ -10,6 +11,16 @@ import { isolateHistory, redo, undo } from "@codemirror/commands";
 import { indentUnit } from "@codemirror/language";
 import { gotoLine, openSearchPanel } from "@codemirror/search";
 import { codeEditorExtensions } from "./editor-extensions";
+import { editorVisuals, symbolPath } from "./editor-visuals";
+import {
+  editorViewSettings,
+  subscribeEditorViewSettings,
+} from "./editor-view-settings";
+import {
+  languageServerFor,
+  stopLanguageServers,
+  subscribeLanguageServers,
+} from "./editor-lsp";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage } from "./api";
 import { isWindowsPath, joinFilePath } from "./file-path";
@@ -32,6 +43,7 @@ import {
   lineEndingLabel,
   lineEndings,
   readEditorText,
+  replaceEditorText,
   writeEditorText,
 } from "./editor-text";
 import type { LineEndings } from "./editor-text";
@@ -74,6 +86,10 @@ export interface EditorSnapshot {
   wrapped: boolean;
   line: number;
   column: number;
+  /** Running server id, `missing:<binaries>` when none is installed, or "". */
+  languageServer: string;
+  /** Declarations enclosing the cursor, outermost first, joined by "\n". */
+  symbols: string;
 }
 
 const buffers = new Map<string, EditorDocument>();
@@ -141,6 +157,10 @@ export async function freezeNativeProject(
   }
 }
 
+let lspRequests = 0;
+const agentEdit = Annotation.define<boolean>();
+const diskReload = Annotation.define<boolean>();
+
 function changesEditorText(transaction: Transaction) {
   return (
     transaction.docChanged ||
@@ -205,7 +225,21 @@ export function configureEditors(notify: () => void) {
   window.addEventListener("focus", () => {
     for (const document of buffers.values()) document.scheduleRefresh();
   });
+  window.addEventListener("blur", () => {
+    if (editorViewSettings().autoSave === "onFocusChange")
+      for (const document of buffers.values()) document.autoSave();
+  });
+  subscribeEditorViewSettings(() => {
+    if (!editorViewSettings().languageServers) stopLanguageServers();
+    for (const document of buffers.values()) document.applyViewSettings();
+  });
+  subscribeLanguageServers((key) => {
+    for (const document of buffers.values()) document.languageServerExited(key);
+  });
 }
+
+export const editorViewForPath = (path: string) =>
+  buffers.get(path)?.editorView;
 
 function updateWatches() {
   watchQueue = watchQueue
@@ -382,6 +416,17 @@ export class EditorDocument {
   private wrapping = new Compartment();
   private appearance = new Compartment();
   private indentation = new Compartment();
+  private mode = new Compartment();
+  private visuals = new Compartment();
+  private lsp = new Compartment();
+  private lspKey = "";
+  private autoSaveTimer?: ReturnType<typeof setTimeout>;
+  // Auto save writes only buffers the user edited since the last save or
+  // reload. Agent edits need an explicit save, which has its own permission,
+  // and undoing a disk reload must not silently overwrite the newer file.
+  private userEdited = false;
+  private agentTouched = false;
+  private reloadedSinceInput = false;
   private indentationOverride: Partial<Indentation> = {};
   private languageExtension: Extension = [];
   private languageDefinition?: Language;
@@ -428,6 +473,8 @@ export class EditorDocument {
       wrapped: false,
       line: 1,
       column: 1,
+      languageServer: "",
+      symbols: "",
     };
     this.state = this.createState(content);
     this.savedDoc = this.state.doc;
@@ -523,7 +570,15 @@ export class EditorDocument {
     return EditorState.create({
       doc: parsed.doc,
       extensions: [
-        codeEditorExtensions(large),
+        this.mode.of(codeEditorExtensions(large)),
+        this.visuals.of(editorVisuals(editorViewSettings(), large)),
+        this.lsp.of([]),
+        EditorView.domEventHandlers({
+          blur: () => {
+            if (editorViewSettings().autoSave === "onFocusChange")
+              this.autoSave();
+          },
+        }),
         lineEndings.init(() => parsed.lineEndings),
         lineEndingHistory,
         this.indentation.of(indentation(this.currentIndentation())),
@@ -683,7 +738,10 @@ export class EditorDocument {
       throw new Error("REVISION_CONFLICT");
     const changes = bufferChanges(this.state.doc, input.edits);
     try {
-      this.dispatch({ changes, annotations: isolateHistory.of("full") });
+      this.dispatch({
+        changes,
+        annotations: [isolateHistory.of("full"), agentEdit.of(true)],
+      });
     } catch {
       throw new Error("OUTCOME_UNKNOWN");
     }
@@ -757,6 +815,7 @@ export class EditorDocument {
         this.savedDoc = savedState.doc;
         this.savedEndings = savedState.field(lineEndings);
         this.external = undefined;
+        if (this.matchesSaved()) this.userEdited = this.agentTouched = false;
         this.publish({
           dirty: !this.matchesSaved(),
           conflict: false,
@@ -895,6 +954,7 @@ export class EditorDocument {
       },
     });
     attachedViews.set(this, tab.id);
+    this.connectLanguageServer();
     if (position && !this.pendingMatch) {
       this.view.requestMeasure({
         read: () => null,
@@ -939,6 +999,10 @@ export class EditorDocument {
         line: line.number,
         column: head - line.from + 1,
         lineEnding: lineEndingLabel(this.state),
+        symbols:
+          this.snapshot.large || !editorViewSettings().breadcrumbs
+            ? ""
+            : symbolPath(this.state, head).join("\n"),
       },
       false,
     );
@@ -953,6 +1017,24 @@ export class EditorDocument {
         () => this.publish({ dirty: !this.matchesSaved() }),
         200,
       );
+      for (const transaction of transactions) {
+        if (!transaction.docChanged || transaction.annotation(diskReload))
+          continue;
+        if (transaction.annotation(agentEdit)) this.agentTouched = true;
+        else if (
+          transaction.isUserEvent("undo") ||
+          transaction.isUserEvent("redo")
+        ) {
+          if (!this.reloadedSinceInput) this.userEdited = true;
+        } else {
+          this.userEdited = true;
+          this.reloadedSinceInput = false;
+        }
+      }
+      if (editorViewSettings().autoSave === "afterDelay" && this.userEdited) {
+        clearTimeout(this.autoSaveTimer);
+        this.autoSaveTimer = setTimeout(() => this.autoSave(), 1000);
+      }
     }
     this.updateCursor();
   }
@@ -1046,6 +1128,7 @@ export class EditorDocument {
         this.savedDoc = savedState.doc;
         this.savedEndings = savedState.field(lineEndings);
         this.external = undefined;
+        if (this.matchesSaved()) this.userEdited = this.agentTouched = false;
         this.publish({
           dirty: !this.matchesSaved(),
           conflict: false,
@@ -1261,26 +1344,23 @@ export class EditorDocument {
     }
     ++this.bufferVersion;
     this.sourcePath = data.path;
-    const position = this.position();
     this.revision = data.revision;
     const content = data.content ?? "";
     const large = needsLargeFileMode(content);
-    this.state = this.createState(content, large, data.readOnly);
-    this.state = this.state.update({
-      selection: EditorSelection.single(
-        Math.min(position.anchor, this.state.doc.length),
-        Math.min(position.head, this.state.doc.length),
-      ),
-    }).state;
+    this.setReadOnly(data.readOnly);
+    if (large !== this.snapshot.large) this.setLarge(large);
+    // The disk version becomes one undoable step, so external edits and
+    // reloads keep the undo history (like VS Code).
+    const replacement = replaceEditorText(this.state, content);
+    this.dispatch({
+      ...replacement,
+      annotations: [isolateHistory.of("full"), diskReload.of(true)],
+    });
+    this.userEdited = false;
+    this.reloadedSinceInput = true;
     this.savedDoc = this.state.doc;
     this.savedEndings = this.state.field(lineEndings);
     this.external = undefined;
-    this.view?.setState(this.state);
-    for (const listener of this.textListeners) listener();
-    if (this.view) {
-      this.view.scrollDOM.scrollTop = position.scrollTop;
-      this.view.scrollDOM.scrollLeft = position.scrollLeft;
-    }
     this.publish({
       dirty: false,
       conflict: false,
@@ -1289,10 +1369,99 @@ export class EditorDocument {
       large,
       encoding: data.encoding.toUpperCase(),
       lineEnding: lineEndingLabel(this.state),
-      wrapped: false,
     });
-    this.loadSyntax();
     this.updateCursor();
+  }
+  /** Switches large-file mode in place, keeping text, selection and history. */
+  private setLarge(large: boolean) {
+    this.publish({ large, wrapped: false }, false);
+    this.lspKey = "";
+    this.dispatch({
+      effects: [
+        this.mode.reconfigure(codeEditorExtensions(large)),
+        this.appearance.reconfigure(editorAppearance(large)),
+        this.language.reconfigure(large ? [] : this.languageExtension),
+        this.wrapping.reconfigure([]),
+        this.visuals.reconfigure(editorVisuals(editorViewSettings(), large)),
+        this.lsp.reconfigure([]),
+      ],
+      annotations: Transaction.addToHistory.of(false),
+    });
+    if (!large) {
+      this.loadSyntax();
+      if (this.view) this.connectLanguageServer();
+    } else this.publish({ languageServer: "" }, false);
+  }
+  get editorView() {
+    return this.view;
+  }
+  autoSave() {
+    clearTimeout(this.autoSaveTimer);
+    if (
+      this.disposed ||
+      this.untitled ||
+      this.snapshot.readOnly ||
+      this.snapshot.conflict ||
+      this.nativeOperationFrozen ||
+      this.fileOperationsPaused ||
+      editorFileOperationsPaused() ||
+      editorViewSettings().autoSave === "off" ||
+      !this.userEdited ||
+      this.agentTouched ||
+      !this.dirty
+    )
+      return;
+    // Failures stay visible in the editor's error state.
+    this.save().catch(() => {});
+  }
+  applyViewSettings() {
+    if (this.disposed) return;
+    const settings = editorViewSettings();
+    this.dispatch({
+      effects: this.visuals.reconfigure(
+        editorVisuals(settings, this.snapshot.large),
+      ),
+    });
+    this.updateCursor();
+    if (!settings.languageServers) this.disconnectLanguageServer();
+    else if (this.view) this.connectLanguageServer();
+  }
+  private disconnectLanguageServer() {
+    this.lspKey = "";
+    this.dispatch({ effects: this.lsp.reconfigure([]) });
+    this.publish({ languageServer: "" }, false);
+  }
+  languageServerExited(key: string) {
+    if (this.lspKey.startsWith(`${key}\0`)) this.disconnectLanguageServer();
+  }
+  private connectLanguageServer() {
+    if (
+      this.disposed ||
+      this.untitled ||
+      this.snapshot.large ||
+      !editorViewSettings().languageServers
+    )
+      return;
+    const path = this.path;
+    if (this.lspKey.endsWith(`\0${path}`)) return;
+    const request = `pending${++lspRequests}\0${path}`;
+    this.lspKey = request;
+    void languageServerFor(
+      this.location.root,
+      path,
+      this.location.relative,
+    ).then((result) => {
+      if (this.disposed || this.lspKey !== request) return;
+      if ("extension" in result) {
+        this.lspKey = `${result.key}\0${path}`;
+        this.dispatch({ effects: this.lsp.reconfigure(result.extension) });
+        this.publish({ languageServer: result.server }, false);
+      } else
+        this.publish(
+          { languageServer: result.missing ? `missing:${result.missing}` : "" },
+          false,
+        );
+    });
   }
   async reload() {
     if (this.nativeOperationFrozen) throw new Error("TARGET_BUSY");
@@ -1312,6 +1481,7 @@ export class EditorDocument {
     window.removeEventListener(themeAppliedEvent, this.applyAppearance);
     clearTimeout(this.refreshTimer);
     clearTimeout(this.dirtyTimer);
+    clearTimeout(this.autoSaveTimer);
     this.detach();
     this.listeners.clear();
     this.textListeners.clear();

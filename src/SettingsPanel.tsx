@@ -11,6 +11,7 @@ import { useT } from "./i18n";
 import SettingsNavigation, { settingsPageLabel } from "./SettingsNavigation";
 import AboutSettingsPage from "./AboutSettingsPage";
 import GeneralSettingsPage from "./GeneralSettingsPage";
+import EditorSettingsPage from "./EditorSettingsPage";
 import TerminalSettingsPage from "./TerminalSettingsPage";
 import KeybindsSettingsPage from "./KeybindsSettingsPage";
 import { useProtectedTheme } from "./useProtectedTheme";
@@ -186,6 +187,8 @@ export default function SettingsPanel({
             </Suspense>
           ) : page === "general" ? (
             <GeneralSettingsPage />
+          ) : page === "editor" ? (
+            <EditorSettingsPage />
           ) : page === "terminal" ? (
             <TerminalSettingsPage />
           ) : page === "speech" ? (

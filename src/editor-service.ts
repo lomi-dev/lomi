@@ -1,6 +1,7 @@
 import { fileTabs, updateFilePosition } from "./model";
 import type { FileTab, Session } from "./model";
 import type { DiskFile, EditorDocument } from "./editor-runtime";
+import type { EditorView } from "@codemirror/view";
 import { defaultEditorPreferences } from "./editor-preferences";
 import type { EditorPreferences } from "./editor-preferences";
 import { retainAgentPreviews } from "./agent-preview";
@@ -15,6 +16,30 @@ export function applyEditorPreferences(next: EditorPreferences) {
     return;
   preferences = next;
   runtime?.documents().forEach((document) => document.applyIndentation());
+}
+
+let fileOpener = async (_relative: string, _root: string) => {};
+export function setEditorFileOpener(
+  next: (relative: string, root: string) => Promise<void>,
+) {
+  fileOpener = next;
+}
+/** Opens a project file in the current workspace and returns its view. */
+export async function showEditorFile(
+  root: string,
+  path: string,
+): Promise<EditorView | null> {
+  const base = `${root.replace(/\\/g, "/").replace(/\/$/, "")}/`;
+  const target = path.replace(/\\/g, "/");
+  if (!target.startsWith(base)) return null;
+  await fileOpener(target.slice(base.length), root);
+  // The view attaches after React renders the opened tab.
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const view = runtime?.editorViewForPath(path);
+    if (view) return view;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return null;
 }
 
 let runtime: typeof import("./editor-runtime") | undefined;

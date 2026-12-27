@@ -232,6 +232,7 @@ import {
   pauseEditorFileOperations,
   relocateEditorFiles,
   retainEditorTabs,
+  setEditorFileOpener,
   subscribeEditors,
   subscribeEditorSaves,
 } from "./editor-service";
@@ -3323,6 +3324,18 @@ export default function Workbench() {
         "toggleWordWrap",
       ].includes(action);
       if (editorAction && panel?.type !== "file") return;
+      // Mod-d in an editor selects the next occurrence, as in VS Code.
+      if (
+        action === "newTerminal" &&
+        inEditor &&
+        event.code === "KeyD" &&
+        !event.shiftKey &&
+        !event.altKey
+      )
+        return;
+      // Chat-only shortcuts must not swallow editor keys such as Mod-Shift-k.
+      if ((action === "focusChat" || action === "chatModelPicker") && inEditor)
+        return;
       if (
         ["newTerminal", "splitVertical"].includes(action) &&
         selected?.tab.type !== "terminal"
@@ -4752,6 +4765,8 @@ export default function Workbench() {
       setError(errorMessage(error));
     }
   };
+  // Language servers show other files (go to definition) through this.
+  setEditorFileOpener(openFile);
   const applyDiskFileChange = (
     result: FileChange | FileChange[],
     canonicalChange?: FileChange,

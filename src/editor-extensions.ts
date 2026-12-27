@@ -16,6 +16,7 @@ import {
   historyKeymap,
   indentLess,
   indentMore,
+  redo,
 } from "@codemirror/commands";
 import {
   bracketMatching,
@@ -51,6 +52,8 @@ export function codeEditorExtensions(large = false): Extension {
       ...closeBracketsKeymap,
       ...defaultKeymap,
       ...historyKeymap,
+      // Windows lacks this redo binding in historyKeymap; VS Code accepts it everywhere.
+      { key: "Mod-Shift-z", run: redo, preventDefault: true },
       ...searchKeymap.filter(
         (binding) => !["Mod-f", "Alt-g"].includes(binding.key ?? ""),
       ),

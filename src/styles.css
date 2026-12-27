@@ -293,6 +293,13 @@
   white-space: nowrap;
   color: var(--color-surface-text);
 }
+.editor-crumb-separator {
+  margin-inline: var(--space-4);
+  color: var(--color-surface-variant-text);
+}
+.editor-crumb-symbol {
+  color: var(--color-surface-variant-text);
+}
 .editor-actions {
   display: flex;
   align-items: center;

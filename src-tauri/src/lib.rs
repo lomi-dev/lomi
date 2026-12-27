@@ -49,6 +49,7 @@ mod git;
 mod keybindings;
 #[cfg(target_os = "linux")]
 mod linux_instance;
+mod lsp;
 #[cfg(target_os = "macos")]
 mod macos;
 mod native_file_effects;
@@ -230,6 +231,7 @@ pub fn run() {
         .manage(files::search::ProjectSearch::default())
         .manage(files::editor::EditorFiles::default())
         .manage(keybindings::KeybindingsFile::default())
+        .manage(lsp::Lsp::default())
         .manage(editor_preferences::EditorPreferencesFile::default())
         .manage(terminal_preferences::TerminalPreferencesFile::default())
         .manage(themes::Themes::default())
@@ -253,6 +255,7 @@ pub fn run() {
         })
         .on_page_load(|_view, _payload| {
             agent_control::page_load(_view, _payload);
+            lsp::page_load(_view, _payload);
             #[cfg(windows)]
             android::commands::page_load(_view, _payload);
         })
@@ -593,6 +596,9 @@ pub fn run() {
                 files::images::read_image_file,
                 files::editor::resolve_editor_file,
                 files::editor::read_editor_file,
+                lsp::lsp_start,
+                lsp::lsp_send,
+                lsp::lsp_stop,
                 files::editor::save_editor_file,
                 files::editor::save_new_editor_file,
                 files::editor::watch_editor_files,
@@ -744,6 +750,7 @@ pub fn run() {
             }
 
             app.state::<terminal::Terminals>().stop_all();
+            app.state::<lsp::Lsp>().stop_all();
             app.state::<ai_chat::AiChat>().kill_cli_groups();
             #[cfg(feature = "stt")]
             if let Some(overlay) = app.try_state::<stt::overlay::Overlay>() {
