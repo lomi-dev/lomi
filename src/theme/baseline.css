@@ -196,9 +196,8 @@
   --theme-library-padding: var(--space-18);
   --theme-card-padding: var(--space-16);
   --theme-list-gap: var(--space-4);
-  --git-toolbar-padding: var(--space-4) var(--space-14);
-  --git-repository-padding: var(--space-4) var(--space-8) var(--space-4)
-    var(--space-14);
+  --git-toolbar-padding: 0 var(--space-8) var(--space-6);
+  --git-repository-padding: var(--space-4) var(--space-8) var(--space-8);
   --git-commit-flex: 0 0 clamp(112px, 21vh, 184px);
   --git-commit-padding: var(--space-10);
   --git-file-padding: 0 var(--space-6);

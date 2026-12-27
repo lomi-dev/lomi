@@ -82,6 +82,10 @@ export const FolderGit2 = product("FolderGit2", Lucide.FolderGit2);
 export const FolderOpen = product("FolderOpen", Lucide.FolderOpen);
 export const FolderPlus = product("FolderPlus", Lucide.FolderPlus);
 export const GitBranch = product("GitBranch", Lucide.GitBranch);
+export const Archive = product("Archive", Lucide.Archive);
+export const CloudUpload = product("CloudUpload", Lucide.CloudUpload);
+export const GitMerge = product("GitMerge", Lucide.GitMerge);
+export const Tag = product("Tag", Lucide.Tag);
 export const GitCommitHorizontal = product(
   "GitCommitHorizontal",
   Lucide.GitCommitHorizontal,

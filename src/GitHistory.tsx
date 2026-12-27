@@ -1,26 +1,63 @@
 import { useEffect, useState } from "react";
-import { GitCommitHorizontal, History } from "./icons";
+import { Ellipsis, GitCommitHorizontal, History } from "./icons";
 import { errorMessage } from "./api";
 import { useBackend } from "./workspace-backend";
-import type { GitCommitSummary, GitHistoryPage } from "./api";
+import type { GitCommitSummary, GitHistoryPage, GitOverview } from "./api";
+import type { ContextAction } from "./ContextMenu";
+import { commitTime } from "./git-model";
+import { IconButton } from "./ui";
+import useGitMenu from "./useGitMenu";
 import { useT } from "./i18n";
+
+/** Branches and tags that point at each commit, the current branch first. */
+function commitRefs(overview?: GitOverview) {
+  const refs = new Map<string, { kind: string; name: string }[]>();
+  const add = (kind: string, items: { id: string; name: string }[] = []) => {
+    for (const { id, name } of items)
+      refs.set(id, [...(refs.get(id) ?? []), { kind, name }]);
+  };
+  add(
+    "current",
+    overview?.branches.filter((branch) => branch.current),
+  );
+  add(
+    "branch",
+    overview?.branches.filter((branch) => !branch.current),
+  );
+  add("remote", overview?.remoteBranches);
+  add("tag", overview?.tags);
+  return refs;
+}
 
 export default function GitHistory({
   root,
   path,
+  overview,
+  allBranches = false,
+  onAllBranches,
+  actions,
   onOpenCommit,
 }: {
   root: string;
   path?: string;
+  /** Adds branch labels and the choice between this branch and all of them. */
+  overview?: GitOverview;
+  /** The choice to start with; `onAllBranches` reports a new one. */
+  allBranches?: boolean;
+  onAllBranches?: (all: boolean) => void;
+  actions?: (commit: GitCommitSummary) => (ContextAction | null)[];
   onOpenCommit: (commit: GitCommitSummary) => void;
 }) {
   const { t } = useT();
   const backend = useBackend();
+  const menu = useGitMenu();
+  const head = overview?.head;
   const [history, setHistory] = useState<GitHistoryPage>();
   const [request, setRequest] = useState<{
     skip: number;
     tips: string[] | null;
-  }>({ skip: 0, tips: null });
+  }>({ skip: 0, tips: head && !allBranches ? [head] : null });
+  const [all, setAll] = useState(allBranches || !head);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -51,45 +88,89 @@ export default function GitHistory({
     setError("");
     setRequest(next);
   };
+  const refs = commitRefs(overview);
   return (
     <div className="git-history">
-      <div className="git-history-heading">
-        <span title={path}>{path || t("All branches")}</span>
-        {history && (
-          <span>{t("{count} loaded", { count: history.commits.length })}</span>
-        )}
-      </div>
+      {head ? (
+        <div className="git-scope" role="group" aria-label={t("Show commits")}>
+          {[false, true].map((value) => (
+            <button
+              key={String(value)}
+              type="button"
+              aria-pressed={all === value}
+              onClick={() => {
+                if (all === value) return;
+                setAll(value);
+                onAllBranches?.(value);
+                load({ skip: 0, tips: value ? null : [head] });
+              }}
+            >
+              {value ? t("All branches") : t("This branch")}
+            </button>
+          ))}
+        </div>
+      ) : (
+        path && (
+          <div className="git-history-heading">
+            <span title={path}>{path}</span>
+          </div>
+        )
+      )}
       <div className="git-history-scroll">
         <ol className="git-history-list" aria-label={t("Commit history")}>
-          {history?.commits.map((commit) => (
-            <li key={commit.id}>
-              <button
-                type="button"
-                className="git-history-entry"
-                onClick={() => onOpenCommit(commit)}
-                title={`${commit.subject}\n${commit.authorName}\n${commit.id}`}
+          {history?.commits.map((commit) => {
+            const label = t("Actions for {name}", { name: commit.shortId });
+            return (
+              <li
+                key={commit.id}
+                className="git-history-item"
+                {...(actions && menu.row(label, () => actions(commit)))}
               >
-                <GitCommitHorizontal size={15} />
-                <span className="git-history-entry-content">
-                  <span className="git-history-subject">
-                    {commit.subject || t("(no subject)")}
+                <button
+                  type="button"
+                  className="git-history-entry"
+                  onClick={() => onOpenCommit(commit)}
+                  title={`${commit.subject}\n${commit.authorName} · ${new Date(commit.authoredAt).toLocaleString()}\n${commit.id}`}
+                >
+                  <GitCommitHorizontal size={15} />
+                  <span className="git-history-entry-content">
+                    <span className="git-history-subject">
+                      {commit.subject || t("(no subject)")}
+                    </span>
+                    {refs.has(commit.id) && (
+                      <span className="git-refs">
+                        {refs.get(commit.id)!.map(({ kind, name }) => (
+                          <span key={`${kind}:${name}`} data-kind={kind}>
+                            {name}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    <span className="git-history-meta">
+                      <span className="git-history-author">
+                        {commit.authorName}
+                      </span>
+                      <time dateTime={commit.authoredAt}>
+                        {commitTime(commit.authoredAt)}
+                      </time>
+                      <code>{commit.shortId}</code>
+                    </span>
                   </span>
-                  <span className="git-history-author">
-                    {commit.authorName}
-                  </span>
-                  <span className="git-history-meta">
-                    <code>{commit.shortId}</code>
-                    <time
-                      dateTime={commit.authoredAt}
-                      title={new Date(commit.authoredAt).toLocaleString()}
-                    >
-                      {new Date(commit.authoredAt).toLocaleDateString()}
-                    </time>
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
+                </button>
+                {actions && (
+                  <IconButton
+                    title={label}
+                    aria-haspopup="menu"
+                    onClick={(event) =>
+                      menu.open(event, label, actions(commit))
+                    }
+                  >
+                    <Ellipsis size={14} />
+                  </IconButton>
+                )}
+              </li>
+            );
+          })}
         </ol>
         {busy && (
           <p className="sidebar-empty" role="status">
@@ -127,6 +208,7 @@ export default function GitHistory({
           </button>
         )}
       </div>
+      {menu.view}
     </div>
   );
 }

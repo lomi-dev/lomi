@@ -115,10 +115,7 @@ export function useGitFileActions(props: {
                       label: t("Discard changes…"),
                       danger: true,
                       disabled,
-                      run: () => {
-                        setError("");
-                        setDiscard(change);
-                      },
+                      run: () => askDiscard(change),
                     },
                   ]
                 : []),
@@ -269,5 +266,9 @@ export function useGitFileActions(props: {
       )}
     </>
   );
-  return { onContext: open, onKey, menu, dialogs };
+  const askDiscard = (change: GitChange) => {
+    setError("");
+    setDiscard(change);
+  };
+  return { onContext: open, onKey, onDiscard: askDiscard, menu, dialogs };
 }

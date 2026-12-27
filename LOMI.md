@@ -494,6 +494,17 @@ or acronym.
   and closes removed views; migrate shared editor aliases before retaining the
   updated session, preserving dirty text and undo history across renames.
   `src-tauri/src/git.rs` handles Git through argument-based CLI calls.
+  `src-tauri/src/git/manage.rs` answers `git_overview` (branches, tags, stashes,
+  remotes with credentials removed) and runs every branch, tag, remote, stash,
+  merge, rebase and reset step behind the one `git_action` command; its actions
+  carry full object ids or validated names, and stash and undo refuse a stale id.
+  `src/SourceControl.tsx` lists the project's repositories and offers `git init`
+  when there is none; `src/GitRepository.tsx` shows one of them as Changes,
+  History and Branches under a branch switcher and one button that suggests the
+  next step (`syncStep` in `src/git-model.ts`). Actions that can lose work ask
+  first through `src/GitDialog.tsx`; failures stay in the panel with advice from
+  `gitErrorHint`. Remote workspaces lack the `gitManage` feature and show only
+  what their Host supports.
   `src/FileDiff.tsx` opens Source Control comparisons in separate read-only tabs.
   `src-tauri/src/git/diff.rs` provides full-file context, including new and deleted
   files, with explicit binary and size-limit notices. Diff tabs do not own shells

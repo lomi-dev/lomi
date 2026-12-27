@@ -24,7 +24,7 @@ fn remotes(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-fn validate_remote(root: &Path, remote: &str) -> Result<(), String> {
+pub(super) fn validate_remote(root: &Path, remote: &str) -> Result<(), String> {
     if !remotes(root)?.iter().any(|name| name == remote) {
         return Err("This Git remote is no longer configured. Choose a remote again.".into());
     }
@@ -43,7 +43,7 @@ fn one_config_value(bytes: &[u8]) -> Result<String, String> {
         .map_err(|_| "The configured Git upstream is not valid UTF-8.".into())
 }
 
-fn valid_head_reference(reference: &str) -> bool {
+pub(super) fn valid_head_reference(reference: &str) -> bool {
     reference.starts_with("refs/heads/")
         && reference.len() <= 1024
         && !reference.ends_with('/')
@@ -86,7 +86,7 @@ fn tracking_target(root: &Path) -> Result<(String, String), String> {
     Ok((remote, reference))
 }
 
-fn validate_object_id(value: &str) -> Result<(), String> {
+pub(super) fn validate_object_id(value: &str) -> Result<(), String> {
     if !matches!(value.len(), 40 | 64) || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("Git did not identify the fetched upstream commit.".into());
     }
@@ -302,7 +302,11 @@ fn git_paths(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn reject_rebase_collisions(root: &Path, head: &str, target: &str) -> Result<(), String> {
+pub(super) fn reject_rebase_collisions(
+    root: &Path,
+    head: &str,
+    target: &str,
+) -> Result<(), String> {
     use std::collections::BTreeSet;
 
     let deadline = std::time::Instant::now() + REBASE_PREFLIGHT_LIMIT;
@@ -470,7 +474,7 @@ fn reject_private_stage_selection(root: &Path, selections: &[String]) -> Result<
     Ok(())
 }
 
-fn reject_private_commit_paths(root: &Path) -> Result<(), String> {
+pub(super) fn reject_private_commit_paths(root: &Path) -> Result<(), String> {
     let staged = git_paths(
         root,
         &["diff", "--cached", "--no-renames", "--name-only", "-z"],
@@ -519,13 +523,18 @@ pub(crate) fn stage(root: &str, paths: &[String], stage: bool) -> Result<(), Str
     Ok(())
 }
 
-pub(crate) fn commit(root: &str, message: &str) -> Result<(), String> {
+pub(super) fn validate_commit_message(message: &str) -> Result<(), String> {
     if message.trim().is_empty() {
         return Err("Enter a commit message.".into());
     }
     if message.len() > 16_384 {
         return Err("The commit message exceeds the supported limit.".into());
     }
+    Ok(())
+}
+
+pub(crate) fn commit(root: &str, message: &str) -> Result<(), String> {
+    validate_commit_message(message)?;
     let _operation = super::mutation_guard(root)?;
     let root = super::repository(root)?;
     reject_private_commit_paths(&root)?;

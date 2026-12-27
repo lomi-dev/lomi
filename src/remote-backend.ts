@@ -70,6 +70,7 @@ const UNSUPPORTED = new Set<BackendFeature>([
   "gitDiscard",
   "gitIgnore",
   "gitFileHistory",
+  "gitManage",
   "rootChanges",
 ]);
 

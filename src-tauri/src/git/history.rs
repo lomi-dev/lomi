@@ -71,7 +71,7 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn history(
+pub(super) fn history(
     root: &Path,
     tips: Option<Vec<String>>,
     skip: u32,
@@ -80,10 +80,20 @@ fn history(
     // Freeze the starting revisions so new commits cannot shift subsequent pages.
     let tips = match tips {
         Some(tips) => tips,
-        None => text(&checked(root, &["rev-list", "--all", "--no-walk"])?)
-            .lines()
-            .map(String::from)
-            .collect(),
+        // Stashes and Lomi's chat snapshots are not history; HEAD stays included.
+        None => text(&checked(
+            root,
+            &[
+                "rev-list",
+                "--exclude=refs/stash",
+                "--exclude=refs/lomi/*",
+                "--all",
+                "--no-walk",
+            ],
+        )?)
+        .lines()
+        .map(String::from)
+        .collect(),
     };
     for tip in &tips {
         object_id(tip)?;

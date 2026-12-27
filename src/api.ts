@@ -30,6 +30,51 @@ export interface GitStatus {
   root: string;
   branch: string;
   changes: GitChange[];
+  detached?: boolean;
+  /** Unset when the backend does not report tracking data (a remote Host). */
+  upstream?: string | null;
+  ahead?: number;
+  behind?: number;
+  operation?: "merge" | "rebase" | "cherry-pick" | "revert" | null;
+}
+export interface GitBranchInfo {
+  name: string;
+  id: string;
+  subject: string;
+  committedAt: string;
+  upstream: string | null;
+  gone: boolean;
+  ahead: number;
+  behind: number;
+  current: boolean;
+}
+export interface GitTagInfo {
+  name: string;
+  id: string;
+  subject: string;
+  committedAt: string;
+}
+export interface GitStashInfo {
+  index: number;
+  id: string;
+  message: string;
+  createdAt: string;
+}
+export interface GitRemoteInfo {
+  name: string;
+  url: string;
+}
+export interface GitOverview {
+  /** Null before the first commit. */
+  head: string | null;
+  headMessage: string | null;
+  headParents: string[];
+  branches: GitBranchInfo[];
+  remoteBranches: GitBranchInfo[];
+  tags: GitTagInfo[];
+  stashes: GitStashInfo[];
+  remotes: GitRemoteInfo[];
+  limited: boolean;
 }
 export interface GitRepositoryScan {
   repositories: GitStatus[];

@@ -18,6 +18,8 @@ export type BackendFeature =
   | "gitDiscard"
   | "gitIgnore"
   | "gitFileHistory"
+  /** Branches, tags, stashes, remotes and history changes. */
+  | "gitManage"
   | "rootChanges";
 
 /**

@@ -1,15 +1,20 @@
 import { t } from "./i18n";
 interface RepositoryState {
   message: string;
+  /** The next commit replaces the last one. */
+  amend: boolean;
   busy: boolean;
   remoteStatus: string;
+  error: string;
   historyRevision: number;
   changesCollapsed: boolean;
 }
 const empty: RepositoryState = {
   message: "",
+  amend: false,
   busy: false,
   remoteStatus: "",
+  error: "",
   historyRevision: 0,
   changesCollapsed: false,
 };
@@ -45,12 +50,24 @@ export class SourceControlState {
     this.repositories.set(root, { ...this.repository(root), ...patch });
     this.emit();
   }
-  async run(root: string, action: () => Promise<void>, progress = "") {
+  /** `progress` shows while the action runs, `done` for a few seconds after it. */
+  async run(
+    root: string,
+    action: () => Promise<unknown>,
+    progress = "",
+    done = "",
+  ) {
     if (this.repository(root).busy)
       throw new Error(t("Wait for the current Git operation to finish."));
-    this.update(root, { busy: true, remoteStatus: progress });
+    this.update(root, { busy: true, remoteStatus: progress, error: "" });
     try {
       await action();
+      this.update(root, { remoteStatus: done });
+      if (done)
+        setTimeout(() => {
+          if (this.repository(root).remoteStatus === done)
+            this.update(root, { remoteStatus: "" });
+        }, 6000);
     } catch (error) {
       this.update(root, { remoteStatus: "" });
       throw error;

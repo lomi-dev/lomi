@@ -17,6 +17,7 @@ use tauri::{AppHandle, Webview, Window};
 mod diff;
 pub mod history;
 pub(crate) mod local;
+pub(crate) mod manage;
 mod observation;
 
 const MUTATION_STDOUT_LIMIT: usize = 2 * 1024 * 1024;
@@ -472,13 +473,18 @@ pub struct GitStatus {
     pub(crate) root: String,
     branch: String,
     changes: Vec<Change>,
+    detached: bool,
+    upstream: Option<String>,
+    ahead: u32,
+    behind: u32,
+    operation: Option<&'static str>,
 }
 
 fn parse_status(bytes: &[u8]) -> Vec<Change> {
     let mut entries = bytes.split(|byte| *byte == 0);
     let mut changes = Vec::new();
     while let Some(entry) = entries.next() {
-        if entry.len() < 4 {
+        if entry.len() < 4 || entry.starts_with(b"## ") {
             continue;
         }
         let index = entry[0] as char;
@@ -522,7 +528,10 @@ fn observed_status(
         );
     }
     let directory = directory(path)?;
-    let probe = command(&directory, &["rev-parse", "--show-toplevel"])?;
+    let probe = command(
+        &directory,
+        &["rev-parse", "--show-toplevel", "--absolute-git-dir"],
+    )?;
     if !probe.status.success() {
         let error = String::from_utf8_lossy(&probe.stderr);
         if error.contains("not a git repository") {
@@ -530,25 +539,32 @@ fn observed_status(
         }
         return Err(error.trim().to_owned());
     }
-    let root = String::from_utf8_lossy(&probe.stdout).trim().to_string();
+    let probe = String::from_utf8_lossy(&probe.stdout);
+    let (root, git_dir) = probe
+        .trim_end()
+        .split_once('\n')
+        .ok_or("Cannot locate the Git directory.")?;
+    let root = root.trim_end_matches('\r').to_owned();
     let root_path = Path::new(&root);
     let canonical = fs::canonicalize(root_path).map_err(|error| error.to_string())?;
     if !budget.visited.insert(canonical.clone()) {
         return Err("A Git submodule points to an already observed repository.".into());
     }
     let branch = command(root_path, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
-    let branch = if branch.status.success() {
+    let detached = !branch.status.success();
+    let branch = if !detached {
         String::from_utf8_lossy(&branch.stdout).trim().to_owned()
     } else {
         String::from_utf8_lossy(&checked(root_path, &["rev-parse", "--short", "HEAD"])?)
             .trim()
             .to_owned()
     };
-    let mut changes = parse_status(&checked(
+    let porcelain = checked(
         root_path,
         &[
             "status",
             "--porcelain=v1",
+            "--branch",
             "-z",
             if include_untracked {
                 "--untracked-files=all"
@@ -557,7 +573,10 @@ fn observed_status(
             },
             "--ignore-submodules=dirty",
         ],
-    )?);
+    )?;
+    let tracking = manage::parse_branch_header(&porcelain);
+    let operation = manage::operation(Path::new(git_dir));
+    let mut changes = parse_status(&porcelain);
     changes.retain(|change| {
         !local::private_staging_path(Path::new(&change.path))
             && !change
@@ -570,6 +589,11 @@ fn observed_status(
         root,
         branch,
         changes,
+        detached,
+        upstream: tracking.upstream,
+        ahead: tracking.ahead,
+        behind: tracking.behind,
+        operation,
     }))
 }
 
@@ -936,6 +960,34 @@ pub async fn git_remotes(window: Window, root: String) -> Result<Vec<String>, St
 }
 
 #[tauri::command]
+pub async fn git_overview(window: Window, root: String) -> Result<manage::Overview, String> {
+    main_window(&window)?;
+    tauri::async_runtime::spawn_blocking(move || manage::overview(&repository(&root)?))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn git_init(
+    window: Window,
+    webview: Webview,
+    app: AppHandle,
+    root: String,
+) -> Result<(), String> {
+    main_window(&window)?;
+    crate::shared_host::trusted_full_window(&window, &webview)?;
+    if crate::desktop_runtime::shared_host_enabled() {
+        return Err("This Git action is not available in this build.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_runtime::ensure_local_git_write_safe(&app, &root)?;
+        manage::init(&root)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn git_fetch(
     window: Window,
     webview: Webview,
@@ -1022,7 +1074,13 @@ pub(crate) fn checked_repository(root: &Path, args: &[&str]) -> Result<Vec<u8>, 
     }
     let output = run_mutation_command(&mut command, MUTATION_DEADLINE)?;
     if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        // Some failures, such as merge conflicts, are explained only on stdout.
+        let error = if output.stderr.is_empty() {
+            &output.stdout
+        } else {
+            &output.stderr
+        };
+        return Err(String::from_utf8_lossy(error).trim().to_string());
     }
     Ok(output.stdout)
 }

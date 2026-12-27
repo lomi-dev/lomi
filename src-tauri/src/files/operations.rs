@@ -214,6 +214,33 @@ pub async fn git_pull(
 }
 
 #[tauri::command]
+pub async fn git_action(
+    window: Window,
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    root: String,
+    action: crate::git::manage::Action,
+) -> Result<(), String> {
+    main_window(&window)?;
+    crate::shared_host::trusted_full_window(&window, &webview)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = window.state::<super::editor::EditorFiles>();
+        let _lock = action
+            .touches_worktree()
+            .then(|| state.writes.lock())
+            .transpose()
+            .map_err(|_| "File writes are unavailable.")?;
+        if crate::desktop_runtime::shared_host_enabled() {
+            return Err("This Git action is not available in this build.".into());
+        }
+        crate::desktop_runtime::ensure_local_git_write_safe(&app, &root)?;
+        crate::git::manage::act(&root, action)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn git_discard(
     window: Window,
     webview: tauri::Webview,

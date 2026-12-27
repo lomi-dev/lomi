@@ -3365,9 +3365,8 @@ export default function Workbench() {
         return;
       if (
         action === "toggleSourceControl" &&
-        !(remoteShell.current
-          ? remotePanelsShell.current.hasGit
-          : git.repositories.length)
+        remoteShell.current &&
+        !remotePanelsShell.current.hasGit
       )
         return;
       if (
@@ -4150,6 +4149,9 @@ export default function Workbench() {
                           onPull={(root) =>
                             remoteBackend.invoke("git_pull", { root })
                           }
+                          onAction={(root, action) =>
+                            remoteBackend.invoke("git_action", { root, action })
+                          }
                           onDiff={remotePanels.openDiff}
                           onOpenCommit={(root, commit) =>
                             remotePanels.openCommit(
@@ -4459,18 +4461,26 @@ export default function Workbench() {
       ? info.profiles.find((profile) => profile.id === tab.profileId)
       : undefined;
   const allPanes = tab.type === "terminal" ? layoutPanes(tab.layout) : [];
+  // Git replaces files on disk here, so editors neither save nor reload meanwhile.
+  const changeWorktree = async (operation: () => Promise<void>) => {
+    if (fileOperationBusy.current)
+      throw new Error(t("Wait for the current file operation to finish."));
+    fileOperationBusy.current = true;
+    let resume: (() => void) | undefined;
+    try {
+      resume = await pauseEditorFileOperations();
+      await operation();
+    } finally {
+      resume?.();
+      fileOperationBusy.current = false;
+      setDiffRevision((value) => value + 1);
+    }
+  };
   const totalGitChanges = git.repositories.reduce(
     (sum, repository) => sum + repository.changes.length,
     0,
   );
-  const sidebarPanels: SidebarPanel[] = sharedHostBackend
-    ? ["files", "git"]
-    : git.repositories.length ||
-        git.errors.length ||
-        git.limited ||
-        (git.loading && sidebarOpen("git"))
-      ? ["files", "git"]
-      : ["files"];
+  const sidebarPanels: SidebarPanel[] = ["files", "git"];
   const pluginSidebarViews = workspace.pluginSidebars ?? [];
   const pluginSidebars = pluginSidebarViews
     .filter((panel) => sidebarOpen(panel.viewType as SidebarPanel))
@@ -5309,22 +5319,14 @@ export default function Workbench() {
                       limited={git.limited}
                       loading={git.loading}
                       onRefresh={git.refresh}
-                      onPull={async (root, rebase) => {
-                        if (fileOperationBusy.current)
-                          throw new Error(
-                            t("Wait for the current file operation to finish."),
-                          );
-                        fileOperationBusy.current = true;
-                        let resume: (() => void) | undefined;
-                        try {
-                          resume = await pauseEditorFileOperations();
-                          await api("git_pull", { root, rebase });
-                        } finally {
-                          resume?.();
-                          fileOperationBusy.current = false;
-                          setDiffRevision((value) => value + 1);
-                        }
-                      }}
+                      onPull={(root, rebase) =>
+                        changeWorktree(() => api("git_pull", { root, rebase }))
+                      }
+                      onAction={(root, action) =>
+                        changeWorktree(() =>
+                          api("git_action", { root, action }),
+                        )
+                      }
                       onDiff={(root, path, staged) => diff(path, staged, root)}
                       onOpenCommit={(root, commit) =>
                         openHistoryCommit(commit, root)
