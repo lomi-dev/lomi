@@ -1,0 +1,12 @@
+File type logos (src/file-badges.ts)
+
+C, C++, CSS, HTML5, Kotlin, Lua, Python, React, Rust, Svelte and Swift logo
+paths come from Simple Icons 16.42.0 (https://simpleicons.org), released under
+CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Colors were
+changed.
+
+Rust logo: Rust Foundation (https://www.rust-lang.org), CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/). Color was changed.
+
+Names and logos are trademarks of their respective owners and only identify
+file types. They do not imply endorsement.

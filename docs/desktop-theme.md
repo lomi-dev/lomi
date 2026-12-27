@@ -23,6 +23,10 @@ quiet navigation chrome and one raised content surface.
   Save appears only when there is something to save, and a chat tab has no
   heading (History and New chat float in its corner). A chat in a split keeps
   a 28 px strip that names and drags the pane.
+- File tabs and the workspace list mark the file icon with its extension
+  (`src/file-badges.ts`): a language logo that stays legible at 9 px, else a
+  tile with up to two characters. Pictures use the image icon; files without
+  an extension stay plain. A file icon theme replaces all of them.
 - Mona Sans carries the interface (Expanded 700-800 for display headlines);
   Geist Mono carries code, terminals, labels and anything the machine says.
   Labels use sentence case; mono eyebrows use capitals with +4% tracking.

@@ -790,6 +790,7 @@ function WorkspaceItemIcon({
         path={`${item.root}/${item.relative}`}
         size={14}
         fallback={item.type === "diff" ? FileDiff : undefined}
+        badge
       />
     );
   const Icon =

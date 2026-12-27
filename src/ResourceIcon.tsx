@@ -1,6 +1,7 @@
 import { IconGlyph } from "./theme/IconGlyph";
 import { useState, useSyncExternalStore, type ComponentType } from "react";
 import { File, Folder, FolderOpen, type LucideProps } from "lucide-react";
+import FileTypeIcon from "./FileTypeIcon";
 import { effectiveTheme, subscribeTheme } from "./theme/runtime";
 import { fileIconDefinition, type FileIconRequest } from "./theme/icon-theme";
 
@@ -12,13 +13,21 @@ export default function ResourceIcon({
   language,
   size = 14,
   fallback,
+  badge,
   ...props
-}: FileIconRequest & LucideProps & { fallback?: ComponentType<LucideProps> }) {
+}: FileIconRequest &
+  LucideProps & {
+    fallback?: ComponentType<LucideProps>;
+    /** Marks a file with its extension; a file icon theme has its own icons. */
+    badge?: boolean;
+  }) {
   const snapshot = useSyncExternalStore(subscribeTheme, effectiveTheme);
   const theme = snapshot.fileIcons;
   const [failed, setFailed] = useState("");
   const Fallback =
     fallback ?? (folder ? (expanded ? FolderOpen : Folder) : File);
+  if (!theme && badge && !fallback)
+    return <FileTypeIcon path={path} size={size} {...props} />;
   if (!theme) return <Fallback size={size} aria-hidden="true" {...props} />;
   const selected = fileIconDefinition(
     theme.data,

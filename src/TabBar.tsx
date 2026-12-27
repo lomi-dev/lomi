@@ -355,6 +355,7 @@ export default function TabBar({
                   <ResourceIcon
                     path={`${tab.root}/${tab.relative}`}
                     size={14}
+                    badge
                   />
                 ) : tab.type === "plugin" ? (
                   <Puzzle size={14} />

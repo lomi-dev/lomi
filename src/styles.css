@@ -6527,6 +6527,10 @@ html[data-hide-explorer-arrows="true"] .tree-toggle > svg {
   flex-shrink: 0;
   overflow: visible;
 }
+.file-badge-text {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
 
 .source-scan-details {
   overflow-wrap: anywhere;
