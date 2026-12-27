@@ -650,8 +650,6 @@
   "Refresh file changes": "Обновить изменения файла",
   "Staged changes · HEAD → Index": "Индексированные изменения · HEAD → индекс",
   "Working tree changes · Index → Disk": "Изменения рабочего дерева · индекс → диск",
-  "+ Added": "+ Добавлено",
-  "− Removed": "− Удалено",
   "Read-only": "Только чтение",
   "Loading file changes…": "Загрузка изменений файла…",
   "This file exceeds the preview limit. Showing the first 2 MiB or 20,000 lines.": "Этот файл превышает лимит предпросмотра. Показаны первые 2 МиБ или 20 000 строк.",

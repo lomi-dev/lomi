@@ -62,33 +62,32 @@ export default function FileDiff({
   ]);
   return (
     <section
-      className="commit-file-diff working-file-diff"
+      className="commit-file-diff"
       aria-label={t("Changes in {path}", { path: tab.relative })}
     >
-      <header>
+      <header className="editor-heading">
         <ResourceIcon
           path={`${tab.root}/${tab.relative}`}
           size={15}
           fallback={FileDiffIcon}
         />
-        <span className="working-diff-path">{tab.relative}</span>
-        <button type="button" className="button" onClick={onOpenFile}>
-          {t("Open file")}
-        </button>
-        <IconButton title={t("Refresh file changes")} onClick={refresh}>
-          <RefreshCw size={14} />
-        </IconButton>
-      </header>
-      <div className="working-diff-comparison">
-        <span>
+        <span className="editor-path" title={tab.relative}>
+          {tab.relative}
+        </span>
+        <span className="working-diff-comparison">
           {tab.staged
             ? t("Staged changes · HEAD → Index")
             : t("Working tree changes · Index → Disk")}
         </span>
-        <span className="diff-additions">{t("+ Added")}</span>
-        <span className="diff-deletions">{t("− Removed")}</span>
-        <span>{t("Read-only")}</span>
-      </div>
+        <div className="editor-actions">
+          <button type="button" className="button" onClick={onOpenFile}>
+            {t("Open file")}
+          </button>
+          <IconButton title={t("Refresh file changes")} onClick={refresh}>
+            <RefreshCw size={14} />
+          </IconButton>
+        </div>
+      </header>
       {error ? (
         <div className="commit-view-message" role="alert">
           <p>{error}</p>

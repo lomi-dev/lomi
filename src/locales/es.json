@@ -640,8 +640,6 @@
   "Refresh file changes": "Actualizar cambios del archivo",
   "Staged changes · HEAD → Index": "Cambios preparados · HEAD → Índice",
   "Working tree changes · Index → Disk": "Cambios del árbol de trabajo · Índice → Disco",
-  "+ Added": "+ Añadido",
-  "− Removed": "− Eliminado",
   "Read-only": "Solo lectura",
   "Loading file changes…": "Cargando cambios del archivo…",
   "This file exceeds the preview limit. Showing the first 2 MiB or 20,000 lines.": "Este archivo supera el límite de vista previa. Se muestran los primeros 2 MiB o 20 000 líneas.",

@@ -18,11 +18,38 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  gap: var(--space-4);
-  min-height: 40px;
-  padding: var(--space-4) var(--space-12);
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: 0 var(--space-6) 0 var(--space-12);
   border-bottom: 1px solid
     var(--thread-line, var(--sheet-line, var(--color-outline)));
+  font-size: var(--font-size-12);
+}
+.thread-header .icon-button {
+  width: 24px;
+  height: 24px;
+}
+/* A chat tab already shows its title; only split panes need the strip, to name
+   and drag the pane. */
+:not(.split-child) > .thread-pane > .thread-header {
+  position: absolute;
+  z-index: 2;
+  top: var(--space-6);
+  right: var(--space-14);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  /* Fades text that scrolls under the buttons in a narrow pane. */
+  box-shadow: 0 0 6px 6px var(--color-surface);
+}
+:not(.split-child) > .thread-pane .thread-title {
+  display: none;
+}
+/* Keeps the first message clear of the floating buttons. */
+:not(.split-child) > .thread-pane .thread-column {
+  padding-top: 40px;
 }
 .thread-title,
 .thread-title-input {
@@ -391,6 +418,7 @@
 }
 .thread-composer-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
 }
@@ -402,6 +430,7 @@
 .thread-send {
   display: inline-grid;
   flex: none;
+  margin-left: auto;
   place-items: center;
   width: 30px;
   height: 30px;

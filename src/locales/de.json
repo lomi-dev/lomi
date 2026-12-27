@@ -630,8 +630,6 @@
   "Refresh file changes": "Dateiänderungen aktualisieren",
   "Staged changes · HEAD → Index": "Gestagte Änderungen · HEAD → Index",
   "Working tree changes · Index → Disk": "Änderungen im Arbeitsverzeichnis · Index → Datenträger",
-  "+ Added": "+ Hinzugefügt",
-  "− Removed": "− Entfernt",
   "Read-only": "Schreibgeschützt",
   "Loading file changes…": "Dateiänderungen werden geladen…",
   "This file exceeds the preview limit. Showing the first 2 MiB or 20,000 lines.": "Diese Datei überschreitet das Vorschaulimit. Es werden die ersten 2 MiB oder 20.000 Zeilen angezeigt.",

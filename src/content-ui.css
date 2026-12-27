@@ -290,8 +290,7 @@
   color: var(--color-muted-text);
 }
 .commit-files-heading,
-.commit-file-diff > header,
-.working-diff-comparison {
+.commit-file-diff > header:not(.editor-heading) {
   align-items: center;
   min-height: 38px;
   border-color: color-mix(in srgb, var(--color-outline) 55%, transparent);
@@ -341,14 +340,14 @@
 .image-preview .editor-actions {
   flex-shrink: 1;
 }
-.editor-heading .button {
-  min-height: 26px;
-  font-size: var(--font-size-11);
+.editor-heading .icon-button {
+  width: 24px;
+  height: 24px;
 }
-/* Nothing to save: keep the action in place without a second box. */
-.editor-heading .button.button:disabled {
-  border-color: transparent;
-  background: transparent;
+.editor-heading .button {
+  min-height: 22px;
+  padding-block: 0;
+  font-size: var(--font-size-11);
 }
 .file-editor .editor-status {
   display: flex;

@@ -19,6 +19,10 @@ quiet navigation chrome and one raised content surface.
   `--color-error`; violet never means "added".
 - The project switcher ends where the left sidebar does, so tabs start at the
   stage edge. Tabs size to their title up to `--tab-max-width`.
+- Panels stay close to their content: file and diff headings are one 26 px row,
+  Save appears only when there is something to save, and a chat tab has no
+  heading (History and New chat float in its corner). A chat in a split keeps
+  a 28 px strip that names and drags the pane.
 - Mona Sans carries the interface (Expanded 700-800 for display headlines);
   Geist Mono carries code, terminals, labels and anything the machine says.
   Labels use sentence case; mono eyebrows use capitals with +4% tracking.

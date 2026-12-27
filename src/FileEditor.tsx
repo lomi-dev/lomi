@@ -229,6 +229,17 @@ function DocumentEditor({
           {status.dirty ? " •" : ""}
         </span>
         <div className="editor-actions">
+          {(status.dirty || status.saving || !!tab.untitled) && (
+            <button
+              className="button editor-save"
+              title={shortcutTitle(t("Save file"), bindings.saveFile)}
+              disabled={status.readOnly || status.saving || status.conflict}
+              onClick={save}
+            >
+              <Save size={13} />
+              {status.saving ? t("Saving…") : t("Save")}
+            </button>
+          )}
           <IconButton
             title={t("Undo")}
             disabled={status.readOnly || !sourceVisible}
@@ -257,20 +268,6 @@ function DocumentEditor({
           >
             <RotateCcw size={15} />
           </IconButton>
-          <button
-            className="button editor-save"
-            title={shortcutTitle(t("Save file"), bindings.saveFile)}
-            disabled={
-              status.readOnly ||
-              status.saving ||
-              (!status.dirty && !tab.untitled) ||
-              status.conflict
-            }
-            onClick={save}
-          >
-            <Save size={14} />
-            {status.saving ? t("Saving…") : t("Save")}
-          </button>
           {onClose && (
             <IconButton
               title={t("Close {name} panel", { name: tab.title })}
