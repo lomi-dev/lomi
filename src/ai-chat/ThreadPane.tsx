@@ -11,6 +11,7 @@ import { useT } from "../i18n";
 import { History, Plus } from "../icons";
 import { registerChatUsage, registerRemoteChatUsage } from "../chat-usage";
 import { newId, type ThreadTab } from "../model";
+import LomiSymbol from "../LomiSymbol";
 import { IconButton, Modal } from "../ui";
 import { useAttachments } from "./attachment-store";
 import { useChatBackend } from "./chat-backend";
@@ -659,7 +660,8 @@ export default function ThreadPane({
           )}
           {!state.missing && fresh && !items.length && (
             <div className="thread-empty">
-              <p className="thread-empty-title">{t("New chat")}</p>
+              <LomiSymbol size={30} />
+              <p className="thread-empty-title">{t("What are we building?")}</p>
               <p className="thread-note">
                 {t("Pick a provider and model below, then write a message.")}
               </p>

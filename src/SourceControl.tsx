@@ -635,8 +635,12 @@ function RepositoryControl({
           </IconButton>
         </div>
       </header>
-      {backend.supports("gitNetwork") && (
-        <div className="git-remote-actions">
+      <div className="git-repository-bar">
+        <div className="git-branch" title={status.branch}>
+          <GitBranch size={13} />
+          <span>{status.branch}</span>
+        </div>
+        {backend.supports("gitNetwork") && (
           <button
             ref={remoteTrigger}
             type="button"
@@ -661,8 +665,8 @@ function RepositoryControl({
               <ChevronDown size={12} />
             </span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
       {remoteMenu && (
         <ContextMenu
           key={remoteMenu.choice?.action ?? "actions"}
@@ -818,15 +822,6 @@ function RepositoryControl({
                 <span>{t("No changes to commit.")}</span>
               </div>
             )}
-          </div>
-          <div className="git-repository-bar">
-            <div className="git-branch" title={status.branch}>
-              <GitBranch size={13} />
-              <span>{status.branch}</span>
-            </div>
-            <span className="git-staged-count">
-              {t("{count} staged", { count: staged.length })}
-            </span>
           </div>
           {canWrite && (
             <form

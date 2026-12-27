@@ -719,8 +719,13 @@ svg {
   height: var(--scrollbar-height);
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-outline);
+  background: var(--color-surface-container-highest);
+  background-clip: padding-box;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-secondary);
@@ -829,7 +834,8 @@ svg {
   align-items: center;
   flex-shrink: 0;
   height: var(--titlebar-height);
-  padding-left: var(--titlebar-padding-left);
+  --titlebar-inset: var(--titlebar-padding-left);
+  padding-left: var(--titlebar-inset);
   border-bottom: var(--titlebar-border-width) solid
     color-mix(in srgb, var(--color-outline) 40%, transparent);
   background: var(--titlebar-background);
@@ -841,7 +847,18 @@ svg {
   position: relative;
   min-width: 0;
   flex-shrink: 0;
-  width: clamp(140px, 18vw, 216px);
+  /* Ends where the left sidebar does, so the tabs line up with the stage. */
+  width: clamp(
+    112px,
+    calc(
+      var(--left-sidebar-width, 230px) + var(--space-16) -
+        var(--titlebar-inset) - var(--titlebar-gap)
+    ),
+    min(320px, 34vw)
+  );
+}
+.titlebar-project:has(> .project-switcher-empty) {
+  width: auto;
 }
 .project-switcher {
   width: 100%;
@@ -866,7 +883,6 @@ svg {
   color: var(--color-background-text);
 }
 .project-switcher > span {
-  flex: 1;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -954,7 +970,7 @@ svg {
 .tab {
   position: relative;
   display: flex;
-  flex: 0 1 var(--tab-max-width);
+  flex: 0 1 auto;
   align-items: center;
   gap: var(--space-4);
   height: var(--tab-height);
@@ -993,9 +1009,6 @@ svg {
   height: 2px;
   background: var(--lomi-focus, var(--color-accent-text));
 }
-.tab.active-tab > [role="tab"] {
-  font-weight: 500;
-}
 .tab.active-tab > [role="tab"] > svg {
   color: inherit;
 }
@@ -1009,6 +1022,7 @@ svg {
   height: 100%;
   flex: 1;
   font-size: var(--font-size-12);
+  font-weight: 500;
   padding: 0;
   text-align: left;
   border-radius: var(--radius-md);
@@ -1168,7 +1182,7 @@ svg {
 }
 :root[data-platform="macos"]:not([data-fullscreen="true"]) .titlebar {
   min-height: max(44px, calc(44px / var(--app-zoom, 1)));
-  padding-left: max(
+  --titlebar-inset: max(
     88px,
     calc(88px / var(--app-zoom, 1)),
     var(--titlebar-padding-left)
@@ -1190,6 +1204,8 @@ svg {
   border-radius: var(--radius-menu);
   background: var(--menu-background);
   box-shadow: var(--shadow-menu);
+  /* Opacity only: context menus measure their box as soon as they mount. */
+  animation: settings-fade 110ms ease-out;
 }
 .project-menu {
   top: calc(100% + var(--space-8));
@@ -1418,7 +1434,7 @@ svg {
   border-radius: var(--radius-control);
 }
 .workspace-list-entry + .workspace-list-entry {
-  margin-top: var(--space-2);
+  margin-top: var(--space-8);
 }
 .workspace-list-heading {
   position: relative;
@@ -1434,10 +1450,10 @@ svg {
   flex-direction: column;
   align-items: stretch;
   justify-content: center;
-  gap: var(--space-2);
+  gap: 0;
   width: 100%;
   min-width: 0;
-  min-height: 54px;
+  min-height: 46px;
   padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-control);
   color: var(--color-surface-variant-text);
@@ -1472,9 +1488,18 @@ svg {
 .workspace-name-row {
   display: flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-8);
   min-width: 0;
+}
+/* The menu button claims its space on demand, so unread dots share one column. */
+.workspace-list-heading:is(:hover, :focus-within, .is-menu-open)
+  .workspace-name-row {
   padding-right: 24px;
+}
+@media (hover: none) {
+  .workspace-name-row {
+    padding-right: 24px;
+  }
 }
 .workspace-name-row > svg {
   flex: 0 0 14px;
@@ -1498,8 +1523,9 @@ svg {
   align-items: center;
   gap: var(--space-6);
   min-width: 0;
-  padding-right: 0;
-  color: var(--color-surface-variant-text);
+  /* Under the name: the 18px avatar and the row gap. */
+  padding-left: calc(18px + var(--space-8));
+  color: var(--color-muted-text);
   font-size: var(--font-size-11);
   line-height: 16px;
 }
@@ -1543,7 +1569,7 @@ svg {
   line-height: 18px;
 }
 .workspace-list-entry.is-active > .workspace-list-heading {
-  background: color-mix(in srgb, var(--color-surface-text) 12%, transparent);
+  background: color-mix(in srgb, var(--color-surface-text) 6%, transparent);
 }
 .workspace-list-entry.is-active .workspace-name {
   font-weight: 600;
@@ -1720,10 +1746,10 @@ svg {
 }
 .workspace-item-list {
   min-width: 0;
-  margin: 0 0 var(--space-4) var(--space-10);
-  padding: var(--space-2) 0 var(--space-4) var(--space-10);
-  border-left: var(--border-width) solid
-    color-mix(in srgb, var(--color-outline) 30%, transparent);
+  /* The guide line runs down the middle of the workspace avatar. */
+  margin: var(--space-4) 0 0 calc(var(--space-8) + 8px);
+  padding: 0 0 0 var(--space-8);
+  border-left: var(--border-width) solid var(--color-outline);
   list-style: none;
 }
 .workspace-item-list > li {
@@ -1732,7 +1758,7 @@ svg {
 .workspace-open-item {
   display: flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-8);
   width: 100%;
   min-width: 0;
   min-height: 28px;
@@ -1747,9 +1773,9 @@ svg {
   color: var(--color-surface-text);
 }
 .workspace-open-item[aria-current="true"] {
-  background: color-mix(in srgb, var(--color-surface-text) 14%, transparent);
+  background: color-mix(in srgb, var(--color-surface-text) 10%, transparent);
   color: var(--color-surface-text);
-  font-weight: 600;
+  font-weight: 500;
 }
 .workspace-open-item > svg {
   flex: 0 0 auto;
@@ -2013,7 +2039,7 @@ svg {
 .explorer-panel [data-git-status="A"],
 .explorer-panel [data-git-status="R"],
 .explorer-panel [data-git-status="C"] {
-  color: var(--color-info);
+  color: var(--lomi-success, var(--terminal-green));
 }
 .explorer-panel [data-git-status="D"],
 .explorer-panel [data-git-status="U"] {
@@ -2321,6 +2347,21 @@ svg {
 .terminal-host .xterm .xterm-viewport {
   background-color: transparent !important;
   scrollbar-color: var(--color-outline) transparent;
+}
+.terminal-host .xterm .scrollbar.vertical > .slider {
+  background: none !important;
+}
+.terminal-host .xterm .scrollbar.vertical > .slider::after {
+  content: "";
+  position: absolute;
+  inset: 2px 1px 2px auto;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--color-surface-container-highest);
+}
+.terminal-host .xterm .scrollbar.vertical > .slider:hover::after,
+.terminal-host .xterm .scrollbar.vertical > .slider.active::after {
+  background: var(--color-secondary);
 }
 .terminal-host .xterm-helper-textarea {
   min-height: 0;
@@ -2657,12 +2698,6 @@ svg {
   width: 24px;
   height: 24px;
 }
-.git-remote-actions {
-  display: flex;
-  flex-shrink: 0;
-  justify-content: flex-end;
-  padding: var(--space-4) var(--space-8);
-}
 .git-remote-trigger {
   gap: 0;
   padding: 0;
@@ -2719,11 +2754,9 @@ svg {
   justify-content: space-between;
   flex-shrink: 0;
   gap: var(--space-12);
-  min-height: 31px;
+  min-height: 36px;
   padding: var(--git-repository-padding);
-  border-block: var(--border-width) solid var(--color-surface-variant);
-  background: var(--color-surface-container);
-  font-size: var(--font-size-11);
+  font-size: var(--font-size-12);
 }
 .git-branch {
   display: flex;
@@ -2735,12 +2768,6 @@ svg {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.git-staged-count {
-  flex-shrink: 0;
-  color: var(--color-surface-variant-text);
-  font-size: var(--font-size-10);
-  font-variant-numeric: tabular-nums;
 }
 .commit-form {
   display: flex;
@@ -2866,7 +2893,7 @@ svg {
 .git-file-icon[data-status="?"],
 .git-file-icon[data-status="R"],
 .git-file-icon[data-status="C"] {
-  color: var(--color-info);
+  color: var(--lomi-success, var(--terminal-green));
 }
 .git-file-icon[data-status="D"],
 .git-file-icon[data-status="U"] {
@@ -2889,7 +2916,8 @@ svg {
   height: 14px;
   margin: 0;
   padding: 0;
-  border: var(--border-width) solid var(--color-outline);
+  border: var(--border-width) solid
+    var(--lomi-control-border, var(--color-outline));
   border-radius: var(--radius-xs);
   background: var(--color-background);
   cursor: pointer;
@@ -3160,7 +3188,7 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 .diff-additions {
-  color: var(--color-info);
+  color: var(--lomi-success, var(--terminal-green));
 }
 .diff-deletions {
   color: var(--color-error);
@@ -3204,9 +3232,6 @@ svg {
 .working-diff-comparison > span:first-child {
   margin-right: auto;
 }
-.working-file-diff .diff-line-addition .diff-line-text {
-  color: var(--color-info);
-}
 .commit-patch-lines {
   margin: 0;
   padding: var(--space-8) 0;
@@ -3219,6 +3244,7 @@ svg {
 }
 .commit-patch-lines > code {
   display: block;
+  font: inherit;
   width: max-content;
   min-width: 100%;
 }
@@ -3244,7 +3270,11 @@ svg {
   background: var(--color-surface-container);
 }
 .diff-line-addition {
-  background: color-mix(in srgb, var(--color-info) 12%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--lomi-success, var(--terminal-green)) 12%,
+    transparent
+  );
 }
 .diff-line-addition .diff-line-text {
   color: var(--color-background-text);
@@ -3253,7 +3283,7 @@ svg {
   background: color-mix(in srgb, var(--color-error) 12%, transparent);
 }
 .diff-line-deletion .diff-line-text {
-  color: var(--color-error);
+  color: var(--color-background-text);
 }
 .commit-diff-notice {
   margin: 0;
@@ -5396,11 +5426,6 @@ svg {
     display: none;
   }
 }
-@media (max-width: 1000px) {
-  .titlebar-project {
-    max-width: 180px;
-  }
-}
 @media (max-width: 600px) {
   :root[data-platform="macos"] .titlebar > .titlebar-project {
     min-width: 64px;
@@ -6359,7 +6384,8 @@ details[open] > .disclosure-summary > .disclosure-summary-icon {
 }
 .dockview-theme-lomi {
   --dv-group-view-background-color: transparent;
-  --dv-separator-border: var(--color-outline);
+  /* .split-divider draws the line; Dockview's own would double it. */
+  --dv-separator-border: transparent;
   --dv-active-sash-color: var(--color-accent);
   --dv-background-color: transparent;
   --dv-paneview-active-outline-color: var(--color-accent);
@@ -6479,6 +6505,9 @@ details[open] > .disclosure-summary > .disclosure-summary-icon {
   .tab-close,
   .workspace-list-heading {
     transition: none;
+  }
+  .menu {
+    animation: none;
   }
 }
 
@@ -7389,8 +7418,9 @@ body {
 }
 /* The ring is inset: the scrolling tab strip clips anything drawn outside. */
 .tab.active-tab {
-  background: var(--color-surface);
-  box-shadow: inset 0 0 0 var(--border-width) var(--color-outline);
+  background: var(--tab-background-active);
+  box-shadow: inset 0 0 0 var(--border-width)
+    color-mix(in srgb, var(--color-surface-text) 7%, transparent);
 }
 .tab-viewport.scrollable-left::before {
   background: linear-gradient(to right, var(--color-background), transparent);
@@ -7413,6 +7443,9 @@ body {
 }
 .button-primary {
   font-weight: 600;
+}
+.button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 :is(.menu, [role="menu"], [role="listbox"]) {
   backdrop-filter: saturate(140%) blur(18px);

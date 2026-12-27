@@ -1005,7 +1005,6 @@
   "Unstage all": "Usuń wszystko",
   "Working tree clean.": "Drzewo robocze jest czyste.",
   "No changes to commit.": "Brak zmian do zatwierdzenia.",
-  "{count} staged": "W indeksie: {count}",
   "Enter commit message": "Wpisz komunikat commita",
   "Commit staged changes": "Zatwierdź zmiany z indeksu",
   "Commit staged": "Zatwierdź z indeksu",

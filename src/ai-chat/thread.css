@@ -73,7 +73,7 @@
 .thread-column {
   display: flex;
   flex-direction: column;
-  gap: var(--space-20);
+  gap: var(--space-12);
   padding-block: var(--space-24) var(--space-16);
 }
 .thread-dock {
@@ -96,10 +96,16 @@
 .thread-empty p {
   margin: 0;
 }
-.thread-empty-title {
+.thread-empty > .lomi-symbol {
+  margin-bottom: var(--space-14);
   color: var(--color-surface-text);
-  font-size: 18px;
+}
+.thread-empty .thread-empty-title {
+  margin-bottom: var(--space-4);
+  color: var(--color-surface-text);
+  font-size: 20px;
   font-weight: 600;
+  letter-spacing: -0.015em;
 }
 .thread-note {
   margin: 0;
@@ -140,6 +146,15 @@
 .thread-prose table,
 .thread-prose blockquote {
   margin: 0 0 var(--space-12);
+}
+.thread-prose :is(ul, ol) {
+  padding-left: var(--space-20);
+}
+.thread-prose li + li {
+  margin-top: var(--space-4);
+}
+.thread-prose li::marker {
+  color: var(--color-muted-text);
 }
 .thread-prose h1,
 .thread-prose h2,
@@ -410,7 +425,8 @@
   transform: scale(0.94);
 }
 .thread-send:disabled {
-  opacity: 0.35;
+  background: var(--color-surface-container-highest);
+  color: var(--color-muted-text);
   cursor: default;
 }
 .thread-stop {
@@ -1014,7 +1030,11 @@ button.thread-activity-row:hover {
 }
 .thread-diff-line[data-sign="+"],
 .thread-diff-line[data-kind="add"] {
-  background: color-mix(in srgb, var(--color-info) 12%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--lomi-success, var(--terminal-green)) 12%,
+    transparent
+  );
   color: var(--color-background-text);
 }
 .thread-turn-changes {
@@ -1085,10 +1105,10 @@ button.thread-activity-row:hover {
   color: var(--color-error);
 }
 .thread-turn-status[data-status="added"] {
-  color: var(--color-info);
+  color: var(--lomi-success, var(--terminal-green));
 }
 .thread-turn-add {
-  color: var(--color-info);
+  color: var(--lomi-success, var(--terminal-green));
 }
 .thread-turn-del {
   color: var(--color-error);

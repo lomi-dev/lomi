@@ -1005,7 +1005,6 @@
   "Unstage all": "Убрать все",
   "Working tree clean.": "Рабочее дерево чистое.",
   "No changes to commit.": "Нет изменений для коммита.",
-  "{count} staged": "В индексе: {count}",
   "Enter commit message": "Введите сообщение коммита",
   "Commit staged changes": "Закоммитить индексированные изменения",
   "Commit staged": "Закоммитить индекс",

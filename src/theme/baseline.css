@@ -25,7 +25,7 @@
   --density: 1;
   --border-width: 1px;
   --focus-width: 2px;
-  --icon-stroke-width: 1.75;
+  --icon-stroke-width: 1.5;
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -45,17 +45,17 @@
   --titlebar-height: 46px;
   --statusbar-height: 32px;
   --tab-height: 30px;
-  --tab-min-width: 148px;
+  --tab-min-width: 104px;
   --tab-max-width: 220px;
   --titlebar-background: var(--color-background);
   --sidebar-background: var(--color-background);
   --statusbar-background: var(--color-background);
-  --settings-background: var(--color-background);
+  --settings-background: var(--color-surface);
   --menu-background: var(--lomi-raised);
   --modal-background: var(--color-surface);
   --input-background: var(--color-surface-container);
   --button-background: var(--color-surface-container);
-  --tab-background-active: var(--color-surface);
+  --tab-background-active: var(--color-surface-container-high);
   --sidebar-min-width: 180px;
   --settings-nav-width: clamp(180px, 16vw, 216px);
   --settings-page-padding: clamp(16px, 3vw, 28px) clamp(16px, 4vw, 40px);
@@ -150,12 +150,12 @@
   --settings-gap: 0px;
   --settings-layout-padding: 0px;
   --titlebar-padding-left: var(--space-8);
-  --titlebar-gap: var(--space-3);
+  --titlebar-gap: var(--space-4);
   --tab-bar-gap: var(--space-6);
-  --tab-gap: var(--space-4);
+  --tab-gap: var(--space-2);
   --tab-padding: 0 var(--space-5) 0 var(--space-9);
   --sidebar-heading-height: 36px;
-  --sidebar-heading-padding: 0 var(--space-12);
+  --sidebar-heading-padding: 0 var(--space-8) 0 var(--space-12);
   --tree-heading-padding: var(--space-6) var(--space-8);
   --tree-padding: var(--space-2) var(--space-6) var(--space-12);
   --tree-entry-gap: var(--space-6);
@@ -171,7 +171,7 @@
   --editor-background: var(--color-surface);
   --editor-foreground: var(--color-background-text);
   --editor-gutter-background: var(--editor-background);
-  --editor-gutter-foreground: var(--color-surface-variant-text);
+  --editor-gutter-foreground: var(--color-muted-text);
   --editor-active-line: var(--color-surface-container);
   --editor-selection: var(--lomi-selection);
   --editor-cursor: var(--lomi-cursor);
@@ -196,8 +196,9 @@
   --theme-library-padding: var(--space-18);
   --theme-card-padding: var(--space-16);
   --theme-list-gap: var(--space-4);
-  --git-toolbar-padding: var(--space-5) var(--space-12);
-  --git-repository-padding: var(--space-6) var(--space-12);
+  --git-toolbar-padding: var(--space-4) var(--space-14);
+  --git-repository-padding: var(--space-4) var(--space-8) var(--space-4)
+    var(--space-14);
   --git-commit-flex: 0 0 clamp(112px, 21vh, 184px);
   --git-commit-padding: var(--space-10);
   --git-file-padding: 0 var(--space-6);
@@ -226,34 +227,34 @@
   --color-surface-tint: #b9f500;
   --color-background: #000000;
   --color-background-text: #f5f5f5;
-  --color-surface: #020202;
+  --color-surface: #0a0a0a;
   --color-surface-text: #f5f5f5;
-  --color-surface-variant: #0d0d0d;
-  --color-surface-variant-text: #bdbdbd;
-  --color-outline: #1a1a1a;
-  --color-surface-container: #0d0d0d;
-  --color-surface-container-high: #1a1a1a;
-  --color-surface-container-highest: #262626;
+  --color-surface-variant: #141414;
+  --color-surface-variant-text: #b5b5b5;
+  --color-outline: #242424;
+  --color-surface-container: #141414;
+  --color-surface-container-high: #1d1d1d;
+  --color-surface-container-highest: #292929;
   --color-primary-container: #1a2400;
-  --color-secondary: #999999;
+  --color-secondary: #919191;
   --color-error: #ff5c5c;
   --color-warning: #ffb224;
   --color-info: #ae8dff;
   --color-accent-text: #ae8dff;
-  --color-muted-text: #999999;
-  --shadow-menu:
-    0 12px 32px -8px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.04);
-  --shadow-modal: 0 32px 96px -24px #000000b3, 0 8px 24px -8px #00000066;
+  --color-muted-text: #919191;
+  --shadow-menu: 0 16px 40px -12px rgb(0 0 0 / 0.7), 0 2px 8px rgb(0 0 0 / 0.4);
+  --shadow-modal:
+    0 40px 100px -24px rgb(0 0 0 / 0.8), 0 8px 24px -8px rgb(0 0 0 / 0.5);
   --color-backdrop: #000000a6;
   --terminal-black: #000000;
-  --lomi-control-border: #262626;
+  --lomi-control-border: #2e2e2e;
   --lomi-focus: #ae8dff;
   --lomi-selection: #2a0f6e;
   --lomi-selection-text: #f3eeff;
   --lomi-success: #3dd68c;
   --lomi-success-background: #0a1f15;
   --lomi-syntax-type: #cdb8ff;
-  --lomi-raised: #070707;
+  --lomi-raised: #151515;
   --lomi-danger-background: #261012;
   --lomi-warning-background: #261b08;
   --lomi-primary-hover: #c4ff14;
@@ -262,7 +263,7 @@
   --lomi-ansi-blue: #7ea6ff;
   --lomi-ansi-cyan: #5fd4e2;
   --lomi-active: #b9f500;
-  --lomi-selected: #1a1a1a;
+  --lomi-selected: #1d1d1d;
   --lomi-on-danger: #000000;
   font-family: var(--font-family);
   color: var(--color-background-text);
@@ -289,14 +290,14 @@
   --color-surface-container-high: #e5e5ea;
   --color-surface-container-highest: #dcdce2;
   --color-primary-container: #f3eeff;
-  --color-secondary: #6e6e7a;
+  --color-secondary: #666672;
   --color-error: #c42b2b;
   --color-warning: #8f5500;
   --color-info: #5e25e6;
   --color-accent-text: #5e25e6;
-  --color-muted-text: #686874;
+  --color-muted-text: #666672;
   --shadow-menu:
-    0 12px 32px -8px rgb(24 24 28 / 0.18), 0 0 0 1px rgb(24 24 28 / 0.06);
+    0 16px 40px -12px rgb(24 24 28 / 0.22), 0 2px 6px rgb(24 24 28 / 0.06);
   --shadow-modal: 0 32px 96px -24px #18181c40, 0 8px 24px -8px #18181c1f;
   --color-backdrop: #18181c47;
   --terminal-black: #18181c;
@@ -304,7 +305,7 @@
   --lomi-focus: #723bfa;
   --lomi-selection: #e6dbff;
   --lomi-selection-text: #28106a;
-  --lomi-success: #13804b;
+  --lomi-success: #107041;
   --lomi-success-background: #e5f6ec;
   --lomi-syntax-type: #5e25e6;
   --lomi-raised: #ffffff;
@@ -318,5 +319,6 @@
   --lomi-active: #5e25e6;
   --lomi-selected: #e5e5ea;
   --lomi-on-danger: #ffffff;
+  --tab-background-active: var(--color-surface);
   color-scheme: light;
 }

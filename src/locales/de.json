@@ -979,7 +979,6 @@
   "Unstage all": "Alle unstagen",
   "Working tree clean.": "Arbeitsverzeichnis ist sauber.",
   "No changes to commit.": "Keine Änderungen zum Committen.",
-  "{count} staged": "{count} gestagt",
   "Enter commit message": "Commit-Nachricht eingeben",
   "Commit staged changes": "Gestagte Änderungen committen",
   "Commit staged": "Gestagtes committen",

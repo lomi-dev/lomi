@@ -89,6 +89,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
 } from "react";
 import { Folder, GitBranch, Layers, Terminal } from "./icons";
 import TitlebarAccount from "./auth/TitlebarAccount";
@@ -3706,6 +3707,11 @@ export default function Workbench() {
     session.sidebarSides[panel] === "left"
       ? session.sidebar === panel
       : session.rightSidebar === panel;
+  const titlebarStyle = {
+    "--left-sidebar-width": session.sidebar
+      ? `${session.sidebarWidth}px`
+      : undefined,
+  } as CSSProperties;
   const workspaceSide = session.sidebarSides.workspaces;
   const workspaceWidthKey =
     workspaceSide === "left" ? "sidebarWidth" : "rightSidebarWidth";
@@ -3982,7 +3988,11 @@ export default function Workbench() {
         <SlotProvider>
           <PluginFills />
           <div className="app-shell">
-            <header className="titlebar" data-tauri-drag-region>
+            <header
+              className="titlebar"
+              style={titlebarStyle}
+              data-tauri-drag-region
+            >
               {projectPicker}
               {remoteWorkspace && (
                 <TabBar
@@ -4937,7 +4947,11 @@ export default function Workbench() {
       <SlotProvider>
         <PluginFills />
         <div className="app-shell">
-          <header className="titlebar" data-tauri-drag-region>
+          <header
+            className="titlebar"
+            style={titlebarStyle}
+            data-tauri-drag-region
+          >
             {projectPicker}
             <TabBar
               key={workspace.id}

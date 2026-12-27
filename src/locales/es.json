@@ -992,7 +992,6 @@
   "Unstage all": "Quitar todo de preparados",
   "Working tree clean.": "Árbol de trabajo limpio.",
   "No changes to commit.": "No hay cambios para hacer commit.",
-  "{count} staged": "{count} preparados",
   "Enter commit message": "Introduce el mensaje del commit",
   "Commit staged changes": "Hacer commit de los cambios preparados",
   "Commit staged": "Commit de preparados",

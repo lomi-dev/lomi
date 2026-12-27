@@ -992,7 +992,6 @@
   "Unstage all": "Rimuovi tutto",
   "Working tree clean.": "Albero di lavoro pulito.",
   "No changes to commit.": "Nessuna modifica di cui fare il commit.",
-  "{count} staged": "{count} nell’area di stage",
   "Enter commit message": "Inserisci il messaggio del commit",
   "Commit staged changes": "Esegui il commit delle modifiche nell’area di stage",
   "Commit staged": "Esegui il commit",

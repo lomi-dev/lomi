@@ -15,6 +15,10 @@ quiet navigation chrome and one raised content surface.
 - Selection and hover use neutral fills. Signal Lime (dark) and Agent Violet
   (light, where Signal fails contrast on white) mark only primary actions and
   live states. Violet 300/500 marks keyboard focus and text selection.
+- Added lines, `+N` counts and new files use `--lomi-success`, removals use
+  `--color-error`; violet never means "added".
+- The project switcher ends where the left sidebar does, so tabs start at the
+  stage edge. Tabs size to their title up to `--tab-max-width`.
 - Mona Sans carries the interface (Expanded 700-800 for display headlines);
   Geist Mono carries code, terminals, labels and anything the machine says.
   Labels use sentence case; mono eyebrows use capitals with +4% tracking.
@@ -28,17 +32,19 @@ quiet navigation chrome and one raised content surface.
 
 ## Surfaces
 
-| Role                       | Dark      | Light     |
-| -------------------------- | --------- | --------- |
-| Window chrome (background) | `#0e0e11` | `#f2f2f5` |
-| Content surface            | `#111114` | `#ffffff` |
-| Containers / hover         | `#1a1a1e` | `#ededf1` |
-| Structural borders         | `#27272d` | `#e2e2e8` |
-| Primary text               | `#f7f7f9` | `#18181c` |
-| Muted text                 | `#9696a2` | `#686874` |
-| Primary action             | `#b9f500` | `#723bfa` |
-| Focus                      | `#ae8dff` | `#723bfa` |
-| Text selection             | `#3a1594` | `#e6dbff` |
+| Role                       | Dark      | Light                      |
+| -------------------------- | --------- | -------------------------- |
+| Window chrome (background) | `#000000` | `#f2f2f5`                  |
+| Content surface            | `#0a0a0a` | `#ffffff`                  |
+| Containers / hover         | `#141414` | `#ededf1`                  |
+| Menus and popovers         | `#151515` | `#ffffff`                  |
+| Selected rows, active tab  | `#1d1d1d` | `#e5e5ea` (tab: `#ffffff`) |
+| Structural borders         | `#242424` | `#e2e2e8`                  |
+| Primary text               | `#f5f5f5` | `#18181c`                  |
+| Muted text                 | `#919191` | `#666672`                  |
+| Primary action             | `#b9f500` | `#723bfa`                  |
+| Focus                      | `#ae8dff` | `#723bfa`                  |
+| Text selection             | `#2a0f6e` | `#e6dbff`                  |
 
 Neutrals come from the brand scale, which carries a slight violet tint.
 Semantic colors use the brand success, warning and danger values, darkened in

@@ -316,6 +316,10 @@
 .modal[open] {
   animation: lomi-dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* The dialog only holds focus until a control inside takes it. */
+.modal:focus-visible {
+  outline: none;
+}
 .modal[open]::backdrop {
   backdrop-filter: blur(3px);
   animation: lomi-backdrop-in 200ms ease-out;
@@ -378,8 +382,24 @@
   border-radius: var(--radius-control);
   font-weight: 400;
 }
-.command-picker-list > .button:hover:not(:disabled),
-.command-picker-list > .button:focus-visible {
+/* Rows, not buttons: outweigh the generic secondary button of dialogs. */
+.modal
+  .command-picker-list
+  > .button:not(.button-primary):not(.button-danger):not(.text-error):not(
+    .danger
+  ) {
+  background: transparent;
+}
+.modal
+  .command-picker-list
+  > .button:not(.button-primary):not(.button-danger):not(.text-error):not(
+    .danger
+  ):hover:not(:disabled),
+.modal
+  .command-picker-list
+  > .button:not(.button-primary):not(.button-danger):not(.text-error):not(
+    .danger
+  ):focus-visible {
   background: var(--lomi-selected, var(--color-surface-container-high));
   outline: none;
 }
