@@ -333,6 +333,19 @@ export default function RemoteSettingsPage({
     now: Date.now(),
     shareDenied,
   });
+  // Pair events reach only the pair's members, so a device outside the pair
+  // polls (and rechecks on focus) to notice the account's pair ending.
+  const otherPair = state.kind === "other";
+  useEffect(() => {
+    if (!otherPair) return;
+    const check = () => void refresh();
+    const timer = setInterval(check, 15_000);
+    window.addEventListener("focus", check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [otherPair, refresh]);
   const nameDirty = draft !== name;
   return (
     <SettingsPage title={t("Remote")}>
