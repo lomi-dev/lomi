@@ -1,46 +1,31 @@
 {
-  "fill": {
-    "solid": "srgb:0.05490,0.05490,0.06667,1.00000"
-  },
+  "fill-specializations": [
+    {
+      "value": {
+        "solid": "srgb:0.05490,0.05490,0.06667,1.00000"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "srgb:0.05490,0.05490,0.06667,1.00000"
+      }
+    }
+  ],
   "groups": [
     {
       "layers": [
         {
-          "image-name": "lomi-signal.svg",
-          "name": "signal"
-        },
-        {
-          "image-name": "lomi-letters.svg",
-          "name": "letters"
+          "image-name": "lomi-logo.svg",
+          "name": "logo"
         }
       ],
+      "lighting": "individual",
       "shadow": {
         "kind": "neutral",
         "opacity": 0.5
       },
-      "translucency": {
-        "enabled": false,
-        "value": 0.5
-      }
-    },
-    {
-      "layers": [
-        {
-          "glass": false,
-          "hidden-specializations": [
-            {
-              "appearance": "tinted",
-              "value": true
-            }
-          ],
-          "image-name": "aurora.png",
-          "name": "aurora"
-        }
-      ],
-      "shadow": {
-        "kind": "none",
-        "opacity": 0.5
-      },
+      "specular": true,
       "translucency": {
         "enabled": false,
         "value": 0.5
@@ -48,9 +33,7 @@
     }
   ],
   "supported-platforms": {
-    "circles": [
-      "watchOS"
-    ],
+    "circles": ["watchOS"],
     "squares": "shared"
   }
 }

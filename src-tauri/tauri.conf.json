@@ -40,9 +40,10 @@
     "shortDescription": "A workspace for terminal-driven development",
     "targets": "all",
     "icon": [
-      "icons/32x32.png",
-      "icons/64x64.png",
       "icons/128x128.png",
+      "icons/32x32.png",
+      "icons/48x48.png",
+      "icons/64x64.png",
       "icons/128x128@2x.png",
       "icons/512x512.png",
       "icons/icon.icns",

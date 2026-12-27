@@ -1,8 +1,13 @@
 # Application icons
 
-`public/Lomi.icon` is the shared source, edited in Apple's Icon Composer. Its
-layered artwork supplies the native macOS icon and the static Windows/Linux
-exports. Do not replace the macOS asset catalog with a flattened PNG.
+`public/Lomi.icon` is the shared source, edited in Apple's Icon Composer. It
+supplies the native macOS icon and the flat Windows/Linux exports. Do not replace
+the macOS asset catalog with a flattened PNG.
+
+The icon is the full logo in white on one dark background, without gradients or
+accent colors. On macOS the logo is a glass layer, so the system draws its edge
+light and shadow. The background is set for the dark appearance as well; otherwise
+macOS replaces it with its own gradient.
 
 ## Regenerate
 
@@ -13,10 +18,16 @@ pnpm icon:generate
 ```
 
 Commit `public/Lomi.icon`, `public/app-icon.png`, and `src-tauri/icons/` together.
-The command uses Icon Composer's renderer to export the default appearance,
-then Tauri to generate the multi-resolution Windows ICO and Linux PNGs.
+The command draws the Windows ICO and Linux PNGs from the same logo without
+the macOS glass. Every size is rendered separately, with the letter's stems
+on whole pixels, instead of being scaled down from one large image. When the logo
+moves on its canvas, update `box` in `scripts/generate-icons.mjs`.
 Windows/Linux builds use those checked-in files and do not require Xcode.
-The PNG export also supplies the welcome screen, favicon, and README image.
+The largest PNG also supplies the favicon and README image.
+
+Tauri gives a running window and the tray only the first image: the first entry
+of `icon.ico` on Windows and the first PNG in `bundle.icon` on Linux. Keep a large
+one first (48 and 128 pixels), or the taskbar shows a stretched, blurry icon.
 
 The command renders six inspection previews under
 `src-tauri/target/desktop-icons/previews/`: Default, Dark, ClearLight, ClearDark,
@@ -49,7 +60,7 @@ layered bundle icon.
 On macOS 26 and later, select Default, Dark, Clear, or Tinted in System Settings
 under Appearance and check the Dock/Finder icon in light and dark appearance.
 This is an operating-system preference, independent of Lomi's editor theme.
-Older macOS and Windows/Linux use the static default icon.
+Older macOS uses the static default icon, Windows/Linux the flat one.
 
 After replacing an installed build, quit and reopen that copy of Lomi. If the
 Dock still points to an older copy, remove its shortcut and add the updated app.
