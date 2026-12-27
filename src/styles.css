@@ -7563,37 +7563,77 @@ h3 {
   }
 }
 
-/* CLI update notice: the trigger reuses the integration chip; its menu opens
-   upward from the status bar. */
-.cli-updates {
-  position: relative;
+/* CLI update notice: the trigger reuses the integration chip. Its menu sits in
+   the window corner, so it stays whole wherever the chip lands. */
+.cli-updates-trigger.cli-updates-trigger {
+  gap: var(--space-6);
+  padding-right: var(--space-8);
+  color: var(--color-surface-text);
 }
-.cli-updates-trigger {
-  gap: var(--space-4);
+.cli-updates-trigger .cli-agent-icon {
+  flex-basis: 14px;
+  width: 14px;
+  height: 14px;
 }
 .cli-updates-menu {
+  position: fixed;
   top: auto;
-  left: auto;
-  right: 0;
-  bottom: calc(100% + var(--space-6));
-  width: max-content;
-  max-width: 360px;
+  bottom: 40px;
+  left: var(--space-8);
+  width: 340px;
+  max-width: calc(100vw - 2 * var(--space-8));
+  max-height: calc(100vh - 100px);
+  overflow-y: auto;
 }
 .cli-updates-row {
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  padding: var(--space-4) var(--space-6);
-  font-size: var(--font-size-12);
+  padding: var(--space-8);
 }
-.cli-updates-name {
+.cli-updates-row + .cli-updates-row {
+  border-top: var(--border-width) solid
+    color-mix(in srgb, var(--color-outline) 70%, transparent);
+}
+.cli-updates-row > .cli-agent-icon {
+  flex-basis: 20px;
+  width: 20px;
+  height: 20px;
+  margin-right: var(--space-4);
+}
+.cli-updates-text {
+  display: grid;
   flex: 1;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-surface-variant-text);
+  font-size: var(--font-size-12);
+  line-height: 1.4;
+}
+.cli-updates-text > strong {
   color: var(--color-surface-text);
+  font-size: var(--font-size-13);
+  font-weight: 600;
 }
 .cli-updates-version {
-  color: var(--color-surface-variant-text);
   font-family: var(--font-mono, monospace);
-  font-size: var(--font-size-11);
+  overflow-wrap: anywhere;
+}
+.cli-updates-version > b {
+  color: var(--color-surface-text);
+  font-weight: 600;
+}
+.cli-updates-row > .button {
+  min-height: 26px;
+  background: var(--color-surface-container-high);
+  color: var(--color-surface-text);
+}
+.cli-updates-row > .button:hover {
+  background: var(--color-surface-container-highest);
+}
+.cli-updates-row > .cli-integration-dismiss {
+  width: 24px;
+  height: 24px;
 }
 
 /* Settings → Remote pairing */

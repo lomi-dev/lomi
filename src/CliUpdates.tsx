@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { api, errorMessage, native } from "./api";
-import { Download } from "./icons";
+import { CliAgentIcon } from "./CliAgentIcon";
+import type { CliAgent } from "./cli-agents";
 import { useT } from "./i18n";
 import { Menu } from "./ui";
 
 interface CliUpdate {
-  cli: string;
+  cli: CliAgent;
   name: string;
   installed: string;
   latest: string;
@@ -99,7 +100,9 @@ export function useCliUpdates(
             aria-expanded={open}
             onClick={() => setOpen((shown) => !shown)}
           >
-            <Download size={12} aria-hidden="true" />
+            {visible.slice(0, 3).map((update) => (
+              <CliAgentIcon key={update.cli} cli={update.cli} />
+            ))}
             {visible.length === 1
               ? t("{name} update available", { name: visible[0].name })
               : tp(
@@ -113,22 +116,27 @@ export function useCliUpdates(
           <Menu className="cli-updates-menu" onClose={close}>
             {visible.map((update) => (
               <div key={identity(update)} className="cli-updates-row">
-                <span className="cli-updates-name">{update.name}</span>
-                <span className="cli-updates-version">
-                  {update.installed} → {update.latest}
-                </span>
-                {update.command ? (
+                <CliAgentIcon cli={update.cli} />
+                <div className="cli-updates-text">
+                  <strong>{update.name}</strong>
+                  <span className="cli-updates-version">
+                    {update.installed} → <b>{update.latest}</b>
+                  </span>
+                  {!update.command && (
+                    <span>
+                      {t("Update it with the tool you installed it with")}
+                    </span>
+                  )}
+                </div>
+                {update.command && (
                   <button
-                    className="cli-integration-button"
+                    className="button"
                     title={update.command}
+                    aria-label={`${t("Update")} ${update.name}`}
                     onClick={() => run(update.command!)}
                   >
                     {t("Update")}
                   </button>
-                ) : (
-                  <span className="cli-updates-version">
-                    {t("Update it with the tool you installed it with")}
-                  </span>
                 )}
                 <button
                   className="cli-integration-dismiss"
@@ -138,7 +146,7 @@ export function useCliUpdates(
                   title={t("Hide until a newer version is released")}
                   onClick={() => dismiss(update)}
                 >
-                  <X size={12} aria-hidden="true" />
+                  <X size={14} aria-hidden="true" />
                 </button>
               </div>
             ))}
