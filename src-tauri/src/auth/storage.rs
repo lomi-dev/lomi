@@ -269,7 +269,7 @@ impl CredentialStore {
         if !valid_credential_id(id) {
             return Err("Invalid account credential identifier.".into());
         }
-        crate::credential_store::entry(&self.service, id)
+        lomi_cli_usage::keychain::entry(&self.service, id)
             .map_err(|_| "The system key store is unavailable.".to_string())
     }
 

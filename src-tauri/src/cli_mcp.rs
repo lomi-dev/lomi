@@ -1,5 +1,6 @@
 mod yaml;
 use crate::{cli_config, cli_titles::TitleCli};
+use lomi_cli_usage::catalog::{Mcp, McpEntry, McpFormat as Format};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -88,27 +89,12 @@ pub(crate) fn resolve(path: &Path) -> Result<PathBuf, String> {
     Ok(result)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Format {
-    Json,
-    Jsonc,
-    Json5,
-    Toml,
-    TomlArray,
-    Yaml,
-}
-
+/// The CLI's MCP file adapter; `None` when Lomi cannot register itself.
 fn format(cli: TitleCli) -> Option<Format> {
-    use TitleCli::*;
-    Some(match cli {
-        Codex | Grok => Format::Toml,
-        Vibe => Format::TomlArray,
-        Hermes => Format::Yaml,
-        Opencode | Kilo | Qwen | Gemini => Format::Jsonc,
-        Openclaw => Format::Json5,
-        Claude | Cursor | Agy | Copilot | Kiro | Kimi => Format::Json,
-        _ => return None,
-    })
+    match cli.spec().mcp {
+        Mcp::File { format, .. } => Some(format),
+        Mcp::Manual(_) => None,
+    }
 }
 
 pub(crate) fn supported(cli: TitleCli) -> bool {
@@ -116,11 +102,15 @@ pub(crate) fn supported(cli: TitleCli) -> bool {
 }
 
 pub(crate) fn manual_reason(cli: TitleCli) -> Option<&'static str> {
-    use TitleCli::*;
-    match cli {
-        Pi => Some("MCP requires a Pi extension; install and configure that extension in Pi."),
-        _ => None,
+    match cli.spec().mcp {
+        Mcp::File { .. } => None,
+        Mcp::Manual(reason) => Some(reason),
     }
+}
+
+/// YAML is written back as a whole, so its comments are lost.
+pub(crate) fn rewrites_comments(cli: TitleCli) -> bool {
+    format(cli) == Some(Format::Yaml)
 }
 
 pub(crate) fn configuration_path(cli: TitleCli, entries: &[&[u8]]) -> Result<PathBuf, String> {
@@ -159,6 +149,48 @@ pub(crate) fn configuration_path(cli: TitleCli, entries: &[&[u8]]) -> Result<Pat
     };
     use TitleCli::*;
     let path = match cli {
+        Codex => env("CODEX_HOME=")
+            .unwrap_or_else(|| home.join(".codex"))
+            .join("config.toml"),
+        Claude => {
+            if env("CLAUDE_CONFIG_DIR=").is_some() {
+                return Err("Claude Code uses a custom configuration directory. Use claude mcp add --scope user for this profile.".into());
+            }
+            home.join(".claude.json")
+        }
+        Agy => home.join(".gemini/config/mcp_config.json"),
+        Pi => env("PI_CODING_AGENT_DIR=")
+            .unwrap_or_else(|| home.join(".pi/agent"))
+            .join("mcp.json"),
+        Openhands => env("OPENHANDS_PERSISTENCE_DIR=")
+            .unwrap_or_else(|| home.join(".openhands"))
+            .join("mcp.json"),
+        Cline => env("CLINE_MCP_SETTINGS_PATH=").unwrap_or_else(|| {
+            env("CLINE_DATA_DIR=")
+                .unwrap_or_else(|| {
+                    env("CLINE_DIR=")
+                        .unwrap_or_else(|| home.join(".cline"))
+                        .join("data")
+                })
+                .join("settings/cline_mcp_settings.json")
+        }),
+        Goose => {
+            if env("GOOSE_PATH_ROOT=").is_some() {
+                return Err(
+                    "Goose uses a custom path root. Register Lomi in that configuration.".into(),
+                );
+            }
+            xdg.join("goose/config.yaml")
+        }
+        Codewhale => {
+            env("CODEWHALE_MCP_CONFIG=").unwrap_or_else(|| home.join(".codewhale/mcp.json"))
+        }
+        Reasonix => env("REASONIX_HOME=")
+            .unwrap_or_else(|| home.join(".reasonix"))
+            .join("config.toml"),
+        Crush => env("CRUSH_GLOBAL_CONFIG=")
+            .unwrap_or_else(|| xdg.join("crush"))
+            .join("crush.json"),
         Gemini => env("GEMINI_CLI_HOME=")
             .unwrap_or_else(|| home.clone())
             .join(".gemini/settings.json"),
@@ -221,7 +253,9 @@ pub(crate) fn configuration_path(cli: TitleCli, entries: &[&[u8]]) -> Result<Pat
         Grok => env("GROK_HOME=")
             .unwrap_or_else(|| home.join(".grok"))
             .join("config.toml"),
-        _ => return Err("Automatic MCP configuration is not available for this CLI.".into()),
+        Dsh | Aider | Continue | Codebuff => {
+            return Err("Automatic MCP configuration is not available for this CLI.".into())
+        }
     };
     resolve(&path)
 }
@@ -234,11 +268,11 @@ fn document(source: Option<&str>) -> Result<DocumentMut, String> {
 }
 
 fn json_options(cli: TitleCli) -> jsonc_parser::ParseOptions {
-    let comments = matches!(format(cli), Some(Format::Jsonc | Format::Json5));
+    let trailing_commas = matches!(format(cli), Some(Format::Jsonc | Format::Json5));
     let json5 = format(cli) == Some(Format::Json5);
     jsonc_parser::ParseOptions {
-        allow_comments: comments,
-        allow_trailing_commas: comments && !matches!(cli, TitleCli::Gemini | TitleCli::Qwen),
+        allow_comments: trailing_commas || format(cli) == Some(Format::JsonComments),
+        allow_trailing_commas: trailing_commas,
         allow_loose_object_property_names: json5,
         allow_missing_commas: false,
         allow_single_quoted_strings: json5,
@@ -298,15 +332,44 @@ pub(crate) fn json_document(cli: TitleCli, source: Option<&str>) -> Result<Value
         .map_err(|_| "CLI configuration is not valid JSON/JSONC. The file was left intact.".into())
 }
 
-fn json_keys(cli: TitleCli) -> &'static [&'static str] {
-    match cli {
-        TitleCli::Opencode | TitleCli::Openclaw => &["mcp", "servers"],
-        TitleCli::Kilo => &["mcp"],
-        _ => &["mcpServers"],
+/// Path of the servers' table in the CLI's file.
+fn keys(cli: TitleCli) -> &'static [&'static str] {
+    match cli.spec().mcp {
+        Mcp::File { keys, .. } => keys,
+        Mcp::Manual(_) => &[],
     }
 }
-fn command_array(cli: TitleCli) -> bool {
-    matches!(cli, TitleCli::Opencode | TitleCli::Kilo)
+/// Like [`keys`], in this file: CodeWhale also reads `mcpServers`, but rejects a file with both.
+fn json_keys(cli: TitleCli, doc: &Value) -> &'static [&'static str] {
+    if cli == TitleCli::Codewhale && doc.get("mcpServers").is_some() {
+        return &["mcpServers"];
+    }
+    keys(cli)
+}
+fn entry_shape(cli: TitleCli) -> McpEntry {
+    match cli.spec().mcp {
+        Mcp::File { entry, .. } => entry,
+        Mcp::Manual(_) => McpEntry::Command(None),
+    }
+}
+/// The object of a JSON server entry that holds the command.
+fn json_server(cli: TitleCli, entry: &Value) -> &Value {
+    match entry_shape(cli) {
+        McpEntry::Transport => &entry["transport"],
+        _ => entry,
+    }
+}
+/// The `command` and `args` Lomi writes, in the CLI's shape.
+fn json_command(cli: TitleCli, expected: &Registration) -> (Value, Option<Value>) {
+    match entry_shape(cli) {
+        McpEntry::Array(_) => (
+            json!(std::iter::once(&expected.command)
+                .chain(expected.args.iter())
+                .collect::<Vec<_>>()),
+            None,
+        ),
+        _ => (json!(expected.command), Some(json!(expected.args))),
+    }
 }
 
 fn json_servers(
@@ -325,7 +388,7 @@ fn json_servers(
         return Err("OpenCode uses the legacy MCP format. Migrate it to v2 or register Lomi with that CLI version.".into());
     }
     let mut current = doc;
-    for key in json_keys(cli) {
+    for key in json_keys(cli, doc) {
         let Some(next) = current.get(key) else {
             return Ok(None);
         };
@@ -420,7 +483,8 @@ fn owned(command: Option<&str>, args: Option<Vec<&str>>, expected: &Registration
 }
 
 fn json_owned(cli: TitleCli, entry: &Value, expected: &Registration) -> bool {
-    if command_array(cli) {
+    let entry = json_server(cli, entry);
+    if matches!(entry_shape(cli), McpEntry::Array(_)) {
         let Some(command) = entry.get("command").and_then(Value::as_array) else {
             return false;
         };
@@ -465,17 +529,17 @@ pub(crate) fn configured(
 ) -> Result<bool, String> {
     let format = format(cli).ok_or("Automatic MCP configuration is not available for this CLI.")?;
     if format == Format::Yaml {
-        return yaml::configured(source, expected);
+        return yaml::configured(cli, source, expected);
     }
     if matches!(format, Format::Toml | Format::TomlArray) {
         let doc = document(source)?;
-        let Some(servers) = doc.get("mcp_servers") else {
+        let Some(servers) = doc.get(keys(cli)[0]) else {
             return Ok(false);
         };
         let entry = if format == Format::TomlArray {
             let servers = servers
                 .as_array_of_tables()
-                .ok_or("mcp_servers must be an array of tables.")?;
+                .ok_or("CLI MCP settings must be an array of tables.")?;
             let entries = servers
                 .iter()
                 .filter(|entry| entry.get("name").and_then(Item::as_str) == Some("lomi"))
@@ -491,7 +555,7 @@ pub(crate) fn configured(
         } else {
             let servers = servers
                 .as_table_like()
-                .ok_or("mcp_servers must be a table.")?;
+                .ok_or("CLI MCP settings must be a table.")?;
             servers
                 .get("lomi")
                 .map(|entry| {
@@ -503,8 +567,12 @@ pub(crate) fn configured(
         };
         return Ok(entry.zip(expected).is_some_and(|(entry, expected)| {
             toml_matches(entry, expected)
-                && (format != Format::TomlArray
-                    || entry.get("transport").and_then(Item::as_str) == Some("stdio"))
+                && match entry_shape(cli) {
+                    McpEntry::Command(Some(kind)) => {
+                        entry.get("transport").and_then(Item::as_str) == Some(kind)
+                    }
+                    _ => true,
+                }
         }));
     }
     let doc = json_document(cli, source)?;
@@ -517,26 +585,22 @@ pub(crate) fn configured(
     let Some(expected) = expected else {
         return Ok(false);
     };
-    let command_matches = if command_array(cli) {
-        entry["command"]
-            == json!(std::iter::once(&expected.command)
-                .chain(expected.args.iter())
-                .collect::<Vec<_>>())
-    } else {
-        entry["command"] == expected.command && entry["args"] == json!(expected.args)
-    };
-    let required_type = match cli {
-        TitleCli::Copilot | TitleCli::Opencode | TitleCli::Kilo => Some("local"),
-        TitleCli::Claude | TitleCli::Cursor => Some("stdio"),
-        _ => None,
-    };
-    Ok(command_matches
-        && match required_type {
-            Some("local") => entry["type"] == "local",
-            Some(kind) => entry.get("type").is_none_or(|value| value == kind),
-            None => entry.get("type").is_none_or(|value| value == "stdio"),
+    let server = json_server(cli, entry);
+    let (command, args) = json_command(cli, expected);
+    let kind = &server["type"];
+    Ok(server["command"] == command
+        && args.is_none_or(|args| server["args"] == args)
+        && match entry_shape(cli) {
+            McpEntry::Array(required) => kind == required,
+            // Crush skips an entry without its type; the others default to it.
+            McpEntry::Command(Some(required)) => {
+                kind == required || (kind.is_null() && cli != TitleCli::Crush)
+            }
+            McpEntry::Transport => kind == "stdio",
+            _ => kind.is_null() || kind == "stdio",
         }
-        && entry.get("transport").is_none_or(|value| value == "stdio")
+        && (entry_shape(cli) == McpEntry::Transport
+            || entry.get("transport").is_none_or(|value| value == "stdio"))
         && entry["disabled"] != true
         && entry["enabled"] != false
         && (cli != TitleCli::Agy || entry.get("serverUrl").is_none())
@@ -567,11 +631,11 @@ pub(crate) fn enable(
     let conflict = "A different MCP server is already named lomi. Rename that entry in the CLI configuration before installing Lomi MCP.";
     let format = format(cli).ok_or("Automatic MCP configuration is not available for this CLI.")?;
     let output = if format == Format::Yaml {
-        yaml::updated(source.as_deref(), expected)?
+        yaml::updated(cli, source.as_deref(), expected)?
     } else if matches!(format, Format::Toml | Format::TomlArray) {
         let mut doc = document(source.as_deref())?;
         let existing: Option<&dyn toml_edit::TableLike> = if format == Format::TomlArray {
-            doc.get("mcp_servers")
+            doc.get(keys(cli)[0])
                 .and_then(Item::as_array_of_tables)
                 .and_then(|items| {
                     items
@@ -580,7 +644,7 @@ pub(crate) fn enable(
                 })
                 .map(|item| item as &dyn toml_edit::TableLike)
         } else {
-            doc.get("mcp_servers")
+            doc.get(keys(cli)[0])
                 .and_then(|servers| servers.get("lomi"))
                 .and_then(Item::as_table_like)
         };
@@ -598,10 +662,10 @@ pub(crate) fn enable(
         }
         let entry: &mut dyn toml_edit::TableLike = if format == Format::TomlArray {
             let servers = doc
-                .entry("mcp_servers")
+                .entry(keys(cli)[0])
                 .or_insert(Item::ArrayOfTables(toml_edit::ArrayOfTables::new()))
                 .as_array_of_tables_mut()
-                .ok_or("mcp_servers must be an array of tables.")?;
+                .ok_or("CLI MCP settings must be an array of tables.")?;
             let index = servers
                 .iter()
                 .position(|entry| entry.get("name").and_then(Item::as_str) == Some("lomi"));
@@ -617,10 +681,10 @@ pub(crate) fn enable(
             servers.get_mut(index).unwrap()
         } else {
             let servers = doc
-                .entry("mcp_servers")
+                .entry(keys(cli)[0])
                 .or_insert(Item::Table(Table::new()))
                 .as_table_like_mut()
-                .ok_or("mcp_servers must be a table.")?;
+                .ok_or("CLI MCP settings must be a table.")?;
             servers
                 .entry("lomi")
                 .or_insert(Item::Table(Table::new()))
@@ -653,10 +717,13 @@ pub(crate) fn enable(
             ),
         );
         entry.remove("url");
-        if format == Format::TomlArray {
-            entry.insert("transport", toml_edit::value("stdio"));
-        } else {
-            entry.remove("transport");
+        match entry_shape(cli) {
+            McpEntry::Command(Some(kind)) => {
+                entry.insert("transport", toml_edit::value(kind));
+            }
+            _ => {
+                entry.remove("transport");
+            }
         }
         if format != Format::TomlArray || entry.contains_key("enabled") {
             entry.insert("enabled", toml_edit::value(true));
@@ -672,29 +739,23 @@ pub(crate) fn enable(
         let object = entry
             .as_object_mut()
             .ok_or("Lomi MCP settings must be an object.")?;
-        if command_array(cli) {
-            object.insert(
-                "command".into(),
-                json!(std::iter::once(&expected.command)
-                    .chain(expected.args.iter())
-                    .collect::<Vec<_>>()),
-            );
-            object.remove("args");
-        } else {
-            object.insert("command".into(), json!(expected.command));
-            object.insert("args".into(), json!(expected.args));
+        let shape = entry_shape(cli);
+        let (command, args) = json_command(cli, expected);
+        let mut server = json!({ "command": command });
+        if let Some(args) = args {
+            server["args"] = args;
         }
-        let kind = match cli {
-            TitleCli::Opencode | TitleCli::Kilo | TitleCli::Copilot => Some("local"),
-            TitleCli::Claude | TitleCli::Cursor => Some("stdio"),
-            _ => None,
-        };
-        if let Some(kind) = kind {
-            object.insert("type".into(), json!(kind));
-        } else {
-            object.remove("type");
+        if let McpEntry::Array(kind) | McpEntry::Command(Some(kind)) = shape {
+            server["type"] = json!(kind);
         }
-        object.remove("transport");
+        for key in ["command", "args", "type", "transport"] {
+            object.remove(key);
+        }
+        if shape == McpEntry::Transport {
+            server["type"] = json!("stdio");
+            server = json!({ "transport": server });
+        }
+        object.append(server.as_object_mut().unwrap());
         if cli == TitleCli::Copilot {
             object.entry("tools").or_insert_with(|| json!(["*"]));
         }
@@ -709,7 +770,7 @@ pub(crate) fn enable(
         if cli == TitleCli::Agy {
             object.remove("serverUrl");
         }
-        let mut keys = json_keys(cli).to_vec();
+        let mut keys = json_keys(cli, &doc).to_vec();
         keys.push("lomi");
         let mut output = set_json(cli, source.as_deref().unwrap_or("{}\n"), &keys, &entry)?;
         if let Some(names) = doc.get("disabledMcpServers") {
@@ -723,4 +784,144 @@ pub(crate) fn enable(
         output
     };
     cli_config::write(path, source.as_deref(), output)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use lomi_cli_usage::catalog::CATALOG;
+
+    fn lomi() -> Registration {
+        Registration {
+            command: "/Applications/Lomi.app/Contents/MacOS/lomi".into(),
+            args: ["--mcp", "--discovery-file", "/d.json", "--discovery-key"]
+                .map(String::from)
+                .into_iter()
+                .chain([format!("{:064}", 1)])
+                .collect(),
+        }
+    }
+
+    /// Enables Lomi in `source` and returns the new file.
+    fn enabled(cli: TitleCli, source: Option<&str>) -> Result<String, String> {
+        let home = tempfile::tempdir().unwrap();
+        let entry = format!("HOME={}", home.path().display());
+        let path = configuration_path(cli, &[entry.as_bytes()])?;
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if let Some(source) = source {
+            std::fs::write(&path, source).unwrap();
+        }
+        let revision = cli_config::revision(source);
+        enable(cli, &path, revision.as_deref(), &lomi())?;
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(configured(cli, Some(&written), Some(&lomi()))?, "{written}");
+        Ok(written)
+    }
+
+    #[test]
+    fn every_cli_with_a_settings_file_can_be_registered() {
+        for entry in CATALOG.iter().filter(|entry| supported(entry.cli)) {
+            let written = enabled(entry.cli, None).unwrap_or_else(|e| panic!("{}: {e}", entry.id));
+            // A second registration changes nothing, one switched off by hand is repaired.
+            assert_eq!(
+                enabled(entry.cli, Some(&written)).unwrap(),
+                written,
+                "{}",
+                entry.id
+            );
+            assert!(
+                !configured(entry.cli, None, Some(&lomi())).unwrap(),
+                "{}",
+                entry.id
+            );
+        }
+        for entry in CATALOG.iter().filter(|entry| !supported(entry.cli)) {
+            assert!(manual_reason(entry.cli).is_some(), "{}", entry.id);
+            assert!(
+                configuration_path(entry.cli, &[b"HOME=/h"]).is_err(),
+                "{}",
+                entry.id
+            );
+        }
+    }
+
+    #[test]
+    fn new_shapes_keep_the_users_other_servers() {
+        let json = |cli, source| -> Value {
+            serde_json::from_str(&enabled(cli, Some(source)).unwrap()).unwrap()
+        };
+        let command = &json!(lomi().command);
+        let cline = json(TitleCli::Cline, r#"{"mcpServers":{"a":{"command":"a"}}}"#);
+        assert_eq!(cline["mcpServers"]["a"]["command"], "a");
+        assert_eq!(
+            &cline["mcpServers"]["lomi"]["transport"]["command"],
+            command
+        );
+        assert_eq!(cline["mcpServers"]["lomi"]["transport"]["type"], "stdio");
+        let codewhale = json(TitleCli::Codewhale, r#"{"servers":{},"timeouts":{"a":1}}"#);
+        assert_eq!(&codewhale["servers"]["lomi"]["command"], command);
+        assert_eq!(codewhale["timeouts"]["a"], 1);
+        let codewhale = json(
+            TitleCli::Codewhale,
+            r#"{"mcpServers":{"a":{"command":"a"}}}"#,
+        );
+        assert_eq!(codewhale["mcpServers"]["a"]["command"], "a");
+        assert_eq!(&codewhale["mcpServers"]["lomi"]["command"], command);
+        assert!(codewhale.get("servers").is_none());
+        let crush = json(
+            TitleCli::Crush,
+            r#"{"mcp":{"lomi":{"command":"/x/lomi","args":[]}}}"#
+                .replace("[]", &json!(lomi().args).to_string())
+                .as_str(),
+        );
+        assert_eq!(crush["mcp"]["lomi"]["type"], "stdio");
+
+        let goose = enabled(
+            TitleCli::Goose,
+            Some("GOOSE_PROVIDER: x\nextensions:\n  a:\n    cmd: a\n"),
+        )
+        .unwrap();
+        for part in [
+            "GOOSE_PROVIDER: x",
+            "cmd: a",
+            "type: stdio",
+            "name: lomi",
+            "enabled: true",
+        ] {
+            assert!(goose.contains(part), "{goose}");
+        }
+        let reasonix = enabled(
+            TitleCli::Reasonix,
+            Some("# mine\n[[plugins]]\nname = \"a\"\ncommand = \"a\"\n"),
+        )
+        .unwrap();
+        assert!(
+            reasonix.starts_with("# mine\n[[plugins]]\nname = \"a\""),
+            "{reasonix}"
+        );
+        assert!(
+            reasonix.contains("name = \"lomi\"") && !reasonix.contains("transport"),
+            "{reasonix}"
+        );
+        // Someone else's server of the same name stays.
+        let other =
+            r#"{"mcpServers":{"lomi":{"transport":{"type":"stdio","command":"other","args":[]}}}}"#;
+        assert!(enabled(TitleCli::Cline, Some(other)).is_err());
+    }
+
+    /// Lets each CLI's own `mcp list` confirm what Lomi writes.
+    #[test]
+    #[ignore = "writes every registration below LOMI_MCP_HOME for a live check"]
+    fn write_every_registration() {
+        let home = std::env::var("LOMI_MCP_HOME").expect("LOMI_MCP_HOME");
+        let entry = format!("HOME={home}");
+        for cli in CATALOG.iter().filter(|entry| supported(entry.cli)) {
+            let path = configuration_path(cli.cli, &[entry.as_bytes()]).unwrap();
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let source = std::fs::read_to_string(&path).ok();
+            let revision = cli_config::revision(source.as_deref());
+            enable(cli.cli, &path, revision.as_deref(), &lomi()).unwrap();
+            println!("{} {}", cli.id, path.display());
+        }
+    }
 }

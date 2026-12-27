@@ -61,13 +61,13 @@ impl KeyringStore {
     }
 
     fn entry(&self) -> Result<keyring::Entry, VaultError> {
-        crate::credential_store::entry(&self.service, self.account).map_err(|_| VaultError)
+        lomi_cli_usage::keychain::entry(&self.service, self.account).map_err(|_| VaultError)
     }
 }
 
 impl SecretStore for KeyringStore {
     fn get(&self) -> Result<Option<Zeroizing<String>>, VaultError> {
-        match crate::credential_store::get_password(&self.service, self.account, MAX_ITEM_BYTES) {
+        match lomi_cli_usage::keychain::get_password(&self.service, self.account, MAX_ITEM_BYTES) {
             Ok(value) => Ok(Some(Zeroizing::new(value))),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(error) => {

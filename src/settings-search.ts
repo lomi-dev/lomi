@@ -1,3 +1,4 @@
+import { cliNames } from "./cli-agents";
 import { msg, t } from "./i18n";
 import { actions as keybindingActions } from "./keybindings";
 import type { SettingsPageId } from "./settings-pages";
@@ -450,7 +451,7 @@ const agentControl = build(
         [
           msg("Choose your agent"),
           undefined,
-          "claude code, codex, gemini, cursor, opencode, cli, mcp client",
+          `${Object.values(cliNames).join(", ")}, cli, mcp client`,
         ],
         [msg("Search agents"), undefined, "find client"],
         [msg("Back to agents"), undefined, "all clients"],

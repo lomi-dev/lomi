@@ -98,9 +98,6 @@ fn main() {
     if let Some(code) = lomi_lib::canonical_host_entry() {
         std::process::exit(code);
     }
-    if let Some(code) = lomi_lib::cursor_usage_keychain_authorization_entry() {
-        std::process::exit(code);
-    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
         if let Err(error) = lomi_mcp::run(std::env::args().skip(2).collect()) {
             eprintln!("{error}");

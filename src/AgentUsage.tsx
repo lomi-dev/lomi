@@ -132,8 +132,6 @@ function entryStatus(
         now - entry.updatedAt > staleAfterMs;
       return stale ? t("Out of date · showing saved values") : t("Current");
     }
-    case "keychain-access-required":
-      return t("Keychain access needed");
     case "unauthenticated":
       return t("Account not connected");
     case "unsupported":
@@ -149,19 +147,13 @@ function entryStatus(
   }
 }
 
-function entryDescription(entry: AgentUsageEntry | null, host?: string) {
+function entryDescription(entry: AgentUsageEntry | null) {
   if (!entry) return t("Checking this agent's account usage.");
   switch (entry.status) {
     case "ready":
       return entry.windows.length
         ? ""
         : t("No quota windows are currently available.");
-    case "keychain-access-required":
-      return host
-        ? t("Allow Lomi on {host} to read this account from macOS Keychain.", {
-            host,
-          })
-        : t("Allow Lomi to read Cursor’s saved account from macOS Keychain.");
     case "unauthenticated":
       return t("Sign in to this CLI account to view usage.");
     case "unsupported":
@@ -205,12 +197,6 @@ export function useAgentUsage() {
   const inFlight = useRef<InFlightRequest | null>(null);
   const pending = useRef<PendingRefresh>({ requested: false, force: false });
   const alive = useRef(false);
-  const authorization = useRef<AgentUsageTarget | null>(null);
-  const [authorizing, setAuthorizing] = useState<AgentUsageTarget | null>(null);
-  const [authorizationError, setAuthorizationError] = useState<{
-    target: AgentUsageTarget;
-    message: string;
-  } | null>(null);
   const refreshRef = useRef<(force?: boolean) => Promise<void>>(() =>
     Promise.resolve(),
   );
@@ -222,12 +208,6 @@ export function useAgentUsage() {
   const refresh = useCallback((force = false): Promise<void> => {
     const targetsNow = currentTargets(contexts.current);
     if (!native || targetsNow.length === 0) {
-      return Promise.resolve();
-    }
-
-    if (authorization.current) {
-      pending.current.requested = true;
-      pending.current.force ||= force;
       return Promise.resolve();
     }
 
@@ -294,60 +274,6 @@ export function useAgentUsage() {
   }, []);
   refreshRef.current = refresh;
 
-  const authorize = useCallback(async (target: AgentUsageTarget) => {
-    if (
-      !native ||
-      authorization.current ||
-      target.process.cli !== "cursor" ||
-      !currentTargets(contexts.current).some((current) =>
-        sameProcess(current, target),
-      )
-    )
-      return;
-    authorization.current = target;
-    setAuthorizing(target);
-    setAuthorizationError(null);
-    // Invalidate passive reads started before the intentional permission request.
-    const requestEpoch = ++epoch.current;
-    const requestSignature = signature.current;
-    const isCurrent = () =>
-      alive.current &&
-      epoch.current === requestEpoch &&
-      signature.current === requestSignature;
-    try {
-      const result = await api<UsageReply>("authorize_cursor_usage_keychain", {
-        target,
-      });
-      if (isCurrent()) {
-        const accepted = result.entries.filter((entry) =>
-          sameProcess(target, entry),
-        );
-        setEntries((current) => [
-          ...current.filter((entry) => !sameProcess(target, entry)),
-          ...accepted,
-        ]);
-        setRequestFailed(false);
-        setNow(Date.now());
-      }
-    } catch {
-      if (isCurrent())
-        setAuthorizationError({
-          target,
-          message: t(
-            "The Keychain access request could not finish. Try again.",
-          ),
-        });
-    } finally {
-      authorization.current = null;
-      if (alive.current) {
-        setAuthorizing(null);
-        pending.current = { requested: false, force: false };
-        // Check the latest processes using the normal native reader; helper completion is not a grant.
-        void refreshRef.current(true);
-      }
-    }
-  }, []);
-
   const sync = useCallback(() => {
     const nextTargets = currentTargets(contexts.current);
     const nextSignature = agentUsageSignature(nextTargets);
@@ -356,7 +282,6 @@ export function useAgentUsage() {
     signature.current = nextSignature;
     epoch.current += 1;
     setTargets(nextTargets);
-    setAuthorizationError(null);
     setEntries((current) =>
       current.filter((entry) =>
         nextTargets.some((target) => sameProcess(target, entry)),
@@ -413,9 +338,6 @@ export function useAgentUsage() {
       entries={entries}
       requestFailed={requestFailed}
       now={now}
-      authorizing={authorizing}
-      authorizationError={authorizationError}
-      onAuthorize={authorize}
       onOpen={() => void refreshRef.current(false)}
     />
   );
@@ -423,16 +345,13 @@ export function useAgentUsage() {
   return { observe, bar, usage: { entries, now, failed: requestFailed } };
 }
 
-/** `host`: the entries are a Host's (remote workspace); no local Keychain action. */
+/** `host`: the entries are a Host's (remote workspace). */
 export function AgentUsageBar({
   host,
   targets,
   entries,
   requestFailed,
   now,
-  authorizing,
-  authorizationError,
-  onAuthorize,
   onOpen,
 }: {
   host?: string;
@@ -440,9 +359,6 @@ export function AgentUsageBar({
   entries: AgentUsageEntry[];
   requestFailed: boolean;
   now: number;
-  authorizing: AgentUsageTarget | null;
-  authorizationError: { target: AgentUsageTarget; message: string } | null;
-  onAuthorize: (target: AgentUsageTarget) => Promise<void>;
   onOpen: () => void;
 }) {
   useT();
@@ -480,8 +396,7 @@ export function AgentUsageBar({
         providerEntries
           .map(
             (entry) =>
-              safeMessage(entry?.message ?? null) ??
-              entryDescription(entry, host),
+              safeMessage(entry?.message ?? null) ?? entryDescription(entry),
           )
           .filter((reason): reason is string => Boolean(reason)),
       ),
@@ -568,7 +483,7 @@ export function AgentUsageBar({
         ? below
         : Math.max(8, triggerBounds.top - menuBounds.height - 6);
     setPosition({ left, top });
-  }, [entries, open, targets, authorizing, authorizationError]);
+  }, [entries, open, targets]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -755,9 +670,7 @@ export function AgentUsageBar({
                 const stale = isStale(entry, requestFailed, now);
                 const statusText = entryStatus(entry, requestFailed, now);
                 const message = safeMessage(entry?.message ?? null);
-                const description = message
-                  ? ""
-                  : entryDescription(entry, host);
+                const description = message ? "" : entryDescription(entry);
                 return (
                   <section
                     className="agent-usage-agent"
@@ -771,15 +684,10 @@ export function AgentUsageBar({
                     <div className="agent-usage-agent-heading">
                       <CliAgentIcon cli={target.process.cli} />
                       <strong>{cliNames[target.process.cli]}</strong>
-                      {(stale ||
-                        entry?.status === "keychain-access-required") && (
+                      {stale && (
                         <span
                           className="agent-usage-status"
                           data-stale={stale || undefined}
-                          data-attention={
-                            entry?.status === "keychain-access-required" ||
-                            undefined
-                          }
                         >
                           {stale && (
                             <CircleAlert size={12} aria-hidden="true" />
@@ -794,47 +702,6 @@ export function AgentUsageBar({
                     {message && (
                       <p className="agent-usage-description">{message}</p>
                     )}
-                    {!host &&
-                      target.process.cli === "cursor" &&
-                      entry?.status === "keychain-access-required" && (
-                        <div className="agent-usage-keychain">
-                          <button
-                            type="button"
-                            role="menuitem"
-                            tabIndex={-1}
-                            className="menu-item"
-                            disabled={authorizing !== null}
-                            aria-busy={
-                              Boolean(
-                                authorizing && sameProcess(authorizing, entry),
-                              ) || undefined
-                            }
-                            onClick={() =>
-                              void onAuthorize({
-                                id: entry.id,
-                                process: entry.process,
-                              })
-                            }
-                          >
-                            {authorizing && sameProcess(authorizing, entry)
-                              ? t("Waiting for macOS…")
-                              : t("Allow Keychain access…")}
-                          </button>
-                          <p className="agent-usage-description">
-                            {t(
-                              "Choose Always Allow in the macOS dialog for future checks.",
-                            )}
-                          </p>
-                          <p className="agent-usage-description" role="status">
-                            {authorizing && sameProcess(authorizing, entry)
-                              ? t("Waiting for macOS…")
-                              : authorizationError &&
-                                  sameProcess(authorizationError.target, entry)
-                                ? authorizationError.message
-                                : ""}
-                          </p>
-                        </div>
-                      )}
                     {entry?.windows.length ? (
                       <div className="agent-usage-windows">
                         {entry.windows.map((window, windowIndex) => (

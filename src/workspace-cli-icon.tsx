@@ -36,9 +36,9 @@ export function useCliActivities(usage?: CliUsage) {
   return useMemo(() => {
     const result: Record<string, CliActivity | null> = {};
     for (const [paneId, state] of Object.entries(agentStates)) {
-      if (state.cli === "codex") {
-        // Account quota windows do not describe the current Codex turn.
-        // Its reported lifecycle must remain authoritative for the icon.
+      if (state.reported) {
+        // Account quota windows do not describe the current turn.
+        // The CLI's reported lifecycle must remain authoritative for the icon.
         result[paneId] = state.activity;
         continue;
       }

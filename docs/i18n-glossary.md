@@ -8,7 +8,7 @@ software (macOS, VS Code, GitHub) in that language.
 ## Always keep in English
 
 Lomi, Git, GitHub, CLI, MCP, API, SDK, AVD, ADB, AOSP, Google Play, VS Code,
-Claude Code, Codex, Cursor, Kimi, Antigravity, OpenAI, Anthropic, Android,
+Claude Code, Codex, Kimi, Antigravity, OpenAI, Anthropic, Android,
 macOS, Windows, Linux, PowerShell, WSL, JSON, JSONC, URL, HTTPS, SSH,
 Markdown, ANSI, IME, PTY, keyboard key names (Ctrl, Shift, Enter, Esc, Tab),
 commands and code (`gh auth login`), file names and paths, `{placeholders}`.

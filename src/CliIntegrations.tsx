@@ -7,6 +7,7 @@ import {
 import { X } from "lucide-react";
 import { api, errorMessage, native } from "./api";
 import { msg, useT } from "./i18n";
+import { reportsProgramStatus } from "./terminal-runtime";
 import type { TerminalContext, TitleProcess } from "./terminal-runtime";
 
 import { cliNames } from "./cli-agents";
@@ -89,12 +90,18 @@ export function useCliIntegrations(
         }
         next.push({
           ...cached.offer,
-          features: cached.offer.features.filter(
-            (feature) =>
-              !dismissed.current.has(
-                dismissalKey(cached.offer.cli, feature.feature),
-              ),
-          ),
+          features: cached.offer.features
+            .filter(
+              (feature) =>
+                !dismissed.current.has(
+                  dismissalKey(cached.offer.cli, feature.feature),
+                ),
+            )
+            .map((feature) =>
+              feature.feature === "notifications" && reportsProgramStatus(id)
+                ? { ...feature, configured: true, error: null }
+                : feature,
+            ),
         });
       }
       if (alive.current && request === generation.current) setOffers(next);
@@ -193,6 +200,8 @@ export function useCliIntegrations(
               "Notifications are blocked. Allow notifications for Lomi in your system settings, then try again.",
             ),
           );
+        // Its own reports are enough: leave the CLI's configuration alone.
+        if (reportsProgramStatus(selected.id)) return;
       }
       const message = await api<string>("enable_cli_integration", {
         id: selected.id,

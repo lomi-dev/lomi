@@ -3592,7 +3592,6 @@ dependencies = [
  "rtrb",
  "rusqlite",
  "rustls",
- "security-framework 3.7.0",
  "serde",
  "serde-saphyr",
  "serde_json",
@@ -3633,6 +3632,7 @@ version = "0.4.2"
 dependencies = [
  "base64 0.22.1",
  "libc",
+ "lomi-cli-usage",
  "regex",
  "reqwest",
  "ring",

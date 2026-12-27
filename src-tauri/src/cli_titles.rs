@@ -5,12 +5,12 @@ use crate::{files::main_window, terminal::Terminals};
 use lomi_cli_usage::process::process_environment;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use lomi_cli_usage::process::process_in_group;
+pub use lomi_cli_usage::process::TitleProcess;
 use lomi_cli_usage::process::LIMIT;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use lomi_cli_usage::process::{cli_arguments, environment_path, environment_value};
 #[cfg(target_os = "macos")]
 use lomi_cli_usage::process::{macos_process, parse_process_args};
-pub use lomi_cli_usage::process::{usage_process_paths, TitleProcess};
 use serde::Serialize;
 use serde_json::{json, Value};
 #[cfg(target_os = "linux")]
@@ -79,12 +79,6 @@ fn title_configuration_from_environment(
             home.map(|home| home.join(".gemini/antigravity-cli")),
             "settings.json",
         ),
-        TitleCli::Cursor => (
-            path_variable(b"CURSOR_CONFIG_DIR=")
-                .or_else(|| path_variable(b"XDG_CONFIG_HOME=").map(|home| home.join("cursor")))
-                .or_else(|| home.map(|home| home.join(".cursor"))),
-            "cli-config.json",
-        ),
         TitleCli::Claude => (
             path_variable(b"CLAUDE_CONFIG_DIR=").or_else(|| home.map(|home| home.join(".claude"))),
             "settings.json",
@@ -105,29 +99,6 @@ fn title_configuration_from_environment(
     let disabled = environment_value(entries, b"CLAUDE_CODE_DISABLE_TERMINAL_TITLE=")
         .is_some_and(|value| truthy(&String::from_utf8_lossy(value)));
     Ok((path, disabled))
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn mcp_configuration_from_environment(cli: TitleCli, entries: &[&[u8]]) -> Result<PathBuf, String> {
-    let home = environment_path(environment_value(entries, b"HOME="))
-        .ok_or("Cannot locate the running CLI home directory.")?;
-    let (directory, filename) = match cli {
-        TitleCli::Codex => (
-            environment_path(environment_value(entries, b"CODEX_HOME="))
-                .unwrap_or_else(|| home.join(".codex")),
-            "config.toml",
-        ),
-        TitleCli::Agy => (home.join(".gemini/config"), "mcp_config.json"),
-        TitleCli::Cursor => (home.join(".cursor"), "mcp.json"),
-        TitleCli::Claude => {
-            if environment_value(entries, b"CLAUDE_CONFIG_DIR=").is_some() {
-                return Err("Cannot safely resolve Claude MCP configuration while CLAUDE_CONFIG_DIR is set.".into());
-            }
-            (home, ".claude.json")
-        }
-        _ => return crate::cli_mcp::configuration_path(cli, entries),
-    };
-    resolved_config_path(&directory, filename)
 }
 
 #[cfg(target_os = "linux")]
@@ -171,10 +142,7 @@ fn check_configuration_arguments(
     executable: &Path,
     argv: &[&[u8]],
 ) -> Result<(), String> {
-    if matches!(
-        cli,
-        TitleCli::Codex | TitleCli::Claude | TitleCli::Cursor | TitleCli::Agy
-    ) {
+    if matches!(cli, TitleCli::Codex | TitleCli::Claude | TitleCli::Agy) {
         return Ok(());
     }
     let arguments = cli_arguments(cli, executable, argv)?;
@@ -191,6 +159,7 @@ fn check_configuration_arguments(
                 | b"--additional-mcp-config"
                 | b"--profile"
                 | b"--dev"
+                | b"--agent-dir"
         ) {
             return Err("This CLI was started with a configuration override. Register Lomi in that configuration, or use Settings for the default user configuration.".into());
         }
@@ -235,7 +204,7 @@ pub(crate) fn mcp_configuration(process: TitleProcess) -> Result<PathBuf, String
     )?;
     let bytes = process_environment(process.pid)?;
     let entries = bytes.split(|byte| *byte == 0).collect::<Vec<_>>();
-    mcp_configuration_from_environment(process.cli, &entries)
+    crate::cli_mcp::configuration_path(process.cli, &entries)
 }
 
 #[cfg(target_os = "macos")]
@@ -247,7 +216,7 @@ pub(crate) fn mcp_configuration(process: TitleProcess) -> Result<PathBuf, String
     let executable = macos_process::process_path(process.pid)
         .ok_or("Cannot read the running CLI executable.")?;
     check_mcp_configuration_arguments(process.cli, &executable, &parsed.argv)?;
-    mcp_configuration_from_environment(process.cli, &parsed.environment)
+    crate::cli_mcp::configuration_path(process.cli, &parsed.environment)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -401,7 +370,6 @@ fn json_document(cli: TitleCli, source: Option<&str>) -> Result<Value, String> {
     }
     let (section, key) = match cli {
         TitleCli::Agy => ("title", "enabled"),
-        TitleCli::Cursor => ("display", "showStatusIndicators"),
         TitleCli::Claude => ("env", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE"),
         TitleCli::Gemini | TitleCli::Qwen => ("ui", "hideWindowTitle"),
         _ => return Err("Automatic title configuration is not available for this CLI.".into()),
@@ -481,7 +449,6 @@ pub(crate) fn configured(
                 .is_some_and(|command| !command.trim().is_empty())
                 && doc["title"]["enabled"].as_bool() != Some(false)
         }
-        TitleCli::Cursor => doc["display"]["showStatusIndicators"] == true,
         TitleCli::Gemini => {
             doc["ui"]["hideWindowTitle"] != true && doc["ui"]["dynamicWindowTitle"] != false
         }
@@ -558,9 +525,6 @@ pub(crate) fn enable(cli: TitleCli, path: &Path, expected: Option<&str>) -> Resu
                     doc["title"]["command"] = json!(agy_command()?);
                 }
                 doc["title"]["enabled"] = json!(true);
-            }
-            TitleCli::Cursor => {
-                doc["display"]["showStatusIndicators"] = json!(true);
             }
             TitleCli::Claude => {
                 doc["env"]["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] = json!("0");

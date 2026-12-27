@@ -124,10 +124,7 @@ impl Session {
             let Some(shell_pid) = self.pid else {
                 return true;
             };
-            if self
-                .foreground_program()
-                .is_some_and(|p| matches!(p.as_str(), "codex" | "claude" | "agy" | "cursor-agent"))
-            {
+            if self.title_process().is_some() {
                 return true;
             }
             for &peer in peers {

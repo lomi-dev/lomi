@@ -501,3 +501,28 @@ pub fn clear_notifications(
     let _guard = state.0.lock().map_err(|error| error.to_string())?;
     publish(&app, update(&path(&app)?, clear_all)?)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_removed_cli_does_not_lose_the_other_notifications() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notifications.json");
+        let item = |id: u32, agent: &str| {
+            serde_json::json!({"id": format!("notification-{id}"), "kind": "finished",
+                "agent": agent, "title": "t", "body": "", "createdAt": 1, "read": false})
+        };
+        let inbox = serde_json::json!({"version": 2, "revision": 2,
+            "items": [item(1, "cursor"), item(2, "codex")]});
+        fs::write(&path, inbox.to_string()).unwrap();
+        let ids: Vec<_> = read(&path)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        assert_eq!(ids, ["notification-2"]);
+    }
+}

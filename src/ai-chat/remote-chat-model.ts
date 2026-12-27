@@ -296,6 +296,7 @@ export function hostCliStatus(
     binaryPath: provider ? "Host" : null,
     version: null,
     signedIn: provider?.loggedIn ?? null,
+    login: "",
     plan: null,
     error: null,
   };

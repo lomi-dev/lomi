@@ -22,7 +22,7 @@ async fn blocking<T: Send + 'static>(
 // ---- key store -------------------------------------------------------
 
 fn key_entry(app: &AppHandle, instance_id: &str) -> Result<keyring::Entry, String> {
-    crate::credential_store::entry(
+    lomi_cli_usage::keychain::entry(
         &format!("{}.providers", app.config().identifier),
         instance_id,
     )
@@ -330,11 +330,16 @@ pub(crate) async fn ai_cli_status(window: Window, cli: String) -> Result<cli::Cl
 #[tauri::command]
 pub(crate) async fn ai_cli_models(
     window: Window,
+    app: AppHandle,
+    state: State<'_, AiChat>,
     cli: String,
 ) -> Result<Vec<cli::CliModel>, String> {
     crate::files::main_window(&window)?;
     supported_cli(&cli)?;
-    Ok(cli::models(&cli, crate::cli_usage::claude_access_token).await)
+    Ok(state
+        .engine(&app)?
+        .cli_models(&cli, crate::cli_usage::claude_access_token)
+        .await)
 }
 
 #[tauri::command]

@@ -1,4 +1,5 @@
-import type { AgentUsageEntry } from "./agent-usage";
+import { isCliAgent, type AgentUsageEntry } from "./agent-usage.ts";
+import { cliStatusNames, type CliAgent } from "./cli-agents.ts";
 
 export type CliActivity = "working" | "attention" | "error";
 
@@ -8,11 +9,12 @@ export type TerminalProgramStatus =
   | { state: "clear" }
   | {
       state: "idle" | "working" | "blocked" | "done" | "error";
-      app: "codex";
+      app: CliAgent;
       kind?: TerminalProgramStatusKind;
     };
 
-const maxTerminalProgramStatusLength = 256;
+// Title and message are base64 of up to 192 and 2048 bytes.
+const maxTerminalProgramStatusLength = 4096;
 
 export const cliUsageStaleAfterMs = 45_000;
 
@@ -71,37 +73,97 @@ export interface Osc9Progress {
   activity: CliActivity | null;
 }
 
-/** Parse the bounded, machine-readable OSC 7501 status emitted by Codex. */
+/**
+ * Parse an OSC 7501 program status (`state=working:app=codex`), an open protocol
+ * any CLI may use. `app` must be a CLI Lomi knows; progress and texts are ignored.
+ * As the protocol asks, malformed pairs are skipped and the last value of a key wins.
+ */
 export function parseTerminalProgramStatus(
   value: string,
 ): TerminalProgramStatus | null {
   if (!value || value.length > maxTerminalProgramStatusLength) return null;
 
-  const fields = value.split(":");
-  const stateField = fields[0];
-  if (!stateField?.startsWith("state=")) return null;
-  const state = stateField.slice("state=".length);
+  const fields = new Map<string, string>();
+  for (const field of value.split(":")) {
+    const separator = field.indexOf("=");
+    if (separator > 0)
+      fields.set(
+        field.slice(0, separator).trim(),
+        field.slice(separator + 1).trim(),
+      );
+  }
+  // Records with an id are sub-tasks; only the root describes the CLI's turn.
+  if (fields.get("id")) return null;
 
-  if (state === "clear") return fields.length === 1 ? { state: "clear" } : null;
-
+  const state = fields.get("state");
+  if (state === "clear") return { state };
+  const name = fields.get("app") ?? "";
+  const app = Object.hasOwn(cliStatusNames, name) ? cliStatusNames[name] : name;
   if (
-    state !== "idle" &&
-    state !== "working" &&
-    state !== "blocked" &&
-    state !== "done" &&
-    state !== "error"
+    (state !== "idle" &&
+      state !== "working" &&
+      state !== "blocked" &&
+      state !== "done" &&
+      state !== "error") ||
+    !isCliAgent(app)
   )
     return null;
-  if (fields[1] !== "app=codex" || fields.length > 3) return null;
 
-  if (fields.length === 2) return { state, app: "codex" };
+  const kind = fields.get("kind");
+  return state === "blocked" &&
+    (kind === "permission" || kind === "question" || kind === "auth")
+    ? { state, app, kind }
+    : { state, app };
+}
 
-  const kindField = fields[2];
-  if (state !== "blocked" || !kindField?.startsWith("kind=")) return null;
-  const kind = kindField.slice("kind=".length);
-  if (kind !== "permission" && kind !== "question" && kind !== "auth")
+/** Gemini CLI reports no status but marks its state in the title. */
+export function titleProgramStatus(
+  title: string,
+): TerminalProgramStatus | null {
+  switch (/^([✦✋◇])(?:\s|$)/u.exec(title)?.[1]) {
+    case "✦":
+      return { state: "working", app: "gemini" };
+    case "✋":
+      return { state: "blocked", app: "gemini", kind: "permission" };
+    case "◇":
+      return { state: "done", app: "gemini" };
+    default:
+      return null;
+  }
+}
+
+/** The notification a CLI's change of status stands for; none for its first report. */
+export function programStatusNotification(
+  previous: TerminalProgramStatus | null,
+  next: TerminalProgramStatus | null,
+): "attention" | "finished" | null {
+  if (
+    !previous ||
+    !next ||
+    previous.state === "clear" ||
+    next.state === "clear" ||
+    previous.app !== next.app ||
+    previous.state === next.state
+  )
     return null;
-  return { state, app: "codex", kind };
+  if (next.state === "blocked" || next.state === "error") return "attention";
+  if (next.state === "done") return "finished";
+  // OpenCode ends its turns as idle; for the others that is an interrupted turn.
+  return next.state === "idle" &&
+    previous.state === "working" &&
+    next.app === "opencode"
+    ? "finished"
+    : null;
+}
+
+/** The status, when it was reported by the CLI running in the terminal. */
+export function cliProgramStatus(
+  status: TerminalProgramStatus | null | undefined,
+  cli: string | undefined,
+) {
+  return status && status.state !== "clear" && status.app === cli
+    ? status
+    : null;
 }
 
 /** Map a verified CLI program status onto the workspace activity indicator. */

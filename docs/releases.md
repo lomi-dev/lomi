@@ -30,7 +30,7 @@ fails early unless these repository variables are set: the five public
 bootstrap pins `LOMI_HOST_IDENTITY_ORIGIN`, `LOMI_HOST_REMOTE_API_ORIGIN`,
 `LOMI_HOST_RELAY_ENDPOINT`, `LOMI_HOST_CLIENT_ID` and
 `LOMI_HOST_REMOTE_WEB_ORIGIN`, plus `LOMI_REMOTE_CONTRACT_HASH`, the contract
-hash of the pinned host source (stage PQ0: `f5805ffce1d220cb891b20c6643beefdef808d6f078c881b78ea0414b7e336ac`).
+hash of the pinned host source (CLI catalog: `dd7ca185533849a49728ce09da8e748d620cac48fed0ac48f0c7ee3f229b70c7`).
 Every updater artifact must be published with `<artifact>.pqsig`, a composite
 ML-DSA-65 + Ed25519 signature (kind `desktop-artifact`, see
 `lomi-remote/docs/specs/pq-crypto.md` section 6); the app refuses to install

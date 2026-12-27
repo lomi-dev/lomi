@@ -96,9 +96,6 @@ export function useHostAgentUsage(
       entries={usage.entries}
       requestFailed={failed}
       now={now}
-      authorizing={null}
-      authorizationError={null}
-      onAuthorize={async () => {}}
       onOpen={() => void refresh()}
     />
   );

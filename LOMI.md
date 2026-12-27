@@ -128,12 +128,16 @@ or acronym.
   browser viewports reserve its frame outside the native child webview.
   CLI icons
   show blue working, orange attention and red error dots from retained terminal
-  signals, with errors taking precedence over attention and work. Codex activity
-  uses its structured OSC 7501 lifecycle states; account quota windows remain
-  in the usage display and never override the Codex icon's turn state. For other
-  CLIs, fresh confirmed quota exhaustion is matched to the same terminal
-  session, CLI and native PID. Usage-reader failures and stale quota values are
-  not CLI errors. Freeform OSC 9
+  signals, with errors taking precedence over attention and work. A CLI that
+  reports its structured OSC 7501 lifecycle states (or, for Gemini CLI, marks
+  them in its title) is shown by them; account quota windows remain in the usage
+  display and never override that turn state. The native terminal model answers
+  the `OSC 7501;?` support query for local and Host terminals; xterm must not.
+  A change of the reported state also makes the inbox entry (blocked or error:
+  attention, done: finished), and that CLI's own OSC 9/777 notifications are then
+  ignored. For other CLIs, fresh confirmed quota exhaustion is matched to the
+  same terminal session, CLI and native PID. Usage-reader failures and stale
+  quota values are not CLI errors. Freeform OSC 9
   notifications enter the inbox without changing activity; completion text is
   not evidence of a question. Known CLI labels fall back to their display names
   when a conversation title is missing or is only a UUID or version number.
@@ -224,14 +228,19 @@ or acronym.
   HTTPS (loopback excepted), never retries, redacts secrets, and commits the
   dispatch intent before any network access. Threads left streaming across a
   restart become `interrupted`; nothing is replayed.
-- CLI providers (Claude Code, Codex, Kimi, Antigravity) run the CLI installed
+- CLI providers (every catalog CLI whose `chat` is not `None`) run the CLI installed
   on the system with the user's own login, config and version. Lomi never
   starts a login flow; it reads login state through each CLI's status command
-  (`ai_cli_status`). CLI threads share the API thread store and events. On
+  (`ai_cli_status`) where one exists, and otherwise shows it as unknown with the
+  login command. CLI threads share the API thread store and events. On
   the desktop each thread keeps one long-lived CLI process (own process group,
   explicit argv, no shell): Claude Code over bidirectional stream-json with
   `--permission-prompt-tool stdio`, Codex over `codex app-server` JSON-RPC,
-  Antigravity and Kimi over ACP (`agy acp`, `kimi acp`). The process is reused
+  the others over ACP with the arguments, modes and access limits of their
+  catalog entry. An access level the agent cannot be held to is refused before
+  the send; OpenCode and Kilo get a permission override in the environment of
+  their process. Agents name their models only in a session, so the list of the
+  last session is cached and "CLI default" is offered before it. The process is reused
   while model, effort, permissions, system prompt and folder stay the same,
   resumes the CLI's own session id when restarted, is killed after 10 idle
   minutes, on thread deletion and on exit. Stop interrupts the turn through
@@ -416,10 +425,13 @@ or acronym.
   integrations in the status bar for local macOS/Linux CLI processes. Explicit
   clicks authorize native process-scoped configuration; each suggestion has its own
   dismissal scoped to the CLI and feature for the native app process. Settings lists the CLI catalog and installs MCP per supported client or in bulk.
-  `cli_catalog.rs` owns identities; `cli_mcp.rs` and its YAML adapter handle
-  verified formats. Preserve capability gating and manual-only clients;
-  `src-tauri/src/cli_catalog.rs` and `src-tauri/src/cli_mcp.rs` define supported
-  clients, configuration paths and qualification checks.
+  One catalog owns what each CLI can do (`lomi-remote/crates/lomi-cli-usage/src/catalog.rs`:
+  commands, process names, releases, MCP shape, signals, chat, titles, quota);
+  never add a per-CLI list elsewhere. `src/cli-agents.ts` holds names and marks and
+  `pnpm cli:sync` copies them to Remote Web and Mobile. `docs/cli-compatibility.md`
+  is generated from the catalog and explains how to add a CLI. `cli_mcp.rs` and its
+  YAML adapter write the formats and own the configuration paths. Preserve
+  capability gating and manual-only clients.
   `cli_titles.rs` resolves the process configuration; `cli_config.rs` preserves
   other settings, revisions, and backups. `cli_mcp.rs` registers the app's headless
   `--mcp` entry point with a pinned signing key for authenticated broker discovery.
@@ -429,13 +441,14 @@ or acronym.
   configure a CLI silently or restart it automatically.
 - `src/CliUpdates.tsx` shows an "update available" notice in the status bar for
   outdated agent CLIs. `src-tauri/src/cli_updates.rs` runs `<cli> --version` and
-  compares it with the latest version from npm (`registry.npmjs.org`), PyPI
-  (vibe, hermes) or Cursor's install script; only the package name is sent.
+  compares it with the latest version from the source in the catalog: npm
+  (`registry.npmjs.org`), PyPI, the latest GitHub release or the vendor's own
+  feed; only the package name is sent.
   Homebrew installs (`Cellar`/`Caskroom` paths) use `brew outdated --json=v2`
   instead, so freshness depends on brew's local tap state. The update command
   follows the canonical install path (brew, native self-updater, npm, pnpm, bun,
-  pipx, uv); an unknown installer is reported without an Update button. agy and
-  kiro have no version feed and are not checked. Results are cached for 6 hours.
+  pipx, uv); an unknown installer is reported without an Update button. Vendor and
+  GitHub versions are not compared with registry installs. Results are cached for 6 hours.
   Updating is user-initiated: Update opens a new terminal tab and types the
   command there; Lomi never updates a CLI silently.
 - `src/NotificationCenter.tsx` exposes the local notification inbox from the
@@ -481,10 +494,6 @@ or acronym.
   Claude Code rewrites its item through `/usr/bin/security`, which resets the
   item's access list to that tool; when the silent native read is denied, read
   it through `/usr/bin/security` with a short deadline and no interaction.
-  Cursor Keychain authorization requires an explicit action in the main view
-  and runs in a bounded child process of the same Lomi executable. Keep secrets
-  out of helper arguments, output and IPC. After authorization, verify access
-  through the parent's silent reader before reporting successful usage.
 - `src-tauri/src/shell.rs` discovers shell environments and quotes dropped paths;
   `src-tauri/shell/` contains integration hooks. Do not edit user shell profiles.
 - `src-tauri/src/files.rs` handles file access and session saving;

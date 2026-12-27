@@ -1,8 +1,14 @@
 //! Detects outdated agent CLIs. Only package names (npm, PyPI) leave the
 //! machine; Homebrew freshness comes from brew's local state. Updating is
 //! always a user-initiated command in a visible terminal.
-use crate::{cli_catalog::TitleCli, cli_launch, files::main_window, terminal::Shells};
+use crate::{
+    cli_catalog::{TitleCli, CATALOG},
+    cli_launch,
+    files::main_window,
+    terminal::Shells,
+};
 use futures_util::future::join_all;
+use lomi_cli_usage::catalog::Releases;
 use serde::Serialize;
 use std::{
     cmp::Ordering,
@@ -19,32 +25,13 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const BREW_TIMEOUT: Duration = Duration::from_secs(20);
 const RESPONSE_LIMIT: usize = 8 * 1024 * 1024;
 
-#[derive(Clone, Copy)]
-enum Source {
-    Npm(&'static str),
-    Pypi(&'static str),
-    Cursor,
-}
-
-/// Where each CLI's latest version is published. agy and kiro have no known
-/// version feed, so they are not checked.
-const SOURCES: [(TitleCli, Source); 14] = [
-    (TitleCli::Claude, Source::Npm("@anthropic-ai/claude-code")),
-    (TitleCli::Codex, Source::Npm("@openai/codex")),
-    (TitleCli::Gemini, Source::Npm("@google/gemini-cli")),
-    (TitleCli::Copilot, Source::Npm("@github/copilot")),
-    (TitleCli::Qwen, Source::Npm("@qwen-code/qwen-code")),
-    (TitleCli::Opencode, Source::Npm("opencode-ai")),
-    (TitleCli::Kilo, Source::Npm("@kilocode/cli")),
-    (TitleCli::Pi, Source::Npm("@mariozechner/pi-coding-agent")),
-    (TitleCli::Grok, Source::Npm("@vibe-kit/grok-cli")),
-    (TitleCli::Openclaw, Source::Npm("openclaw")),
-    (TitleCli::Kimi, Source::Npm("@moonshot-ai/kimi-code")),
-    (TitleCli::Vibe, Source::Pypi("mistral-vibe")),
-    (TitleCli::Hermes, Source::Pypi("hermes-agent")),
-    (TitleCli::Cursor, Source::Cursor),
-];
-
+const PLATFORM: &str = match (cfg!(target_os = "macos"), cfg!(windows)) {
+    (true, _) if cfg!(target_arch = "aarch64") => "darwin_arm64",
+    (true, _) => "darwin_amd64",
+    (_, true) => "windows_amd64",
+    _ if cfg!(target_arch = "aarch64") => "linux_arm64",
+    _ => "linux_amd64",
+};
 static CACHE: Mutex<Option<(Instant, Vec<CliUpdate>)>> = Mutex::new(None);
 
 #[derive(Clone, Serialize)]
@@ -102,16 +89,15 @@ async fn collect(
     paths: HashMap<TitleCli, PathBuf>,
 ) -> (Vec<CliUpdate>, bool) {
     // At most one task per table entry, so concurrency is bounded by the table.
-    let targets = join_all(SOURCES.iter().filter_map(|(cli, source)| {
-        let path = paths.get(cli)?.clone();
+    let targets = join_all(CATALOG.iter().filter_map(|entry| {
+        let path = paths.get(&entry.cli)?.clone();
         Some(async move {
             let canonical = tokio::fs::canonicalize(&path).await.ok()?;
-            Some((
-                *cli,
-                *source,
-                path,
-                install_method(*cli, &canonical, *source),
-            ))
+            if other_build(entry.releases, &canonical) {
+                return None;
+            }
+            let method = install_method(entry.cli, &canonical);
+            Some((entry.cli, path, method))
         })
     }))
     .await
@@ -121,7 +107,7 @@ async fn collect(
     // One `brew outdated` per Homebrew prefix covers all of its CLIs.
     let brews = targets
         .iter()
-        .filter_map(|target| match &target.3 {
+        .filter_map(|target| match &target.2 {
             Method::Brew { brew, .. } if brew.is_file() => Some(brew.clone()),
             _ => None,
         })
@@ -133,9 +119,11 @@ async fn collect(
     .await
     .into_iter()
     .collect::<HashMap<_, _>>();
-    let results = join_all(targets.iter().map(|(cli, source, path, method)| {
-        check_one(client, &outdated, *cli, *source, path, method)
-    }))
+    let results = join_all(
+        targets
+            .iter()
+            .map(|(cli, path, method)| check_one(client, &outdated, *cli, path, method)),
+    )
     .await;
     let mut found = Vec::new();
     let mut complete = true;
@@ -153,11 +141,10 @@ async fn check_one(
     client: &reqwest::Client,
     outdated: &HashMap<PathBuf, Result<Outdated, String>>,
     cli: TitleCli,
-    source: Source,
     path: &Path,
     method: &Method,
 ) -> Result<Option<CliUpdate>, String> {
-    let version = installed_version(cli, path).await;
+    let version = installed_version(path).await;
     let update = |installed: String, latest: String, command: Option<String>| CliUpdate {
         cli,
         name: cli.name().to_owned(),
@@ -185,14 +172,14 @@ async fn check_one(
             Some(command),
         )));
     }
-    let Method::Run(command) = method else {
+    let (Method::Run(command), Some(source)) = (method, cli.spec().releases) else {
         return Ok(None);
     };
     let Some(installed) = version else {
         return Ok(None);
     };
     let latest = latest_version(client, source).await?;
-    Ok(is_newer(cli, &installed, &latest).then(|| update(installed, latest, command.clone())))
+    Ok(is_newer(&installed, &latest).then(|| update(installed, latest, command.clone())))
 }
 
 /// Runs a command with bounded output and time; the child is killed on drop.
@@ -212,7 +199,7 @@ async fn output_of(mut command: Command, limit: u64, timeout: Duration) -> Optio
     Some(output)
 }
 
-async fn installed_version(cli: TitleCli, path: &Path) -> Option<String> {
+async fn installed_version(path: &Path) -> Option<String> {
     let mut command = Command::new(path);
     command.arg("--version");
     // Node-based shims find `node` next to themselves in nvm/Homebrew layouts.
@@ -227,10 +214,6 @@ async fn installed_version(cli: TitleCli, path: &Path) -> Option<String> {
     }
     let output = output_of(command, 4096, TIMEOUT).await?;
     let text = String::from_utf8_lossy(&output);
-    if cli == TitleCli::Cursor {
-        let (nums, hash) = split_cursor(&text)?;
-        return Some(format!("{}-{hash}", join(&nums)));
-    }
     parse_version(&text).map(|nums| join(&nums))
 }
 
@@ -249,11 +232,11 @@ async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
     Ok(body)
 }
 
-async fn latest_version(client: &reqwest::Client, source: Source) -> Result<String, String> {
+async fn latest_version(client: &reqwest::Client, source: Releases) -> Result<String, String> {
     let json = |body: &[u8]| serde_json::from_slice::<serde_json::Value>(body);
     let missing = || "The version feed has no version.".to_owned();
     match source {
-        Source::Npm(package) => {
+        Releases::Npm(package) => {
             let body = fetch(
                 client,
                 &format!("https://registry.npmjs.org/{package}/latest"),
@@ -265,7 +248,7 @@ async fn latest_version(client: &reqwest::Client, source: Source) -> Result<Stri
                 .map(str::to_owned)
                 .ok_or_else(missing)
         }
-        Source::Pypi(package) => {
+        Releases::Pypi(package) => {
             let body = fetch(client, &format!("https://pypi.org/pypi/{package}/json")).await?;
             let value = json(&body).map_err(|e| e.to_string())?;
             value["info"]["version"]
@@ -273,18 +256,29 @@ async fn latest_version(client: &reqwest::Client, source: Source) -> Result<Stri
                 .map(str::to_owned)
                 .ok_or_else(missing)
         }
-        Source::Cursor => {
-            let body = fetch(client, "https://cursor.com/install").await?;
-            cursor_latest(&String::from_utf8_lossy(&body)).ok_or_else(missing)
+        Releases::Github(repository) => {
+            // The page redirects to `/releases/tag/<tag>`; its API is limited per address.
+            let url = format!("https://github.com/{repository}/releases/latest");
+            let response = client.head(url).send().await.map_err(|e| e.to_string())?;
+            response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|location| location.to_str().ok()?.rsplit_once("/releases/tag/"))
+                .and_then(|(_, tag)| parse_version(tag))
+                .map(|nums| join(&nums))
+                .ok_or_else(missing)
+        }
+        Releases::Feed(url) => {
+            let body = fetch(client, &url.replace("{platform}", PLATFORM)).await?;
+            let text = match json(&body) {
+                Ok(value) => value["version"].as_str().unwrap_or_default().to_owned(),
+                Err(_) => String::from_utf8_lossy(&body).into_owned(),
+            };
+            parse_version(&text)
+                .map(|nums| join(&nums))
+                .ok_or_else(missing)
         }
     }
-}
-
-/// Version dir in `downloads.cursor.com/lab/<date>-<hash>/` of the install script.
-fn cursor_latest(script: &str) -> Option<String> {
-    let rest = script.split_once("downloads.cursor.com/lab/")?.1;
-    let version = rest.split('/').next()?;
-    split_cursor(version).map(|_| version.to_owned())
 }
 
 /// First dotted-numeric version with at least three parts, covering semver
@@ -320,30 +314,7 @@ fn compare(a: &[u64], b: &[u64]) -> Ordering {
         .unwrap_or(Ordering::Equal)
 }
 
-/// Cursor's `<year>.<month>.<day>-<hash>` build id as (date, hash).
-fn split_cursor(text: &str) -> Option<(Vec<u64>, &str)> {
-    text.split_whitespace().find_map(|token| {
-        let (date, hash) = token.split_once('-')?;
-        let hex = !hash.is_empty() && hash.bytes().all(|b| b.is_ascii_hexdigit());
-        hex.then_some(())?;
-        Some((parse_version(date)?, hash))
-    })
-}
-
-fn is_newer(cli: TitleCli, installed: &str, latest: &str) -> bool {
-    if cli == TitleCli::Cursor {
-        let (Some((old, old_hash)), Some((new, new_hash))) =
-            (split_cursor(installed), split_cursor(latest))
-        else {
-            return false;
-        };
-        // Same-day builds differ only by hash; the feed's build is the reference.
-        return match compare(&new, &old) {
-            Ordering::Greater => true,
-            Ordering::Equal => !(new_hash.starts_with(old_hash) || old_hash.starts_with(new_hash)),
-            Ordering::Less => false,
-        };
-    }
+fn is_newer(installed: &str, latest: &str) -> bool {
     matches!(
         (parse_version(installed), parse_version(latest)),
         (Some(old), Some(new)) if compare(&new, &old) == Ordering::Greater
@@ -369,19 +340,26 @@ fn safe_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._-@+".contains(c))
 }
 
-fn self_update(cli: TitleCli) -> Option<&'static str> {
-    match cli {
-        TitleCli::Claude => Some("claude update"),
-        TitleCli::Codex => Some("codex update"),
-        TitleCli::Kimi => Some("kimi upgrade"),
-        TitleCli::Cursor => Some("cursor-agent update"),
-        TitleCli::Opencode => Some("opencode upgrade"),
-        _ => None,
+/// Whether the release source describes another build than this one: a vendor feed does not
+/// describe a package from a registry, nor a package the one that replaced it.
+fn other_build(releases: Option<Releases>, canonical: &Path) -> bool {
+    let path = canonical.to_string_lossy();
+    match releases {
+        Some(Releases::Feed(_) | Releases::Github(_)) => canonical
+            .iter()
+            .any(|part| part == "node_modules" || part == "site-packages"),
+        Some(Releases::Npm(package)) => {
+            path.contains("/node_modules/")
+                && !path.contains("/Cellar/")
+                && !path.contains(&format!("/node_modules/{package}/"))
+        }
+        _ => false,
     }
 }
 
 /// Maps the canonical install location to its update mechanism.
-fn install_method(cli: TitleCli, canonical: &Path, source: Source) -> Method {
+fn install_method(cli: TitleCli, canonical: &Path) -> Method {
+    let entry = cli.spec();
     let path = canonical.to_string_lossy();
     for (marker, cask) in [("/Cellar/", false), ("/Caskroom/", true)] {
         if let Some((prefix, rest)) = path.split_once(marker) {
@@ -400,17 +378,9 @@ fn install_method(cli: TitleCli, canonical: &Path, source: Source) -> Method {
             .and_then(|(_, rest)| rest.split('/').next())
             .filter(|name| safe_name(name))
     };
-    let native = [
-        (TitleCli::Claude, "/.local/share/claude/"),
-        (TitleCli::Codex, "/.codex/packages/"),
-        (TitleCli::Kimi, "/.kimi-code/"),
-        (TitleCli::Cursor, "/.local/share/cursor-agent/"),
-    ];
-    if native
-        .iter()
-        .any(|(native_cli, marker)| *native_cli == cli && path.contains(marker))
-    {
-        return Method::Run(self_update(cli).map(str::to_owned));
+    let self_update = || Method::Run(entry.self_update.map(str::to_owned));
+    if entry.native_install.iter().any(|part| path.contains(part)) {
+        return self_update();
     }
     if let Some(name) = segment("/pipx/venvs/") {
         return Method::Run(Some(format!("pipx upgrade {name}")));
@@ -418,7 +388,7 @@ fn install_method(cli: TitleCli, canonical: &Path, source: Source) -> Method {
     if let Some(name) = segment("/uv/tools/") {
         return Method::Run(Some(format!("uv tool upgrade {name}")));
     }
-    if let Source::Npm(package) = source {
+    if let Some(Releases::Npm(package)) = entry.releases {
         // pnpm and bun globals also live under node_modules, so test them first.
         if path.contains("/pnpm/global/") {
             return Method::Run(Some(format!("pnpm add -g {package}@latest")));
@@ -430,7 +400,7 @@ fn install_method(cli: TitleCli, canonical: &Path, source: Source) -> Method {
             return Method::Run(Some(format!("npm install -g {package}@latest")));
         }
     }
-    Method::Run(self_update(cli).map(str::to_owned))
+    self_update()
 }
 
 /// Outdated Homebrew packages by name: (installed, current) versions.
@@ -482,8 +452,8 @@ fn parse_outdated(json: &[u8]) -> Result<Outdated, String> {
 mod tests {
     use super::*;
 
-    fn run(cli: TitleCli, path: &str, source: Source) -> Option<String> {
-        match install_method(cli, Path::new(path), source) {
+    fn run(cli: TitleCli, path: &str) -> Option<String> {
+        match install_method(cli, Path::new(path)) {
             Method::Run(command) => command,
             Method::Brew { .. } => panic!("unexpected Homebrew install"),
         }
@@ -505,7 +475,7 @@ mod tests {
 
     #[test]
     fn compares_semver_and_calendar_versions() {
-        let newer = |a, b| is_newer(TitleCli::Claude, a, b);
+        let newer = is_newer;
         assert!(newer("0.9.9", "0.10.0"));
         assert!(newer("2.1.33", "2.1.332"));
         assert!(newer("2026.11.10", "2026.12.1"));
@@ -518,15 +488,20 @@ mod tests {
     }
 
     #[test]
-    fn handles_cursor_build_ids() {
-        let script = "curl -fsSL https://downloads.cursor.com/lab/2026.11.25-abc1234/darwin/arm64/agent.tar.gz";
-        assert_eq!(cursor_latest(script).as_deref(), Some("2026.11.25-abc1234"));
-        assert_eq!(cursor_latest("nothing"), None);
-        let newer = |a, b| is_newer(TitleCli::Cursor, a, b);
-        assert!(newer("2026.11.22-e9042b2", "2026.11.25-abc1234"));
-        assert!(newer("2026.11.25-e9042b2", "2026.11.25-abc1234"));
-        assert!(!newer("2026.11.25-abc1234", "2026.11.25-abc1234567"));
-        assert!(!newer("2026.12.1-abc1234", "2026.11.25-e9042b2"));
+    fn a_renamed_package_is_not_compared_with_its_successor() {
+        let other = |cli: TitleCli, path: &str| other_build(cli.spec().releases, Path::new(path));
+        let old = "/usr/local/lib/node_modules/opencode-ai/bin/opencode.exe";
+        assert!(other(TitleCli::Opencode, old));
+        let new = "/usr/local/lib/node_modules/@opencode/cli/bin/opencode.exe";
+        assert!(!other(TitleCli::Opencode, new));
+        assert!(!other(
+            TitleCli::Opencode,
+            "/Users/a/.opencode/bin/opencode"
+        ));
+        let brew = "/opt/homebrew/Cellar/x/1.0.0/libexec/lib/node_modules/y/a.js";
+        assert!(!other(TitleCli::Gemini, brew));
+        let npm = "/usr/local/lib/node_modules/@xai-official/grok/bin/grok";
+        assert!(other(TitleCli::Grok, npm));
     }
 
     #[test]
@@ -534,7 +509,6 @@ mod tests {
         let Method::Brew { cask, name, brew } = install_method(
             TitleCli::Gemini,
             Path::new("/opt/homebrew/Cellar/gemini-cli/0.9.0/libexec/lib/node_modules/@google/gemini-cli/a.js"),
-            Source::Npm("@google/gemini-cli"),
         ) else {
             panic!("expected Homebrew");
         };
@@ -543,7 +517,6 @@ mod tests {
         let Method::Brew { cask, name, brew } = install_method(
             TitleCli::Claude,
             Path::new("/usr/local/Caskroom/claude-code/2.1.0/claude"),
-            Source::Npm("x"),
         ) else {
             panic!("expected Homebrew");
         };
@@ -553,8 +526,7 @@ mod tests {
         assert_eq!(
             run(
                 TitleCli::Gemini,
-                "/opt/homebrew/lib/node_modules/@google/gemini-cli/a.js",
-                Source::Npm("@google/gemini-cli")
+                "/opt/homebrew/lib/node_modules/@google/gemini-cli/a.js"
             )
             .as_deref(),
             Some("npm install -g @google/gemini-cli@latest")
@@ -563,7 +535,6 @@ mod tests {
 
     #[test]
     fn maps_install_location_to_update_command() {
-        let npm = Source::Npm("pkg");
         let cases = [
             (
                 TitleCli::Claude,
@@ -581,11 +552,6 @@ mod tests {
                 "kimi upgrade",
             ),
             (
-                TitleCli::Cursor,
-                "/Users/a/.local/share/cursor-agent/versions/1/cursor-agent",
-                "cursor-agent update",
-            ),
-            (
                 TitleCli::Opencode,
                 "/Users/a/.opencode/bin/opencode",
                 "opencode upgrade",
@@ -593,28 +559,26 @@ mod tests {
             (
                 TitleCli::Gemini,
                 "/usr/local/lib/node_modules/@google/gemini-cli/dist/index.js",
-                "npm install -g pkg@latest",
+                "npm install -g @google/gemini-cli@latest",
             ),
             (
                 TitleCli::Gemini,
                 "/Users/a/Library/pnpm/global/5/node_modules/@google/gemini-cli/a.js",
-                "pnpm add -g pkg@latest",
+                "pnpm add -g @google/gemini-cli@latest",
             ),
             (
                 TitleCli::Gemini,
                 "/Users/a/.bun/install/global/node_modules/@google/gemini-cli/a.js",
-                "bun add -g pkg@latest",
+                "bun add -g @google/gemini-cli@latest",
             ),
         ];
         for (cli, path, command) in cases {
-            assert_eq!(run(cli, path, npm).as_deref(), Some(command), "{path}");
+            assert_eq!(run(cli, path).as_deref(), Some(command), "{path}");
         }
-        let pypi = Source::Pypi("mistral-vibe");
         assert_eq!(
             run(
                 TitleCli::Vibe,
-                "/Users/a/.local/pipx/venvs/mistral-vibe/bin/vibe",
-                pypi
+                "/Users/a/.local/pipx/venvs/mistral-vibe/bin/vibe"
             )
             .as_deref(),
             Some("pipx upgrade mistral-vibe")
@@ -622,18 +586,18 @@ mod tests {
         assert_eq!(
             run(
                 TitleCli::Vibe,
-                "/Users/a/.local/share/uv/tools/mistral-vibe/bin/vibe",
-                pypi
+                "/Users/a/.local/share/uv/tools/mistral-vibe/bin/vibe"
             )
             .as_deref(),
             Some("uv tool upgrade mistral-vibe")
         );
-        assert_eq!(run(TitleCli::Pi, "/Users/a/bin/pi", npm), None);
-        assert_eq!(run(TitleCli::Vibe, "/Users/a/bin/vibe", pypi), None);
         assert_eq!(
-            run(TitleCli::Vibe, "/x/pipx/venvs/a;rm/bin/vibe", pypi),
-            None
+            run(TitleCli::Pi, "/Users/a/.pi/agent/bin/pi").as_deref(),
+            Some("pi update")
         );
+        assert_eq!(run(TitleCli::Crush, "/Users/a/bin/crush"), None);
+        assert_eq!(run(TitleCli::Vibe, "/Users/a/bin/vibe"), None);
+        assert_eq!(run(TitleCli::Vibe, "/x/pipx/venvs/a;rm/bin/vibe"), None);
     }
 
     #[test]
@@ -657,14 +621,14 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn real_check_of_installed_clis() {
-        let paths = SOURCES
+        let paths = CATALOG
             .iter()
-            .filter_map(|(cli, _)| {
-                let name = match cli {
-                    TitleCli::Cursor => "cursor-agent".to_owned(),
-                    other => format!("{other:?}").to_lowercase(),
-                };
-                Some((*cli, lomi_chat::cli_bin::resolve(&name)?))
+            .filter_map(|entry| {
+                let found = entry
+                    .commands
+                    .iter()
+                    .find_map(|name| lomi_chat::cli_bin::resolve(name));
+                Some((entry.cli, found?))
             })
             .collect::<HashMap<_, _>>();
         for (cli, path) in &paths {

@@ -32,6 +32,9 @@ import { isAgentTerminalState } from "./remote-workspace-domain";
 import {
   parseOsc9Progress,
   parseTerminalProgramStatus,
+  programStatusNotification,
+  titleProgramStatus,
+  cliProgramStatus,
   terminalProgramStatusActivity,
 } from "./cli-activity";
 import type { CliActivity, TerminalProgramStatus } from "./cli-activity";
@@ -40,6 +43,7 @@ import {
   createAgentNotificationGate,
   emitAgentNotification,
   parseAgentSignal,
+  signalSource,
 } from "./agent-notifications";
 import type { AgentSignal } from "./agent-notifications";
 import { isCliAgent } from "./agent-usage";
@@ -115,6 +119,8 @@ export interface TerminalAgentState {
   sessionId: string;
   process: TitleProcess | null;
   activity: CliActivity | null;
+  /** The activity is the CLI's own status report. */
+  reported: boolean;
 }
 
 export interface TerminalContext {
@@ -345,6 +351,33 @@ export class TerminalRuntime {
       },
       ...terminalAppearance(),
     });
+    const shouldNotify = createAgentNotificationGate();
+    const notify = (kind: "attention" | "finished", cli?: CliAgent) => {
+      if (shouldNotify(kind))
+        emitAgentNotification({
+          paneId: this.paneId,
+          sessionId: this.sessionId,
+          kind,
+          source: cli ? signalSource(cli) : "terminal",
+        });
+    };
+    // A CLI that reports its state is not also heard through its notifications.
+    const reportsStatus = () =>
+      cliProgramStatus(
+        this.snapshot.programStatus,
+        terminalAgents[this.paneId],
+      ) !== null;
+    const reportProgramStatus = (status: TerminalProgramStatus) => {
+      const cli = terminalAgents[this.paneId];
+      if (cli && !cliProgramStatus(status, cli)) return;
+      const kind = cli
+        ? programStatusNotification(this.snapshot.programStatus, status)
+        : null;
+      // A status can arrive before native process discovery. Keep the typed,
+      // bounded value pending until the process identity is verified.
+      this.update({ programStatus: status });
+      if (kind) notify(kind, cli);
+    };
     this.terminal.onTitleChange((value) => {
       if (this.atPrompt) return;
       let title = value
@@ -378,6 +411,8 @@ export class TerminalRuntime {
           titleBusy,
           ...(clearSignal ? { agentSignal: null } : {}),
         });
+      const status = titleProgramStatus(title);
+      if (status) reportProgramStatus(status);
     });
     window.addEventListener(themeAppliedEvent, this.applyTheme);
     this.host.className = "terminal-host";
@@ -463,7 +498,6 @@ export class TerminalRuntime {
         this.finishBlock(status === undefined ? undefined : Number(status));
       return true;
     });
-    const shouldNotify = createAgentNotificationGate();
     this.terminal.parser.registerOscHandler(9, (value) => {
       const progress = parseOsc9Progress(value);
       if (progress) {
@@ -482,13 +516,7 @@ export class TerminalRuntime {
       // OSC 9;4 is a progress report, not a notification. Never forward raw
       // terminal text into a system notification.
       if (!value || /^\d;/.test(value)) return false;
-      if (!this.disposed && shouldNotify("attention"))
-        emitAgentNotification({
-          paneId: this.paneId,
-          sessionId: this.sessionId,
-          kind: "attention",
-          source: "terminal",
-        });
+      if (!this.disposed && !reportsStatus()) notify("attention");
       return true;
     });
     this.terminal.parser.registerOscHandler(7501, (value) => {
@@ -497,36 +525,25 @@ export class TerminalRuntime {
       if (this.disposed) return true;
       if (this.atPrompt && status.state !== "clear") return true;
 
-      const cli = terminalAgents[this.paneId];
-      if (cli && cli !== "codex") return true;
-
       if (status.state === "clear") {
-        if (cli === "codex" || this.snapshot.programStatus !== null)
-          this.clearProgramStatus(true);
+        if (this.snapshot.programStatus !== null) this.clearProgramStatus(true);
         return true;
       }
-
-      // A status can arrive before native process discovery. Keep the typed,
-      // bounded value pending until the process identity is verified.
-      this.update({ programStatus: status });
+      reportProgramStatus(status);
       return true;
     });
     this.terminal.parser.registerOscHandler(777, (value) => {
-      const kind = parseAgentSignal(value);
-      if (!kind) return false;
+      const report = parseAgentSignal(value);
+      if (!report) return false;
+      const kind = report.signal;
       if (!this.disposed)
         this.updateActivitySignal(
           kind === "finished" ? null : kind,
           kind,
           "agent-signal",
         );
-      if (!this.disposed && shouldNotify(kind) && kind !== "working")
-        emitAgentNotification({
-          paneId: this.paneId,
-          sessionId: this.sessionId,
-          kind,
-          source: "claude",
-        });
+      if (!this.disposed && kind !== "working" && !reportsStatus())
+        notify(kind, report.cli);
       return true;
     });
     this.searchAddon.onDidChangeResults(({ resultIndex, resultCount }) =>
@@ -706,13 +723,11 @@ export class TerminalRuntime {
       this.exitCode !== 0
     )
       return "error";
-    const programStatus = this.snapshot.programStatus;
-    if (
-      terminalAgents[this.paneId] === "codex" &&
-      programStatus !== null &&
-      programStatus.state !== "clear"
-    )
-      return terminalProgramStatusActivity(programStatus);
+    const programStatus = cliProgramStatus(
+      this.snapshot.programStatus,
+      terminalAgents[this.paneId],
+    );
+    if (programStatus) return terminalProgramStatusActivity(programStatus);
     if (this.activityOverride !== undefined) return this.activityOverride;
     if (this.snapshot.agentSignal === "working") return "working";
     if (this.snapshot.agentSignal === "attention") return "attention";
@@ -2154,6 +2169,12 @@ const terminalAgentStateListeners = new Set<() => void>();
 const terminalAgentListeners = new Set<() => void>();
 export const getTerminalAgents = () => terminalAgents;
 export const getTerminalAgentStates = () => terminalAgentStates;
+/** The pane's CLI reports its state itself, so its turns notify without any setup. */
+export const reportsProgramStatus = (paneId: string) =>
+  cliProgramStatus(
+    runtimes.get(paneId)?.getSnapshot().programStatus,
+    terminalAgents[paneId],
+  ) !== null;
 export function subscribeTerminalAgentStates(listener: () => void) {
   terminalAgentStateListeners.add(listener);
   return () => {
@@ -2184,7 +2205,8 @@ function sameTerminalAgentState(
       left.cli === right.cli &&
       left.sessionId === right.sessionId &&
       sameTitleProcess(left.process, right.process) &&
-      left.activity === right.activity,
+      left.activity === right.activity &&
+      left.reported === right.reported,
     )
   );
 }
@@ -2200,6 +2222,7 @@ function publishTerminalAgentState(runtime: TerminalRuntime) {
         sessionId: runtime.sessionId,
         process,
         activity: runtime.getCliActivity(),
+        reported: reportsProgramStatus(paneId),
       }
     : undefined;
   const previous = terminalAgentStates[paneId];
@@ -2265,7 +2288,9 @@ function updateTerminalAgents(
     if (!identityChanged) continue;
 
     if (previousCli !== undefined) resetActivities.add(id);
-    else if (next[id] !== undefined && next[id] !== "codex")
+    else if (
+      !cliProgramStatus(runtimes.get(id)?.getSnapshot().programStatus, next[id])
+    )
       clearPendingProgramStatuses.add(id);
   }
   terminalAgents = Object.freeze(next);
@@ -2356,6 +2381,7 @@ export function observeRemoteTerminalAgents(
         sessionId: `pane:${paneId}`,
         process: { cli, pid: 0 },
         activity: remoteCliActivity(cli, agent),
+        reported: cliProgramStatus(remoteProgramStatus(agent), cli) !== null,
       };
       if (!sameTerminalAgentState(states[paneId], state))
         states[paneId] = Object.freeze(state);

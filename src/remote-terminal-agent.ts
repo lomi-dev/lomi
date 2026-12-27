@@ -1,10 +1,12 @@
 import {
+  cliProgramStatus,
   parseOsc9Progress,
   parseTerminalProgramStatus,
+  programStatusNotification,
   terminalProgramStatusActivity,
 } from "./cli-activity.ts";
 import type { CliActivity, TerminalProgramStatus } from "./cli-activity.ts";
-import { parseAgentSignal } from "./agent-notifications.ts";
+import { parseAgentSignal, signalSource } from "./agent-notifications.ts";
 import type { AgentSignal } from "./agent-notifications.ts";
 
 /**
@@ -25,7 +27,7 @@ export interface RemoteTerminalAgent {
   notices: number;
 }
 
-/** The Codex lifecycle status, as `TerminalRuntime` keeps `programStatus`. */
+/** The CLI's lifecycle status, as `TerminalRuntime` keeps `programStatus`. */
 export function remoteProgramStatus(
   agent: RemoteTerminalAgent | null | undefined,
 ): TerminalProgramStatus | null {
@@ -35,24 +37,27 @@ export function remoteProgramStatus(
   return status && status.state !== "clear" ? status : null;
 }
 
-/** The Lomi Claude Code signal (OSC 777), as `TerminalRuntime` keeps `agentSignal`. */
+const hookReport = (agent: RemoteTerminalAgent | null | undefined) =>
+  agent?.signal?.startsWith("777;")
+    ? parseAgentSignal(agent.signal.slice(4))
+    : null;
+
+/** The Lomi hook signal (OSC 777), as `TerminalRuntime` keeps `agentSignal`. */
 export function remoteAgentSignal(
   agent: RemoteTerminalAgent | null | undefined,
 ): AgentSignal | null {
-  return agent?.signal?.startsWith("777;")
-    ? parseAgentSignal(agent.signal.slice(4))
-    : null;
+  return hookReport(agent)?.signal ?? null;
 }
 
 /**
- * The CLI icon's activity, by the rules of `TerminalRuntime.getCliActivity`: a Codex
- * lifecycle status wins, then the last progress or Claude Code signal, then a busy title.
+ * The CLI icon's activity, by the rules of `TerminalRuntime.getCliActivity`: the CLI's
+ * lifecycle status wins, then the last progress or hook signal, then a busy title.
  */
 export function remoteCliActivity(
   cli: string,
   agent: RemoteTerminalAgent,
 ): CliActivity | null {
-  const status = cli === "codex" ? remoteProgramStatus(agent) : null;
+  const status = cliProgramStatus(remoteProgramStatus(agent), cli);
   if (status) return terminalProgramStatusActivity(status);
   const signal = remoteAgentSignal(agent);
   if (signal) return signal === "finished" ? null : signal;
@@ -68,14 +73,23 @@ export function remoteAgentNotifications(
   next: RemoteTerminalAgent,
 ): Array<{ kind: "attention" | "finished"; source: "claude" | "terminal" }> {
   if (!previous) return [];
+  // A CLI that reports its state is not also heard through its notifications.
+  const status = cliProgramStatus(remoteProgramStatus(next), next.cli ?? "");
+  if (status) {
+    const kind = programStatusNotification(
+      remoteProgramStatus(previous),
+      status,
+    );
+    return kind ? [{ kind, source: signalSource(status.app) }] : [];
+  }
   const out: Array<{
     kind: "attention" | "finished";
     source: "claude" | "terminal";
   }> = [];
   if (next.signalSeq !== previous.signalSeq) {
-    const signal = remoteAgentSignal(next);
-    if (signal === "attention" || signal === "finished")
-      out.push({ kind: signal, source: "claude" });
+    const report = hookReport(next);
+    if (report && report.signal !== "working")
+      out.push({ kind: report.signal, source: signalSource(report.cli) });
   }
   if (next.notices !== previous.notices)
     out.push({ kind: "attention", source: "terminal" });

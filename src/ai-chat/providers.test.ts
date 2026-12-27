@@ -31,6 +31,7 @@ const status = (patch: Partial<CliStatus> = {}): CliStatus => ({
   binaryPath: "/usr/local/bin/codex",
   version: "0.60.0",
   signedIn: true,
+  login: "codex login",
   plan: "Max 5x",
   error: null,
   ...patch,

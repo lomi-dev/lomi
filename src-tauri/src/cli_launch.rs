@@ -1,5 +1,5 @@
 use crate::{
-    cli_catalog::TitleCli,
+    cli_catalog::{TitleCli, CATALOG},
     files::main_window,
     shell::{self, Profile},
     terminal::Shells,
@@ -28,96 +28,6 @@ pub struct InstalledAgentCli {
     command: String,
 }
 
-#[derive(Clone, Copy)]
-struct CliSpec {
-    cli: TitleCli,
-    aliases: &'static [&'static str],
-    argument: Option<&'static str>,
-}
-
-const SPECS: [CliSpec; 16] = [
-    CliSpec {
-        cli: TitleCli::Claude,
-        aliases: &["claude"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Codex,
-        aliases: &["codex"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Gemini,
-        aliases: &["gemini"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Copilot,
-        aliases: &["copilot"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Cursor,
-        aliases: &["cursor-agent"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Opencode,
-        aliases: &["opencode"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Openclaw,
-        aliases: &["openclaw"],
-        argument: Some("tui"),
-    },
-    CliSpec {
-        cli: TitleCli::Hermes,
-        aliases: &["hermes"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Kilo,
-        aliases: &["kilo", "kilocode"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Qwen,
-        aliases: &["qwen"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Kiro,
-        aliases: &["kiro-cli"],
-        argument: Some("chat"),
-    },
-    CliSpec {
-        cli: TitleCli::Vibe,
-        aliases: &["vibe"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Kimi,
-        aliases: &["kimi"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Grok,
-        aliases: &["grok"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Pi,
-        aliases: &["pi"],
-        argument: None,
-    },
-    CliSpec {
-        cli: TitleCli::Agy,
-        aliases: &["agy"],
-        argument: None,
-    },
-];
-
 #[derive(Clone, Debug)]
 pub(crate) struct ResolvedCli {
     pub program: PathBuf,
@@ -140,23 +50,17 @@ pub async fn installed_agent_clis(
             .find(|profile| profile.id == profile_id)
             .ok_or("The selected shell is no longer installed. Choose another shell.")?;
         let installed = resolve_all(profile, &cwd, &shells.integration, None)?;
-        Ok(TitleCli::MCP_CLIENTS
+        Ok(CATALOG
             .iter()
-            .filter_map(|cli| {
-                let resolved = installed.get(cli)?;
-                let spec = spec(*cli)?;
-                let alias = spec
-                    .aliases
-                    .iter()
-                    .find(|alias| resolved.alias == **alias)?;
-                let command = match spec.argument {
-                    Some(argument) => format!("{alias} {argument}"),
-                    None => (*alias).to_owned(),
-                };
+            .filter_map(|entry| {
+                let alias = installed.get(&entry.cli)?.alias;
                 Some(InstalledAgentCli {
-                    cli: *cli,
-                    name: cli.name().to_owned(),
-                    command,
+                    cli: entry.cli,
+                    name: entry.name.to_owned(),
+                    command: match entry.argument {
+                        Some(argument) => format!("{alias} {argument}"),
+                        None => alias.to_owned(),
+                    },
                 })
             })
             .collect())
@@ -171,12 +75,11 @@ pub(crate) fn resolve_cli(
     integration: &Path,
     cli: TitleCli,
 ) -> Result<ResolvedCli, String> {
-    let spec = spec(cli).ok_or("This CLI cannot be launched from a terminal.")?;
     resolve_all(profile, cwd, integration, None)?
         .remove(&cli)
         .map(|resolved| ResolvedCli {
             program: resolved.program,
-            argument: spec.argument,
+            argument: cli.spec().argument,
         })
         .ok_or_else(|| {
             format!(
@@ -210,10 +113,6 @@ pub(crate) fn installed_local_cli_paths(
     )
 }
 
-fn spec(cli: TitleCli) -> Option<CliSpec> {
-    SPECS.iter().copied().find(|spec| spec.cli == cli)
-}
-
 #[derive(Clone, Debug)]
 struct FoundCli {
     alias: &'static str,
@@ -229,10 +128,10 @@ fn resolve_all(
     if !cfg!(any(target_os = "macos", target_os = "linux")) {
         return Err("Agent CLI launch is not supported on this host yet.".into());
     }
-    let mut names = Vec::new();
-    for spec in SPECS {
-        names.extend(spec.aliases.iter().copied());
-    }
+    let names = CATALOG
+        .iter()
+        .flat_map(|entry| entry.commands.iter().copied())
+        .collect::<Vec<_>>();
     let script = probe_script(profile.kind.as_str(), &names)?;
     let (mut builder, resolved_cwd) =
         shell::build_with_command(profile, cwd, integration, &script)?;
@@ -432,14 +331,12 @@ fn parse_probe_output(
         if !is_executable_file(&path) {
             continue;
         }
-        if let Some(spec) = SPECS.iter().find(|spec| spec.aliases.contains(&alias)) {
-            found.entry(spec.cli).or_insert_with(|| FoundCli {
-                alias: spec
-                    .aliases
-                    .iter()
-                    .copied()
-                    .find(|candidate| *candidate == alias)
-                    .unwrap(),
+        let entry = CATALOG
+            .iter()
+            .find_map(|entry| Some((entry, entry.commands.iter().find(|name| **name == alias)?)));
+        if let Some((entry, alias)) = entry {
+            found.entry(entry.cli).or_insert_with(|| FoundCli {
+                alias,
                 program: path,
             });
         }

@@ -27,7 +27,10 @@ import {
   terminalFor,
 } from "./terminal-runtime";
 import { cliTerminalDisplayTitle } from "./cli-terminal-title";
-import { terminalProgramStatusActivity } from "./cli-activity";
+import {
+  cliProgramStatus,
+  terminalProgramStatusActivity,
+} from "./cli-activity";
 import { IconButton } from "./ui";
 import { actionForEvent, formatShortcut } from "./keybindings";
 import { useKeybindings } from "./KeybindingsProvider";
@@ -179,8 +182,10 @@ function LiveTerminal({
           .filter(Boolean)
           .join(" · ")
       : "";
-  const programStatus =
-    terminalAgents[pane.id] === "codex" ? snapshot.programStatus : null;
+  const programStatus = cliProgramStatus(
+    snapshot.programStatus,
+    terminalAgents[pane.id],
+  );
   const activity =
     snapshot.status === "running"
       ? programStatus

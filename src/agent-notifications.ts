@@ -1,16 +1,25 @@
+import { isCliAgent } from "./agent-usage.ts";
+import type { CliAgent } from "./cli-agents.ts";
 import { basename, panes, tabTitle } from "./model.ts";
 import type { Session } from "./model.ts";
 
 export type AgentSignal = "working" | "attention" | "finished";
 
-export function parseAgentSignal(value: string): AgentSignal | null {
-  const prefix = "notify;Lomi;claude;";
-  if (!value.startsWith(prefix)) return null;
-  const signal = value.slice(prefix.length);
-  return signal === "working" || signal === "attention" || signal === "finished"
-    ? signal
+/** The OSC 777 body Lomi's own CLI hooks print: `notify;Lomi;<cli>;<signal>`. */
+export function parseAgentSignal(
+  value: string,
+): { cli: CliAgent; signal: AgentSignal } | null {
+  const [notify, target, cli, signal, ...extra] = value.split(";");
+  if (notify !== "notify" || target !== "Lomi" || extra.length) return null;
+  return isCliAgent(cli) &&
+    (signal === "working" || signal === "attention" || signal === "finished")
+    ? { cli, signal }
     : null;
 }
+
+/** Claude Code names itself; other CLIs are named by their verified process. */
+export const signalSource = (cli: CliAgent) =>
+  cli === "claude" ? "claude" : "terminal";
 
 export function notificationContext(
   session: Session | undefined,

@@ -60,6 +60,8 @@ export interface CliStatus {
   binaryPath: string | null;
   version: string | null;
   signedIn: boolean | null;
+  /** The command that signs in, run by the user in a terminal. */
+  login: string;
   /** Subscription plan name, e.g. "Max 5x". */
   plan: string | null;
   error: string | null;

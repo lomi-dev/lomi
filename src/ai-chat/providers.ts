@@ -211,6 +211,7 @@ export function useChatProviders() {
           binaryPath: null,
           version: null,
           signedIn: null,
+          login: "",
           plan: null,
           error: errorMessage(cause),
         };
@@ -221,14 +222,19 @@ export function useChatProviders() {
   );
   // Statuses are queried on mount, when the CLI set changes and on window focus.
   useEffect(() => {
-    const load = () => {
-      for (const cli of clis ? (clis.split(",") as CliAgent[]) : [])
-        void refreshStatus(cli);
+    const load = (event?: Event) => {
+      const known = lastStatuses.get(key);
+      for (const cli of clis ? (clis.split(",") as CliAgent[]) : []) {
+        const status = known?.[cli];
+        // Focus looks for a new sign-in; most CLIs cannot tell, so do not start them again.
+        if (!event || !status?.binaryPath || status.signedIn !== null)
+          void refreshStatus(cli);
+      }
     };
     load();
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
-  }, [clis, refreshStatus]);
+  }, [clis, key, refreshStatus]);
   const run = useCallback(
     async (name: string, request: Record<string, unknown>) => {
       if (busyRef.current) throw new Error(t("An operation is in progress."));

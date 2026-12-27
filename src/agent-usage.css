@@ -184,8 +184,7 @@
   white-space: nowrap;
 }
 
-.agent-usage-status[data-stale="true"],
-.agent-usage-status[data-attention="true"] {
+.agent-usage-status[data-stale="true"] {
   color: var(--color-warning);
 }
 
@@ -333,12 +332,4 @@
   .agent-usage-meter-cells > span {
     transition: none;
   }
-}
-
-.agent-usage-keychain {
-  margin-bottom: var(--space-8);
-}
-
-.agent-usage-keychain .menu-item {
-  width: 100%;
 }

@@ -271,13 +271,6 @@ function RemoveRow({
   );
 }
 
-const loginCommands: Partial<Record<CliAgent, string>> = {
-  claude: "claude auth login",
-  codex: "codex login",
-  kimi: "kimi login",
-  agy: "agy login",
-};
-
 function CliDetail({
   entry,
   ctx,
@@ -327,7 +320,7 @@ function CliDetail({
     await ctx.refreshStatus(cli);
     setChecking(false);
   };
-  const command = loginCommands[cli] ?? `${cli} login`;
+  const command = status?.login;
   const mono = (value: string | null | undefined, fallback = t("Unknown")) => (
     <code className="prov-value" title={value || undefined}>
       {value || fallback}
@@ -357,7 +350,10 @@ function CliDetail({
           description={
             status?.signedIn === false
               ? t("Run in a terminal, then refresh.")
-              : status?.error || undefined
+              : status?.error ||
+                (status?.binaryPath && status.signedIn === null
+                  ? t("This CLI does not report its sign-in.")
+                  : undefined)
           }
         >
           <span>
@@ -381,7 +377,7 @@ function CliDetail({
             {t("Refresh")}
           </button>
         </SettingRow>
-        {status?.signedIn === false && (
+        {status?.binaryPath && status.signedIn !== true && command && (
           <SettingRow label={t("Login command")}>
             <code className="prov-value">{command}</code>
             <button
@@ -403,8 +399,8 @@ function CliDetail({
           </SettingRow>
         )}
       </SettingsSection>
-      {/* The model list matters only once the CLI is signed in. */}
-      {status?.signedIn === true && (
+      {/* The model list matters only once the CLI may be signed in. */}
+      {status?.binaryPath && status.signedIn !== false && (
         <ModelsSection
           models={models}
           labels={

@@ -9,7 +9,7 @@ use toml_edit::{Array, DocumentMut, Item, Table, Value};
 const CODEX_EVENTS: [&str; 2] = ["agent-turn-complete", "approval-requested"];
 
 pub(crate) fn supported(cli: TitleCli) -> bool {
-    matches!(cli, TitleCli::Codex | TitleCli::Claude)
+    cli.spec().notification_setup
 }
 
 pub(crate) fn inspect(cli: TitleCli, path: &Path) -> Result<bool, String> {

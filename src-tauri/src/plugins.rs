@@ -121,7 +121,7 @@ const TRUST_ACCOUNT: &str = "mac-key";
 fn trust_key() -> Result<ring::hmac::Key, String> {
     use base64::Engine;
     let engine = base64::engine::general_purpose::STANDARD;
-    let stored = match crate::credential_store::get_password(TRUST_SERVICE, TRUST_ACCOUNT, 256) {
+    let stored = match lomi_cli_usage::keychain::get_password(TRUST_SERVICE, TRUST_ACCOUNT, 256) {
         Ok(value) => engine.decode(value).ok().filter(|key| key.len() == 32),
         Err(keyring::Error::NoEntry) => None,
         Err(error) => return Err(format!("The plugin trust key is unavailable: {error}")),
@@ -132,7 +132,7 @@ fn trust_key() -> Result<ring::hmac::Key, String> {
             let mut key = [0u8; 32];
             ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut key)
                 .map_err(|_| "No random source for the plugin trust key.".to_string())?;
-            crate::credential_store::entry(TRUST_SERVICE, TRUST_ACCOUNT)
+            lomi_cli_usage::keychain::entry(TRUST_SERVICE, TRUST_ACCOUNT)
                 .and_then(|entry| entry.set_password(&engine.encode(key)))
                 .map_err(|e| format!("The plugin trust key cannot be stored: {e}"))?;
             key.to_vec()

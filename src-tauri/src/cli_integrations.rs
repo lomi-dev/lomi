@@ -1,4 +1,5 @@
 use crate::{
+    cli_catalog::CATALOG,
     cli_config, cli_mcp,
     cli_titles::{self, CliTitleConfig, TitleCli, TitleProcess},
     terminal::{Shells, Terminals},
@@ -90,7 +91,7 @@ fn inspect_features(
             cli_mcp::configured(cli, source, registration?.as_ref())
         }));
     }
-    if cli.supports_titles() {
+    if cli.spec().titles {
         features.push(inspect_feature(Feature::Titlebar, path, |_, source| {
             cli_titles::configured(cli, source, disabled)
         }));
@@ -223,43 +224,22 @@ fn settings(window: &Window) -> Result<(), String> {
 }
 
 fn default_mcp_path(cli: TitleCli) -> Result<PathBuf, String> {
-    let home = crate::shell::home();
-    let path = match cli {
-        TitleCli::Codex => std::env::var_os("CODEX_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".codex"))
-            .join("config.toml"),
-        TitleCli::Claude => {
-            if std::env::var_os("CLAUDE_CONFIG_DIR").is_some_and(|value| !value.is_empty()) {
-                return Err("Claude Code uses a custom configuration directory. Use claude mcp add --scope user for this profile.".into());
+    let mut entries: Vec<Vec<u8>> = std::env::vars_os()
+        .map(|(key, value)| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::ffi::OsStrExt;
+                [key.as_bytes(), b"=", value.as_bytes()].concat()
             }
-            home.join(".claude.json")
-        }
-        TitleCli::Cursor => home.join(".cursor/mcp.json"),
-        TitleCli::Agy => home.join(".gemini/config/mcp_config.json"),
-        _ => {
-            let entries: Vec<Vec<u8>> = std::env::vars_os()
-                .map(|(key, value)| {
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::ffi::OsStrExt;
-                        [key.as_bytes(), b"=", value.as_bytes()].concat()
-                    }
-                    #[cfg(not(unix))]
-                    {
-                        format!("{}={}", key.to_string_lossy(), value.to_string_lossy())
-                            .into_bytes()
-                    }
-                })
-                .collect();
-            return cli_mcp::configuration_path(
-                cli,
-                &entries.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-            );
-        }
-    };
-    cli_mcp::resolve(&path)
+            #[cfg(not(unix))]
+            {
+                format!("{}={}", key.to_string_lossy(), value.to_string_lossy()).into_bytes()
+            }
+        })
+        .collect();
+    // The first match wins, so this only fills in a missing HOME.
+    entries.push(format!("HOME={}", crate::shell::home().display()).into_bytes());
+    cli_mcp::configuration_path(cli, &entries.iter().map(Vec::as_slice).collect::<Vec<_>>())
 }
 
 #[tauri::command]
@@ -277,8 +257,9 @@ pub async fn inspect_mcp_clients(
     .await
     .map_err(|error| error.to_string())??;
     let _guard = config.0.lock().map_err(|error| error.to_string())?;
-    Ok(TitleCli::MCP_CLIENTS
-        .into_iter()
+    Ok(CATALOG
+        .iter()
+        .map(|entry| entry.cli)
         .filter(|cli| installed.contains(cli))
         .map(|cli| {
             if let Some(reason) = cli_mcp::manual_reason(cli) {
@@ -299,7 +280,7 @@ pub async fn inspect_mcp_clients(
             McpClientStatus {
                 cli,
                 manual_reason: None,
-                notice: (cli == TitleCli::Hermes).then_some(
+                notice: cli_mcp::rewrites_comments(cli).then_some(
                     "YAML is reformatted and comments are removed; the original file is backed up.",
                 ),
                 name: name(cli),

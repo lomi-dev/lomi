@@ -22,7 +22,7 @@ const report = (cli: string, permille: number | null): HostUsageReport => ({
 test("maps Host reports to remaining-percent entries keyed per session", () => {
   const { targets, entries } = hostUsage([
     report("claude", 424),
-    report("aider", 10),
+    report("amp", 10),
     report("codex", null),
   ]);
   assert.deepEqual(
