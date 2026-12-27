@@ -2765,7 +2765,7 @@
   "No recent workspaces": "Brak ostatnich obszarów roboczych",
   "Control unavailable": "Sterowanie niedostępne",
   "Enter this code on the other computer, under I have a code.": "Wpisz ten kod na drugim komputerze w oknie „Mam kod”.",
-  "The code did not match; try again": "Kod się nie zgadza; spróbuj ponownie",
+  "The code did not match or has expired; check it and try again": "Kod się nie zgadza lub wygasł; sprawdź go i spróbuj ponownie",
   "This computer is offline or not confirmed in the browser yet. Try again later.": "Ten komputer jest offline albo nie został jeszcze potwierdzony w przeglądarce. Spróbuj ponownie później.",
   "Something went wrong on this computer. Try again.": "Coś poszło nie tak na tym komputerze. Spróbuj ponownie.",
   "Update Lomi to use remote access.": "Zaktualizuj Lomi, aby korzystać ze zdalnego dostępu.",

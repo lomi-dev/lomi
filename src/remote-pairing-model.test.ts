@@ -358,7 +358,7 @@ test("kind labels, names and errors", () => {
   // A typo on the sharer asks to type again; a refused code on the viewer needs a new one.
   assert.equal(
     errorKey("INVALID_ARGUMENT"),
-    "The code did not match; try again",
+    "The code did not match or has expired; check it and try again",
   );
   assert.equal(
     errorKey("CODE_MISMATCH"),

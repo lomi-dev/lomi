@@ -2765,7 +2765,7 @@
   "No recent workspaces": "Немає недавніх робочих просторів",
   "Control unavailable": "Керування недоступне",
   "Enter this code on the other computer, under I have a code.": "Введіть цей код на іншому комп’ютері в розділі «У мене є код».",
-  "The code did not match; try again": "Код не збігся; спробуйте ще раз",
+  "The code did not match or has expired; check it and try again": "Код не збігся або сплив; перевірте його і спробуйте ще раз",
   "This computer is offline or not confirmed in the browser yet. Try again later.": "Цей комп’ютер не в мережі або ще не підтверджений у браузері. Спробуйте пізніше.",
   "Something went wrong on this computer. Try again.": "На цьому комп’ютері сталася помилка. Спробуйте ще раз.",
   "Update Lomi to use remote access.": "Оновіть Lomi, щоб користуватися віддаленим доступом.",

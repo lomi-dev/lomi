@@ -2730,7 +2730,7 @@
   "No recent workspaces": "Nessuno spazio di lavoro recente",
   "Control unavailable": "Controllo non disponibile",
   "Enter this code on the other computer, under I have a code.": "Inserisci questo codice sull’altro computer, in «Ho un codice».",
-  "The code did not match; try again": "Il codice non corrisponde; riprova",
+  "The code did not match or has expired; check it and try again": "Il codice non corrisponde o è scaduto; controllalo e riprova",
   "This computer is offline or not confirmed in the browser yet. Try again later.": "Questo computer è offline o non è ancora confermato nel browser. Riprova più tardi.",
   "Something went wrong on this computer. Try again.": "Si è verificato un problema su questo computer. Riprova.",
   "Update Lomi to use remote access.": "Aggiorna Lomi per usare l'accesso remoto.",

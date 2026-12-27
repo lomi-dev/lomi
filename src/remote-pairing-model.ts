@@ -216,7 +216,7 @@ const ERROR_TEXT = {
   PAIR_EXISTS: msg("This account already has a connection."),
   RESOURCE_EXHAUSTED: msg("Too many attempts. Try again later."),
   CODE_MISMATCH: msg("The code did not match. Generate a new code."),
-  INVALID_ARGUMENT: msg("The code did not match; try again"),
+  INVALID_ARGUMENT: msg("The code did not match or has expired; check it and try again"),
   CANCELLED: msg("The other device cancelled the code"),
   PAIR_NOT_TRUSTED: msg(
     "Sharing back needs a connection started from this computer with Connect a device.",

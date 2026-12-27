@@ -265,7 +265,7 @@ export function RedeemDialog({
       if (next) return setStep(next);
       setCode("");
       setStep({ step: "form" });
-      setError(t("The code did not match; try again"));
+      setError(t("The code did not match or has expired; check it and try again"));
     });
     return () => void off.then((unlisten) => unlisten());
   }, [pendingPair]);
