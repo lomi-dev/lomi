@@ -27,6 +27,11 @@ quiet navigation chrome and one raised content surface.
   (in light mode only the shadow), never a highlighted outline; its caret has
   the primary color. Attachments and permissions are at the left end of the
   field, the model, effort and Send at the right.
+- Menus of the message field share one surface, a step above the field, with a
+  14 px radius and a filled row for the selected item. The model menu lists
+  providers on a darker rail and the models of the chosen one beside it. Model
+  names leave out the provider's name; the id shows only when two names match.
+  Menus open on the side of their button that has room (`placePopup`).
 - Panels stay close to their content: file and diff headings are one 26 px row,
   Save appears only when there is something to save, and a chat tab has no
   heading (History and New chat float in its corner). A chat in a split keeps

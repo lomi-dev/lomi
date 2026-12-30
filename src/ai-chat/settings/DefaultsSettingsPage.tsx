@@ -156,7 +156,7 @@ export default function DefaultsSettingsPage() {
       status={!settings && !error ? t("Loading…") : undefined}
     >
       {error && <SettingsNotice tone="error">{error}</SettingsNotice>}
-      <SettingsSection title={t("New threads")} className="defaults-section">
+      <SettingsSection title={t("New threads")}>
         <SettingRow
           label={t("Model")}
           description={t("Default model for new threads.")}

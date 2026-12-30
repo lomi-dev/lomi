@@ -1,11 +1,17 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { localChat, useChatBackend, type ChatBackend } from "./chat-backend";
 import { useT } from "../i18n";
 import type { CliAgent } from "../cli-agents";
 import { Check, ChevronDown } from "../icons";
 import { ProviderIcon } from "../ProviderIcon";
-import { Menu } from "../ui";
-import { applyModelPrefs, pickableModels } from "./providers";
+import { Menu, placePopup } from "../ui";
+import { applyModelPrefs, pickableModels, shortModelName } from "./providers";
 import type { CliModel, ProviderEntry } from "./types";
 
 export interface Choice {
@@ -112,7 +118,10 @@ function useModelGroups(entries: readonly ProviderEntry[], open: boolean) {
     if (!entry.cli) {
       groups.set(
         entry.instanceId,
-        entry.models.map((id) => ({ id, label: id })),
+        entry.models.map((id) => ({
+          id,
+          label: shortModelName(id, entry.label),
+        })),
       );
       continue;
     }
@@ -125,18 +134,16 @@ function useModelGroups(entries: readonly ProviderEntry[], open: boolean) {
           reported.map((model) => model.id),
           entry.modelPrefs,
         ),
-      ).map((id) => ({ id, label: labels.get(id) ?? id })),
+      ).map((id) => ({
+        id,
+        label: shortModelName(labels.get(id) ?? id, entry.label),
+      })),
     );
   }
   return groups;
 }
 
-/** "Opus" over "opus" says the same thing twice. */
-const plainName = (name: string) => name.toLowerCase().replace(/[\s._-]+/g, "");
-const namesDiffer = ({ id, label }: ModelOption) =>
-  plainName(label) !== plainName(id);
-
-/** One searchable list of models, grouped by provider. */
+/** Providers on the left, the models of the chosen one on the right. */
 export default function ProviderModelPicker({
   entries,
   value,
@@ -173,12 +180,34 @@ export default function ProviderModelPicker({
     visible.length > 1 ? visible.length : 0,
     ...visible.map((group) => group.models.length),
   );
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const button = root.current!.querySelector("button")!;
+    const popup = root.current!.querySelector<HTMLElement>(".menu")!;
+    // In the top layer the chat pane cannot clip it.
+    popup.popover = "manual";
+    if (!popup.matches(":popover-open")) popup.showPopover();
+    const place = (event?: Event) => {
+      if (event && popup.contains(event.target as Node)) return;
+      placePopup(button, popup, "end");
+    };
+    place();
+    popup.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+    const resize = () => place();
+    document.addEventListener("scroll", place, true);
+    window.addEventListener("resize", resize);
+    return () => {
+      document.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", resize);
+    };
+  }, [open, rows]);
   const pick = (instanceId: string, model: string) => {
     onChange({ instanceId, model });
     close();
   };
   return (
-    <div className="thread-picker">
+    <div ref={root} className="thread-picker">
       <button
         type="button"
         className="thread-picker-trigger"
@@ -209,24 +238,14 @@ export default function ProviderModelPicker({
           ) : (
             <div
               className="thread-picker-body"
-              style={
-                {
-                  "--picker-rows": rows,
-                  // Rows that also show the model id are two lines tall.
-                  "--picker-row": visible.some((group) =>
-                    group.models.some(namesDiffer),
-                  )
-                    ? "46px"
-                    : "36px",
-                } as CSSProperties
-              }
+              style={{ "--picker-rows": rows } as CSSProperties}
             >
               {visible.length > 1 && (
                 <ul
                   className="thread-picker-providers"
                   aria-label={t("Providers")}
                 >
-                  {visible.map(({ item, models }) => (
+                  {visible.map(({ item }) => (
                     <li key={item.instanceId}>
                       <button
                         type="button"
@@ -235,21 +254,20 @@ export default function ProviderModelPicker({
                       >
                         <ProviderIcon kind={item.kind} cli={item.cli} />
                         <span className="thread-picker-name">{item.label}</span>
-                        {item.instanceId === value.instanceId && (
-                          <span
-                            className="thread-picker-dot"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span className="thread-picker-count">
-                          {models.length}
-                        </span>
+                        {item.instanceId === value.instanceId &&
+                          item.instanceId !== shown.item.instanceId && (
+                            <span
+                              className="thread-picker-dot"
+                              aria-hidden="true"
+                            />
+                          )}
                       </button>
                     </li>
                   ))}
                 </ul>
               )}
               <ul
+                key={shown.item.instanceId}
                 className="thread-picker-models"
                 aria-label={shown.item.label}
               >
@@ -257,6 +275,10 @@ export default function ProviderModelPicker({
                   const active =
                     shown.item.instanceId === value.instanceId &&
                     model.id === value.model;
+                  // Only the id tells two models with the same name apart.
+                  const twin = shown.models.some(
+                    (other) => other !== model && other.label === model.label,
+                  );
                   return (
                     <li key={model.id}>
                       <button
@@ -265,12 +287,10 @@ export default function ProviderModelPicker({
                         title={model.id}
                         onClick={() => pick(shown.item.instanceId, model.id)}
                       >
-                        <span className="thread-picker-model">
-                          <span className="thread-picker-name">
-                            {model.label}
-                          </span>
-                          {namesDiffer(model) && <code>{model.id}</code>}
+                        <span className="thread-picker-name">
+                          {model.label}
                         </span>
+                        {twin && <code>{model.id}</code>}
                         {active && <Check size={14} aria-hidden="true" />}
                       </button>
                     </li>

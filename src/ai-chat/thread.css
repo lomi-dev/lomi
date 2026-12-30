@@ -451,6 +451,45 @@
   background: color-mix(in srgb, var(--color-surface-text) 14%, transparent);
 }
 
+/* Menus of the field share one surface, a step above it. */
+:root:not([data-appearance="light"])
+  :is(.thread-composer, .thread-picker-menu) {
+  --menu-background: color-mix(
+    in srgb,
+    var(--color-surface-container-highest) 50%,
+    var(--color-surface-container-high)
+  );
+  --shadow-menu:
+    0 20px 48px -12px rgb(0 0 0 / 0.8), 0 4px 12px rgb(0 0 0 / 0.35);
+}
+.thread-picker-menu,
+.thread-composer :is(.select-menu, .thread-mentions) {
+  border: 1px solid
+    color-mix(in srgb, var(--color-surface-text) 9%, transparent);
+}
+.thread-composer .select-menu {
+  padding: var(--space-6);
+  border-radius: 14px;
+  font-size: var(--font-size-13);
+}
+.thread-composer .select-option + .select-option {
+  margin-top: 2px;
+}
+.thread-composer .select-option[aria-selected="true"] {
+  background: color-mix(in srgb, var(--color-surface-text) 10%, transparent);
+  font-weight: 500;
+}
+.thread-composer
+  .select-option.is-highlighted:not(
+    [aria-disabled="true"],
+    [aria-selected="true"]
+  ) {
+  background: color-mix(in srgb, var(--color-surface-text) 6%, transparent);
+}
+.thread-composer .select-option.is-highlighted[aria-selected="true"] {
+  background: color-mix(in srgb, var(--color-surface-text) 14%, transparent);
+}
+
 .thread-composer {
   position: relative;
   display: flex;
@@ -482,11 +521,10 @@
   z-index: 20;
   max-height: min(240px, 40vh);
   margin: 0;
-  padding: var(--space-4);
+  padding: var(--space-6);
   overflow-y: auto;
-  border: 1px solid var(--thread-line);
-  border-radius: var(--radius-menu);
-  background: var(--color-surface-container-high);
+  border-radius: 14px;
+  background: var(--menu-background);
   box-shadow: var(--shadow-menu);
   list-style: none;
 }
@@ -503,9 +541,11 @@
 .thread-mention {
   cursor: pointer;
 }
-.thread-mention[aria-selected="true"],
 .thread-mention:hover {
-  background: var(--color-surface-container-highest);
+  background: color-mix(in srgb, var(--color-surface-text) 6%, transparent);
+}
+.thread-mention[aria-selected="true"] {
+  background: color-mix(in srgb, var(--color-surface-text) 10%, transparent);
 }
 .thread-mention-group {
   margin: 0;
@@ -555,8 +595,8 @@
 }
 .thread-mention-footer {
   position: sticky;
-  bottom: calc(-1 * var(--space-4));
-  background: var(--color-surface-container-high);
+  bottom: calc(-1 * var(--space-6));
+  background: var(--menu-background);
   margin-top: var(--space-4);
   padding: var(--space-6) var(--space-8) var(--space-2);
   border-top: 1px solid var(--thread-line);
@@ -625,7 +665,6 @@
 }
 
 .thread-picker {
-  position: relative;
   flex-shrink: 0;
   max-width: 60%;
 }
@@ -672,56 +711,47 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Same surface, border, radius and items as the effort and permission selects. */
 .thread-picker-menu {
-  position: absolute;
-  top: auto;
-  bottom: calc(100% + 6px);
-  left: 0;
-  z-index: 20;
+  position: fixed;
+  inset: auto;
   display: flex;
   flex-direction: column;
-  width: min(280px, calc(100vw - 16px));
+  margin: 0;
+  width: min(248px, calc(100vw - 16px));
   padding: 0;
   overflow: hidden;
-  border: var(--menu-border-width) solid var(--color-outline);
-  border-radius: var(--radius-menu);
-  background: var(--menu-background);
+  border-radius: 14px;
   color: var(--color-surface-text);
-  box-shadow: var(--shadow-menu);
-  font: var(--font-size-12) / 1.4 var(--font-family);
+  font: var(--font-size-13) / 1.4 var(--font-family);
 }
 .thread-picker-menu.has-providers {
-  width: min(460px, calc(100vw - 16px));
+  width: min(404px, calc(100vw - 16px));
 }
-/* In the message field it hangs from the whole bar, so it stays in the pane. */
-.thread-composer-bar > .thread-picker {
-  position: static;
-}
-.thread-composer-bar .thread-picker-menu {
-  right: 0;
-  left: auto;
-  max-width: 100%;
-}
-/* Fixed height from the longest list, capped, so picking
-   another provider swaps the list without moving the menu. */
+/* Fixed height from the longest list, so picking another provider swaps the
+   list without moving the menu. The cap shows half a row: there is more. */
 .thread-picker-body {
+  --picker-row: 34px;
   display: flex;
+  min-height: 0;
   height: min(
-    calc(var(--picker-rows) * var(--picker-row) + 2 * var(--menu-padding)),
-    360px
+    calc(var(--picker-rows) * (var(--picker-row) + 2px) + 10px),
+    311px
   );
 }
 .thread-picker-body ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
-  padding: var(--menu-padding);
+  padding: var(--space-6);
   list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* A quieter rail: its darker tone separates it, so it needs no line. */
 .thread-picker-providers {
-  flex: 0 0 168px;
-  border-right: var(--menu-border-width) solid var(--color-outline);
+  flex: 0 0 160px;
+  background: color-mix(in srgb, var(--color-background) 40%, transparent);
 }
 .thread-picker-models {
   flex: 1;
@@ -730,44 +760,48 @@
 .thread-picker-body button {
   display: flex;
   align-items: center;
-  gap: var(--menu-item-gap);
+  gap: var(--space-9);
   width: 100%;
-  min-height: 32px;
-  padding: var(--menu-item-padding);
+  height: var(--picker-row);
+  padding: 0 var(--space-10);
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: 8px;
   background: transparent;
-  color: var(--color-surface-text);
+  color: var(--color-surface-variant-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
 }
-.thread-picker-body button:hover,
-.thread-picker-body button:focus-visible {
-  background: var(--color-surface-container-highest);
-  outline: none;
+.thread-picker-models button {
+  color: var(--color-surface-text);
 }
-.thread-picker-body button[aria-pressed="true"],
-.thread-picker-body button[aria-current="true"] {
-  background: var(--color-surface-container-high);
-  color: var(--color-background-text);
+.thread-picker-body button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--color-surface-text) 6%, transparent);
+  color: var(--color-surface-text);
+  outline-offset: -2px;
+}
+.thread-picker-body button:is([aria-pressed="true"], [aria-current="true"]) {
+  background: color-mix(in srgb, var(--color-surface-text) 10%, transparent);
+  color: var(--color-surface-text);
+  font-weight: 500;
 }
 .thread-picker-body .cli-agent-icon,
 .thread-picker-body .cli-agent-icon > svg {
-  flex: 0 0 15px;
-  width: 15px;
-  height: 15px;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
 }
 .thread-picker-name {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.thread-picker-providers .thread-picker-name {
-  flex: 1;
-}
-/* Marks the provider of the current model while browsing another one. */
+/* Leads back to the provider in use while browsing another one. */
 .thread-picker-dot {
   flex: none;
   width: 5px;
@@ -775,28 +809,16 @@
   border-radius: 50%;
   background: var(--color-accent-text);
 }
-.thread-picker-count {
-  flex: none;
-  color: var(--color-muted-text);
-  font-size: var(--font-size-11);
-  font-variant-numeric: tabular-nums;
-}
-.thread-picker-model {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
+.thread-picker-models code {
+  flex: 0 1000 auto;
   min-width: 0;
-}
-.thread-picker-model code {
   overflow: hidden;
   color: var(--color-muted-text);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-11);
+  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.thread-picker-body button {
-  min-height: 36px;
 }
 .thread-picker-models button > svg {
   flex: none;

@@ -57,6 +57,16 @@ export function pickableModels(models: readonly ModelEntry[]) {
   ].map((model) => model.id);
 }
 
+const plain = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+/** A model's name without its provider's: "Opus 5.6" in the list of "Claude Code". */
+export function shortModelName(label: string, provider: string) {
+  const [, first, rest] = /^([^\s/]+)[\s/]+([a-z].*)$/i.exec(label) ?? [];
+  return first && plain(first) && plain(provider).startsWith(plain(first))
+    ? rest
+    : label;
+}
+
 export type CliStatuses = Readonly<Record<string, CliStatus | undefined>>;
 
 export function cliStatusLine(status: CliStatus | undefined) {

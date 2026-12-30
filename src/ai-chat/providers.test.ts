@@ -5,6 +5,7 @@ import {
   mergeProviders,
   pickableModels,
   providerDefault,
+  shortModelName,
   slugify,
 } from "./providers.ts";
 import type { ChatSettings, CliStatus } from "./types.ts";
@@ -156,4 +157,16 @@ test("model prefs keep order and flags, drop vanished, append new", () => {
   );
   assert.equal(merged[0].enabled, false);
   assert.deepEqual(pickableModels(merged), ["a", "mine", "c"]);
+});
+
+test("model names drop the name of their provider", () => {
+  assert.equal(shortModelName("Claude Opus 5.6", "Claude Code"), "Opus 5.6");
+  assert.equal(shortModelName("GPT-6-Luna", "Codex"), "GPT-6-Luna");
+  assert.equal(
+    shortModelName("Gemini Helium (High)", "Antigravity"),
+    "Gemini Helium (High)",
+  );
+  assert.equal(shortModelName("kimi-code/k3", "Kimi Code"), "k3");
+  assert.equal(shortModelName("Claude", "Claude Code"), "Claude");
+  assert.equal(shortModelName("Grok 5", "Grok"), "Grok 5");
 });

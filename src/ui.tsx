@@ -153,6 +153,23 @@ export function Modal({
   );
 }
 
+/** Puts an open popover on the side of its trigger that has room for it. */
+export function placePopup(
+  button: HTMLElement,
+  popup: HTMLElement,
+  align: "start" | "end" = "start",
+) {
+  const rect = button.getBoundingClientRect();
+  popup.style.maxHeight = "";
+  const below = Math.max(0, innerHeight - rect.bottom - 12);
+  const above = Math.max(0, rect.top - 12);
+  const upwards = below < popup.scrollHeight && above > below;
+  popup.style.maxHeight = `min(var(--select-menu-max-height, 320px), ${upwards ? above : below}px)`;
+  const left = align === "end" ? rect.right - popup.offsetWidth : rect.left;
+  popup.style.left = `${Math.max(8, Math.min(left, innerWidth - popup.offsetWidth - 8))}px`;
+  popup.style.top = `${upwards ? rect.top - popup.offsetHeight - 4 : rect.bottom + 4}px`;
+}
+
 export function Menu({
   children,
   onClose,

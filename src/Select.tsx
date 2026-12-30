@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes } from "react";
 import { Check, ChevronDown } from "./icons";
+import { placePopup } from "./ui";
 
 type Option = { value: string; label: string; disabled?: boolean };
 
@@ -72,12 +73,7 @@ export default function Select({
       const rect = button.getBoundingClientRect();
       anchor = rect;
       popup.style.width = `${Math.min(rect.width, innerWidth - 16)}px`;
-      const below = Math.max(0, innerHeight - rect.bottom - 12);
-      const above = Math.max(0, rect.top - 12);
-      const upwards = below < popup.scrollHeight && above > below;
-      popup.style.maxHeight = `min(var(--select-menu-max-height, 320px), ${upwards ? above : below}px)`;
-      popup.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - popup.offsetWidth - 8))}px`;
-      popup.style.top = `${upwards ? rect.top - popup.offsetHeight - 4 : rect.bottom + 4}px`;
+      placePopup(button, popup);
     };
     const scroll = (event: Event) => {
       if (popup.contains(event.target as Node)) return;

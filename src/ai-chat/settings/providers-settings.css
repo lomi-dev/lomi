@@ -634,49 +634,12 @@
   flex-wrap: nowrap;
   justify-content: flex-end;
 }
-.settings-dialog .defaults-controls .thread-picker-menu {
-  top: calc(100% + 6px);
-  bottom: auto;
-  right: 0;
-  left: auto;
-}
 .settings-dialog .setting-controls .defaults-controls .select-trigger {
   width: 150px;
 }
 .settings-dialog .defaults-controls {
   flex-direction: row;
   width: max-content;
-}
-/* The model menu overflows the card instead of being clipped by it. */
-.settings-dialog .defaults-section .settings-group {
-  overflow: visible;
-}
-.settings-dialog
-  .settings-page
-  .thread-picker-menu
-  input.thread-picker-search:not([type="checkbox"]):not([type="radio"]):not(
-    [type="range"]
-  ):not([type="color"]),
-.settings-dialog
-  .settings-page
-  .thread-picker-menu
-  input.thread-picker-search:not([type="checkbox"]):not([type="radio"]):not(
-    [type="range"]
-  ):not([type="color"]):hover,
-.settings-dialog
-  .settings-page
-  .thread-picker-menu
-  input.thread-picker-search:not([type="checkbox"]):not([type="radio"]):not(
-    [type="range"]
-  ):not([type="color"]):focus-visible {
-  width: 100%;
-  min-height: 0;
-  border: 0;
-  border-bottom: 1px solid
-    var(--thread-line, var(--sheet-line, var(--color-outline)));
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
 }
 /* The thread composer caps the picker width; settings rows size it to content. */
 .settings-dialog .defaults-controls .thread-picker {
