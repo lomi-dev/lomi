@@ -2711,27 +2711,26 @@ svg {
 }
 
 /* Branch, its distance from the remote and the next step towards it. */
-.git-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+.git-bar {
+  display: flex;
+  align-items: center;
   flex-shrink: 0;
-  gap: var(--space-6);
+  gap: var(--space-8);
   padding: var(--git-repository-padding);
+  border-top: var(--border-width) solid
+    color-mix(in srgb, var(--color-outline) 55%, transparent);
 }
 .git-branch {
   display: flex;
   align-items: center;
+  flex: 1;
   gap: var(--space-8);
-  min-width: 0;
-  min-height: 42px;
-  padding: var(--space-4) var(--space-10);
-  border: var(--border-width) solid var(--color-outline);
+  min-width: 72px;
+  padding: var(--space-3) var(--space-6);
   border-radius: var(--radius-control);
-  background: var(--color-surface);
   text-align: left;
 }
 .git-branch:hover:not(:disabled) {
-  border-color: var(--lomi-control-border, var(--color-outline));
   background: var(--color-surface-container);
 }
 .git-branch:disabled {
@@ -2761,15 +2760,6 @@ svg {
   color: var(--color-surface-variant-text);
   font-size: var(--font-size-11);
 }
-.git-sync {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-.git-sync > .icon-button {
-  width: 30px;
-  height: 30px;
-}
 .git-split-button {
   display: flex;
   flex: 1;
@@ -2793,22 +2783,31 @@ svg {
   border-bottom-right-radius: 0;
 }
 .git-split-button > .button:last-child:not(:first-child) {
-  flex: 0 0 28px;
+  flex: none;
+  width: 28px;
   margin-left: -1px;
   padding: 0;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
+.git-bar > .git-split-button {
+  flex: none;
+  max-width: 60%;
+}
+.git-bar > .git-split-button > .button {
+  min-height: 28px;
+}
+.git-bar > .git-split-button > .button:first-child:not(:last-child) {
+  flex: 0 1 auto;
+}
+.git-bar > .git-split-button .git-count {
+  flex-shrink: 0;
+  color: inherit;
+}
 .git-sync-due {
   background: var(--color-surface-container-highest);
   color: var(--color-surface-text);
   font-weight: 600;
-}
-.git-remote-status {
-  flex-shrink: 0;
-  padding: 0 var(--space-12) var(--space-6);
-  color: var(--color-surface-variant-text);
-  font-size: var(--font-size-11);
 }
 .git-notice {
   display: flex;
@@ -2958,9 +2957,7 @@ svg {
   flex: var(--git-commit-flex);
   gap: var(--space-6);
   min-height: 0;
-  padding: var(--space-8);
-  border-top: var(--border-width) solid
-    color-mix(in srgb, var(--color-outline) 55%, transparent);
+  padding: 0 var(--space-8) var(--space-8);
 }
 .commit-form textarea {
   display: block;
@@ -2978,14 +2975,39 @@ svg {
   font-size: var(--font-size-12);
   line-height: 1.65;
 }
-.commit-form > .git-check {
-  padding: var(--space-2) var(--space-6);
-}
-.commit-form > .git-hint {
-  padding: 0 var(--space-6);
-}
 .commit-actions {
   flex: none;
+}
+/* The commit that can still be taken back. */
+.git-last-commit {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-6);
+  padding-left: var(--space-6);
+  color: var(--color-surface-variant-text);
+  font-size: var(--font-size-11);
+}
+.git-last-commit > svg {
+  flex-shrink: 0;
+}
+.git-last-commit > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-last-commit > .button {
+  min-height: 22px;
+  padding: 0 var(--space-8);
+  font-size: var(--font-size-11);
+}
+.git-select-all {
+  flex: 1;
+  gap: var(--space-7);
+  min-height: 27px;
+  padding-left: var(--space-3);
 }
 .git-groups {
   flex: 1;
@@ -3171,7 +3193,7 @@ svg {
 :is(.git-stage-toggle, .git-check):hover input:not(:disabled) {
   border-color: var(--color-primary);
 }
-:is(.git-stage-toggle, .git-check) input:checked {
+:is(.git-stage-toggle, .git-check) input:is(:checked, :indeterminate) {
   border-color: var(--color-primary);
   background: var(--color-primary);
 }
@@ -3182,6 +3204,11 @@ svg {
   border: solid var(--color-primary-text);
   border-width: 0 1.5px 1.5px 0;
   transform: translateY(-1px) rotate(45deg);
+}
+:is(.git-stage-toggle, .git-check) input:indeterminate::after {
+  content: "";
+  width: 8px;
+  border-top: 1.5px solid var(--color-primary-text);
 }
 :is(.git-stage-toggle, .git-check) input:disabled {
   opacity: var(--opacity-disabled);

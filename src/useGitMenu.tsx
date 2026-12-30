@@ -8,6 +8,7 @@ export default function useGitMenu() {
   const [menu, setMenu] = useState<{
     x: number;
     y: number;
+    above?: number;
     label: string;
     actions: (ContextAction | null)[];
   }>();
@@ -18,8 +19,12 @@ export default function useGitMenu() {
     point?: { x: number; y: number },
   ) => {
     trigger.current = button;
-    const { left, bottom } = button.getBoundingClientRect();
-    setMenu({ ...(point ?? { x: left, y: bottom + 4 }), label, actions });
+    const { left, top, bottom } = button.getBoundingClientRect();
+    setMenu({
+      ...(point ?? { x: left, y: bottom + 4, above: top - 4 }),
+      label,
+      actions,
+    });
   };
   const open = (
     event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,

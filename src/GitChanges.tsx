@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { ReactNode } from "react";
+import type { InputHTMLAttributes, ReactNode } from "react";
 import {
   Archive,
   Check,
@@ -19,8 +19,12 @@ import type { ContextAction } from "./ContextMenu";
 import { useGitFileActions } from "./GitFileActions";
 import type { GitPrompt } from "./GitDialog";
 import {
+  canDiscard,
+  canUndoCommit,
   changeLabel,
   commitTime,
+  isStaged,
+  isUnstaged,
   splitChanges,
   stashName,
   type GitAction,
@@ -32,6 +36,24 @@ import type { GitSync } from "./useGitSync";
 import { IconButton } from "./ui";
 import { useT } from "./i18n";
 import { compactMenu, useBackend } from "./workspace-backend";
+
+/** A checkbox that also shows a partly staged file or list. */
+function Tick({
+  label,
+  mixed,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; mixed: boolean }) {
+  return (
+    <input
+      {...props}
+      type="checkbox"
+      aria-label={label}
+      ref={(input) => {
+        if (input) input.indeterminate = mixed;
+      }}
+    />
+  );
+}
 
 /** The native command accepts this many paths at once. */
 const STAGE_LIMIT = 200;
@@ -52,6 +74,7 @@ export default function GitChanges({
   onOpenFile,
   onDiscard,
   onError,
+  children,
 }: {
   status: GitStatus;
   overview?: GitOverview;
@@ -68,20 +91,22 @@ export default function GitChanges({
   onOpenFile: (path: string) => void;
   onDiscard: (change: GitChange) => Promise<void>;
   onError: (message: string) => void;
+  /** The branch bar, shown between the files and the commit form. */
+  children: ReactNode;
 }) {
   const { t, tp } = useT();
   const backend = useBackend();
   const id = useId();
   const menu = useGitMenu();
   const { root } = status;
-  const { busy, message, amend } = state.repository(root);
+  const { busy, message } = state.repository(root);
   const canWrite = backend.supports("gitWrite");
   const managed = backend.supports("gitManage");
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const { conflicts, staged, unstaged } = splitChanges(status.changes);
-  const amending = amend && !!overview?.head;
-  // Git reports an untracked nested repository as `folder/`, history included.
-  const discardable = unstaged.filter(({ path }) => !path.endsWith("/"));
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({
+    stash: true,
+  });
+  const { conflicts, files, staged, unstaged } = splitChanges(status.changes);
+  const discardable = files.filter(canDiscard);
 
   const stagePaths = async (changes: GitChange[], stage: boolean) => {
     const paths = [
@@ -100,9 +125,27 @@ export default function GitChanges({
         stage,
       });
   };
-  const stage = (changes: GitChange[], staging: boolean) =>
+  // Shown at once; the next status, also after a failure, replaces it.
+  const [clicked, setClicked] = useState<{
+    status: GitStatus;
+    changes: GitChange[];
+    checked: boolean;
+  }>();
+  const stage = (changes: GitChange[], staging: boolean) => {
+    setClicked({ status, changes, checked: staging });
     void sync.perform(root, () => stagePaths(changes, staging));
-  const files = useGitFileActions({
+  };
+  const tick = (change: GitChange) =>
+    clicked?.status === status &&
+    clicked.changes.some(({ path }) => path === change.path)
+      ? { checked: clicked.checked, mixed: false }
+      : {
+          checked: isStaged(change) && !isUnstaged(change),
+          mixed: isStaged(change) && isUnstaged(change),
+        };
+  const ticks = files.map(tick);
+  const allTicked = ticks.every(({ checked }) => checked);
+  const fileActions = useGitFileActions({
     root,
     onDiff,
     onOpenFile,
@@ -117,21 +160,17 @@ export default function GitChanges({
     },
   });
 
+  // The commit button names every file it is about to include.
+  const include = async () => {
+    if (!staged.length) await stagePaths(unstaged, true);
+  };
   const commit = (push: boolean) =>
     void sync.perform(
       root,
       async () => {
-        // The button names every file it is about to include.
-        if (!amending && !staged.length) await stagePaths(unstaged, true);
-        if (amending)
-          await onAction(root, {
-            kind: "amendCommit",
-            id: overview!.head!,
-            message,
-          });
-        else await backend.invoke("git_commit", { root, message });
+        await include();
+        await backend.invoke("git_commit", { root, message });
         state.clearSubmittedMessage(root, message);
-        state.update(root, { amend: false });
         if (push)
           await backend.invoke("git_push", {
             root,
@@ -142,26 +181,34 @@ export default function GitChanges({
       t("Working…"),
       push ? t("Committed and pushed.") : t("Committed."),
     );
-  const included = staged.length || unstaged.length;
-  const canCommit =
-    !busy &&
-    !!message.trim() &&
-    !conflicts.length &&
-    (amending || included > 0);
+  const amend = () =>
+    void sync.perform(
+      root,
+      async () => {
+        await include();
+        await onAction(root, {
+          kind: "amendCommit",
+          id: overview!.head!,
+          message: overview!.headMessage!,
+        });
+      },
+      t("Working…"),
+      t("Added to the last commit."),
+    );
+  const ready = !busy && !conflicts.length && files.length > 0;
+  const canCommit = ready && !!message.trim();
   const commitLabel = busy
     ? t("Working…")
-    : amending
-      ? t("Update last commit")
-      : staged.length
-        ? tp(staged.length, "Commit {count} file", "Commit {count} files")
-        : unstaged.length
-          ? tp(
-              unstaged.length,
-              "Commit {count} changed file",
-              "Commit all {count} changed files",
-            )
-          : t("Commit");
-  const pushed = !!status.upstream && !status.ahead;
+    : staged.length
+      ? tp(staged.length, "Commit {count} file", "Commit {count} files")
+      : files.length
+        ? tp(
+            files.length,
+            "Commit {count} changed file",
+            "Commit all {count} changed files",
+          )
+        : t("Commit");
+  const lastSubject = overview?.headMessage?.split("\n")[0] ?? "";
   const stash = () =>
     onPrompt({
       title: t("Stash changes"),
@@ -205,21 +252,32 @@ export default function GitChanges({
               remote: status.upstream,
             })
           : t("Publish the branch first."),
-        disabled: !canCommit || amending || !status.upstream,
+        disabled: !canCommit || !status.upstream,
         run: () => commit(true),
       },
-      null,
+      managed && {
+        label: t("Add to the last commit"),
+        description:
+          status.upstream && !status.ahead
+            ? t("It is already on the remote, so you will have to force push.")
+            : t("Puts the changes into “{subject}”.", { subject: lastSubject }),
+        disabled: !ready || !!status.operation || !lastSubject,
+        run: amend,
+      },
+    ]);
+  const changesMenu = () =>
+    compactMenu<ContextAction>([
       managed && {
         label: t("Stash changes…"),
         description: t("Puts your changes aside for later."),
-        disabled: busy || !included || !overview?.head,
+        disabled: busy || !overview?.head,
         run: stash,
       },
-      managed && {
-        label: t("Undo last commit…"),
-        description: t("Keeps its changes in your files."),
-        disabled: busy || !overview?.headParents.length,
-        run: onUndoCommit,
+      backend.supports("gitDiscard") && {
+        label: t("Discard all changes…"),
+        danger: true,
+        disabled: busy || !discardable.length,
+        run: discardAll,
       },
     ]);
   const stashActions = (item: GitStashInfo) => [
@@ -281,21 +339,27 @@ export default function GitChanges({
       submit: t("Use this version"),
       run: () => act({ kind: "resolveConflict", path, side }),
     });
-  const file = (change: GitChange, kind: "conflict" | "staged" | "changed") => {
-    const isStaged = kind === "staged";
+  const file = (change: GitChange) => {
+    const conflict = conflicts.includes(change);
+    const partly = isStaged(change) && isUnstaged(change);
+    const ticked = isStaged(change) && !partly;
     // An untracked nested repository is reported as `folder/`.
     const path = change.path.replace(/\/$/, "");
     const separator = path.lastIndexOf("/");
-    const code =
-      kind === "conflict" ? "U" : isStaged ? change.index : change.worktree;
+    // A new or renamed file stays one when it is edited after staging.
+    const code = conflict
+      ? "U"
+      : ticked || (partly && change.worktree === "M")
+        ? change.index
+        : change.worktree;
     const label = changeLabel(code);
-    const toggle = isStaged
+    const toggle = ticked
       ? t("Unstage {path}", { path })
       : t("Stage {path}", { path });
     const target = {
       path: change.path,
       change,
-      staged: isStaged,
+      staged: ticked,
       deleted:
         change.worktree === "D" ||
         (change.index === "D" && change.worktree === " "),
@@ -304,18 +368,17 @@ export default function GitChanges({
       <li
         className="git-file"
         key={change.path}
-        data-conflict={kind === "conflict" || undefined}
-        onContextMenu={(event) => files.onContext(event, target)}
-        onKeyDown={(event) => files.onKey(event, target)}
+        data-conflict={conflict || undefined}
+        onContextMenu={(event) => fileActions.onContext(event, target)}
+        onKeyDown={(event) => fileActions.onKey(event, target)}
       >
-        {kind !== "conflict" && (
+        {!conflict && (
           <label className="git-stage-toggle" title={toggle}>
-            <input
-              type="checkbox"
-              aria-label={toggle}
-              checked={isStaged}
+            <Tick
+              label={toggle}
+              {...tick(change)}
               disabled={busy || !canWrite}
-              onChange={() => stage([change], !isStaged)}
+              onChange={() => stage([change], !ticked)}
             />
           </label>
         )}
@@ -323,9 +386,9 @@ export default function GitChanges({
           type="button"
           className="git-file-open"
           aria-label={
-            kind === "conflict"
+            conflict
               ? t("Open {path}", { path })
-              : isStaged
+              : ticked
                 ? t("View staged diff for {path}", { path })
                 : t("View diff for {path}", { path })
           }
@@ -333,9 +396,7 @@ export default function GitChanges({
             change.originalPath ? `${change.originalPath} → ${path}` : path
           }
           onClick={() =>
-            kind === "conflict"
-              ? onOpenFile(change.path)
-              : onDiff(change.path, isStaged)
+            conflict ? onOpenFile(change.path) : onDiff(change.path, ticked)
           }
         >
           <ResourceIcon path={path} size={15} badge />
@@ -352,19 +413,21 @@ export default function GitChanges({
           </span>
         </button>
         <span className="git-row-actions">
-          {kind === "changed" && backend.supports("gitDiscard") && (
-            <IconButton
-              title={t("Discard changes…")}
-              disabled={busy}
-              onClick={() => files.onDiscard(change)}
-            >
-              <Undo2 size={13} />
-            </IconButton>
-          )}
+          {!conflict &&
+            canDiscard(change) &&
+            backend.supports("gitDiscard") && (
+              <IconButton
+                title={t("Discard changes…")}
+                disabled={busy}
+                onClick={() => fileActions.onDiscard(change)}
+              >
+                <Undo2 size={13} />
+              </IconButton>
+            )}
           <IconButton
             title={t("Source control actions for {path}", { path })}
             aria-haspopup="menu"
-            onClick={(event) => files.onContext(event, target)}
+            onClick={(event) => fileActions.onContext(event, target)}
           >
             <Ellipsis size={14} />
           </IconButton>
@@ -378,7 +441,7 @@ export default function GitChanges({
         >
           {label.letter}
         </span>
-        {kind === "conflict" && managed && (
+        {conflict && managed && (
           <div className="git-conflict-actions">
             <button
               type="button"
@@ -419,27 +482,14 @@ export default function GitChanges({
     );
   };
   const group = (
-    kind: "conflict" | "staged" | "changed" | "stash",
+    kind: "conflict" | "stash",
     title: string,
     count: number,
     children: ReactNode,
-    check?: { label: string; changes: GitChange[] },
-    action?: ReactNode,
   ) =>
     count > 0 && (
       <section className="git-group" aria-label={title}>
         <header>
-          {check && (
-            <label className="git-stage-toggle" title={check.label}>
-              <input
-                type="checkbox"
-                aria-label={check.label}
-                checked={kind === "staged"}
-                disabled={busy || !canWrite}
-                onChange={() => stage(check.changes, kind !== "staged")}
-              />
-            </label>
-          )}
           <button
             type="button"
             className="git-group-toggle"
@@ -460,7 +510,6 @@ export default function GitChanges({
               <ChevronDown size={12} />
             )}
           </button>
-          {action}
         </header>
         <ul
           className="git-file-list"
@@ -478,46 +527,48 @@ export default function GitChanges({
           "conflict",
           t("Conflicts"),
           conflicts.length,
-          conflicts.map((change) => file(change, "conflict")),
+          conflicts.map(file),
         )}
-        {group(
-          "staged",
-          t("In the next commit"),
-          staged.length,
-          staged.map((change) => file(change, "staged")),
-          { label: t("Unstage all changes"), changes: staged },
-        )}
-        {group(
-          "changed",
-          t("Changes"),
-          unstaged.length,
-          unstaged.map((change) => file(change, "changed")),
-          { label: t("Stage all changes"), changes: unstaged },
-          backend.supports("gitDiscard") && (
-            <span className="git-row-actions">
-              {managed && (
-                <IconButton
-                  title={t("Stash changes…")}
-                  disabled={busy || !overview?.head}
-                  onClick={stash}
-                >
-                  <Archive size={13} />
-                </IconButton>
-              )}
-              <IconButton
-                title={t("Discard all changes…")}
-                disabled={busy || !discardable.length}
-                onClick={discardAll}
-              >
-                <Undo2 size={13} />
-              </IconButton>
-            </span>
-          ),
-        )}
-        {canWrite && !staged.length && unstaged.length > 1 && (
-          <p className="git-hint">
-            {t("Tick files to commit only some of them.")}
-          </p>
+        {files.length > 0 && (
+          <section className="git-group" aria-label={t("Changes")}>
+            {canWrite && (
+              <header>
+                <label className="git-check git-select-all">
+                  <Tick
+                    label={t("Select all")}
+                    checked={allTicked}
+                    mixed={
+                      !allTicked &&
+                      ticks.some(({ checked, mixed }) => checked || mixed)
+                    }
+                    disabled={busy}
+                    onChange={() =>
+                      unstaged.length
+                        ? stage(unstaged, true)
+                        : stage(staged, false)
+                    }
+                  />
+                  {t("Select all")}
+                </label>
+                {changesMenu().length > 0 && (
+                  <IconButton
+                    title={t("Actions for all changes")}
+                    aria-haspopup="menu"
+                    onClick={(event) =>
+                      menu.open(
+                        event,
+                        t("Actions for all changes"),
+                        changesMenu(),
+                      )
+                    }
+                  >
+                    <Ellipsis size={14} />
+                  </IconButton>
+                )}
+              </header>
+            )}
+            <ul className="git-file-list">{files.map(file)}</ul>
+          </section>
         )}
         {!status.changes.length && (
           <div className="git-clean">
@@ -569,6 +620,7 @@ export default function GitChanges({
           }),
         )}
       </div>
+      {children}
       {canWrite && (
         <form
           className="commit-form"
@@ -593,36 +645,6 @@ export default function GitChanges({
             readOnly={busy}
             rows={3}
           />
-          {managed && overview?.head && (
-            <label className="git-check">
-              <input
-                type="checkbox"
-                checked={amending}
-                disabled={busy || !!status.operation}
-                onChange={(event) => {
-                  const last = overview.headMessage ?? "";
-                  const { checked } = event.target;
-                  state.update(root, {
-                    amend: checked,
-                    message:
-                      checked && !message.trim()
-                        ? last
-                        : !checked && message === last
-                          ? ""
-                          : message,
-                  });
-                }}
-              />
-              {t("Add to the last commit instead")}
-            </label>
-          )}
-          {amending && pushed && (
-            <p className="git-hint" role="status">
-              {t(
-                "The last commit is already on the remote. Changing it means you have to force push.",
-              )}
-            </p>
-          )}
           <div className="commit-actions git-split-button">
             <button
               type="submit"
@@ -652,10 +674,29 @@ export default function GitChanges({
               </button>
             )}
           </div>
+          {managed && canUndoCommit(status, overview) && (
+            <div className="git-last-commit">
+              <Check size={13} aria-hidden="true" />
+              <span title={overview?.headMessage ?? undefined}>
+                {lastSubject}
+              </span>
+              <button
+                type="button"
+                className="button"
+                title={t(
+                  "Takes the last commit back. Its changes and message stay here.",
+                )}
+                disabled={busy}
+                onClick={onUndoCommit}
+              >
+                {t("Undo")}
+              </button>
+            </div>
+          )}
         </form>
       )}
-      {files.menu}
-      {files.dialogs}
+      {fileActions.menu}
+      {fileActions.dialogs}
       {menu.view}
     </>
   );

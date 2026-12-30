@@ -1,8 +1,6 @@
 import { t } from "./i18n";
 interface RepositoryState {
   message: string;
-  /** The next commit replaces the last one. */
-  amend: boolean;
   busy: boolean;
   remoteStatus: string;
   error: string;
@@ -11,7 +9,6 @@ interface RepositoryState {
 }
 const empty: RepositoryState = {
   message: "",
-  amend: false,
   busy: false,
   remoteStatus: "",
   error: "",

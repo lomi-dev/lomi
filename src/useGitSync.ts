@@ -78,14 +78,14 @@ export default function useGitSync(
       t("Publishing…"),
       t("Branch published."),
     );
-  /** The step `syncStep` picked, worded for a button. */
+  /** The step `syncStep` picked: a short button label and the full wording. */
   const describe = (status: GitStatus, overview?: GitOverview) => {
-    const { ahead = 0, behind = 0, upstream } = status;
+    const { ahead = 0, behind = 0 } = status;
     switch (syncStep(status, overview)) {
       case "addRemote":
         return {
           step: "addRemote" as const,
-          label: t("Connect to a remote"),
+          label: t("Connect"),
           title: t(
             "Add the address of a repository on GitHub or another server",
           ),
@@ -93,24 +93,22 @@ export default function useGitSync(
       case "publish":
         return {
           step: "publish" as const,
-          label: t("Publish branch"),
-          title: t("This branch exists only on this computer"),
+          label: t("Publish"),
+          title: t("Publish branch"),
         };
       case "pull":
         return {
           step: "pull" as const,
-          label: tp(behind, "Pull {count} commit", "Pull {count} commits"),
-          title: ahead
-            ? t("Downloads new commits and merges them with yours")
-            : t("Downloads new commits and updates your files."),
+          label: t("Pull"),
+          count: behind,
+          title: tp(behind, "Pull {count} commit", "Pull {count} commits"),
         };
       case "push":
         return {
           step: "push" as const,
-          label: tp(ahead, "Push {count} commit", "Push {count} commits"),
-          title: t("Sends your commits to {remote}", {
-            remote: upstream ?? "",
-          }),
+          label: t("Push"),
+          count: ahead,
+          title: tp(ahead, "Push {count} commit", "Push {count} commits"),
         };
       default:
         return {

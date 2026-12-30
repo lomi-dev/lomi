@@ -509,8 +509,11 @@ or acronym.
   carry full object ids or validated names, and stash and undo refuse a stale id.
   `src/SourceControl.tsx` lists the project's repositories and offers `git init`
   when there is none; `src/GitRepository.tsx` shows one of them as Changes,
-  History and Branches under a branch switcher and one button that suggests the
-  next step (`syncStep` in `src/git-model.ts`). Actions that can lose work ask
+  History and Branches above a bar with the branch and one button that suggests
+  the next step (`syncStep` in `src/git-model.ts`). Changes is one list with a
+  checkbox per file, then that bar, the message and Commit; with nothing ticked
+  Commit takes every file. Undo appears only for a commit that is still local
+  (`canUndoCommit`) and returns its message. Actions that can lose work ask
   first through `src/GitDialog.tsx`; failures stay in the panel with advice from
   `gitErrorHint`. Remote workspaces lack the `gitManage` feature and show only
   what their Host supports.

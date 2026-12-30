@@ -16,6 +16,7 @@ export interface ContextAction {
 export default function ContextMenu({
   x,
   y,
+  above,
   label,
   actions,
   onClose,
@@ -26,6 +27,8 @@ export default function ContextMenu({
 }: {
   x: number;
   y: number;
+  /** Bottom edge to use when the menu does not fit below `y`. */
+  above?: number;
   label: string;
   actions: (ContextAction | null)[];
   onClose: () => void;
@@ -42,9 +45,11 @@ export default function ContextMenu({
     const rect = element.getBoundingClientRect();
     const left = align === "end" ? x - rect.width : x;
     element.style.left = `${Math.max(8, Math.min(left, innerWidth - rect.width - 8))}px`;
-    element.style.top = `${Math.max(8, Math.min(y, innerHeight - rect.height - 8))}px`;
+    const lowest = innerHeight - rect.height - 8;
+    const flip = y > lowest && above !== undefined && above - rect.height >= 8;
+    element.style.top = `${flip ? above - rect.height : Math.max(8, Math.min(y, lowest))}px`;
     element.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [x, y, align]);
+  }, [x, y, above, align]);
   useEffect(() => {
     const outside = (event: Event) => {
       if (trigger?.current?.contains(event.target as Node)) return;

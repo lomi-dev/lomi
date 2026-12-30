@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { GitOverview, GitStatus } from "./api.ts";
 import {
+  canDiscard,
+  canUndoCommit,
   gitErrorHint,
   splitChanges,
   splitRemoteBranch,
@@ -66,13 +68,60 @@ test("conflicts leave the staged and unstaged groups", () => {
   ]);
   const names = (list: { path: string }[]) => list.map(({ path }) => path);
   assert.deepEqual(names(groups.conflicts), [
-    "both",
     "added-twice",
+    "both",
     "gone-twice",
     "kept",
   ]);
   assert.deepEqual(names(groups.staged), ["partly", "staged"]);
-  assert.deepEqual(names(groups.unstaged), ["partly", "deleted", "new"]);
+  assert.deepEqual(names(groups.unstaged), ["deleted", "new", "partly"]);
+});
+
+test("a file removed from the index but kept on disk stays one row", () => {
+  const { files, staged, unstaged } = splitChanges([
+    { path: "a", originalPath: null, index: "D", worktree: " " },
+    { path: "a", originalPath: null, index: "?", worktree: "?" },
+  ]);
+  assert.equal(files.length, 1);
+  assert.deepEqual([staged, unstaged], [files, files]);
+  // The native command refuses it: neither a new file nor an edited one.
+  assert.equal(canDiscard(files[0]), false);
+});
+
+test("only a commit nobody else can have is offered for undo", () => {
+  const head = "a".repeat(40);
+  const at = (name: string, current: boolean, id = head) => ({
+    name,
+    id,
+    subject: "",
+    committedAt: "",
+    upstream: null,
+    gone: false,
+    ahead: 0,
+    behind: 0,
+    current,
+  });
+  const local = overview({
+    headParents: ["b"],
+    branches: [at("main", true)],
+    remoteBranches: [at("origin/main", false, "b")],
+  });
+  const ahead = status({ ahead: 1 });
+  assert.equal(canUndoCommit(ahead, local), true);
+  assert.equal(canUndoCommit(status({ upstream: null }), local), true);
+  // Pushed, behind the remote, mid-merge, detached, first or merge commit.
+  assert.equal(canUndoCommit(status(), local), false);
+  assert.equal(canUndoCommit(status({ behind: 1 }), local), false);
+  assert.equal(canUndoCommit({ ...ahead, operation: "merge" }, local), false);
+  assert.equal(canUndoCommit({ ...ahead, detached: true }, local), false);
+  for (const headParents of [[], ["b", "c"]])
+    assert.equal(canUndoCommit(ahead, { ...local, headParents }), false);
+  // A new branch still ends at a commit of the branch it came from.
+  const fresh = [at("main", false), at("idea", true)];
+  assert.equal(
+    canUndoCommit(status({ upstream: null }), { ...local, branches: fresh }),
+    false,
+  );
 });
 
 test("remote branches split at the configured remote, not the first slash", () => {

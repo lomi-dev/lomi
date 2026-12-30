@@ -1,10 +1,9 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useReducer, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
-  ChevronsUpDown,
   CircleAlert,
   CloudUpload,
   GitBranch,
@@ -52,14 +51,24 @@ const stepIcons = {
   addRemote: Link,
 };
 
-/** Branches, tags, stashes and remotes, reloaded when the polled status moves. */
-function useOverview(status: GitStatus, state: SourceControlState) {
+/**
+ * Branches, tags, stashes and remotes. The polled status misses a branch or tag
+ * made in a terminal, so coming back to the window or the panel reloads too.
+ */
+function useOverview(status: GitStatus, state: SourceControlState, page: Page) {
   const backend = useBackend();
   const [overview, setOverview] = useState<GitOverview>();
+  const [visit, reload] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, []);
   const managed = backend.supports("gitManage");
   const { root, branch, upstream, ahead, behind, operation, changes } = status;
   // A commit made in a terminal shows up as a change of one of these.
   const signature = [
+    page,
+    visit,
     state.repository(root).historyRevision,
     branch,
     upstream,
@@ -85,7 +94,7 @@ function useOverview(status: GitStatus, state: SourceControlState) {
       current = false;
     };
   }, [backend, managed, root, state, signature]);
-  return overview;
+  return [overview, reload] as const;
 }
 
 export default function GitRepository({
@@ -111,11 +120,11 @@ export default function GitRepository({
   const id = useId();
   const { root } = status;
   const { busy, remoteStatus, error, historyRevision } = state.repository(root);
-  const overview = useOverview(status, state);
   const sync = useGitSync(state, handlers);
   const menu = useGitMenu();
   const [prompt, setPrompt] = useState<GitPrompt>();
   const [page, setPage] = useState<Page>("changes");
+  const [overview, reload] = useOverview(status, state, page);
   const [allBranches, setAllBranches] = useState(false);
   const managed = backend.supports("gitManage");
   const shownPages = managed ? pages : pages.slice(0, 2);
@@ -215,7 +224,13 @@ export default function GitRepository({
       submit: t("Force Push"),
       run: async () => void sync.push(root, undefined, true),
     });
-  const undoCommit = () =>
+  const undoCommit = async () => {
+    const message = overview!.headMessage ?? "";
+    await handlers.onAction(root, { kind: "undoCommit", id: overview!.head! });
+    // The message comes back with the changes, unless a new one is started.
+    if (!state.repository(root).message.trim()) state.update(root, { message });
+  };
+  const askUndoCommit = () =>
     setPrompt({
       title: t("Undo last commit"),
       text: t(
@@ -223,7 +238,7 @@ export default function GitRepository({
         { subject: overview!.headMessage!.split("\n")[0] },
       ),
       submit: t("Undo commit"),
-      run: () => act({ kind: "undoCommit", id: overview!.head! }),
+      run: () => sync.run(root, undoCommit, t("Working…")),
     });
   const step = sync.describe(status, overview);
   const StepIcon = stepIcons[step.step];
@@ -345,7 +360,7 @@ export default function GitRepository({
           label: t("Undo last commit…"),
           description: t("Keeps its changes in your files."),
           disabled: busy,
-          run: undoCommit,
+          run: askUndoCommit,
         },
       null,
       !isHead && {
@@ -393,95 +408,124 @@ export default function GitRepository({
     ]);
   };
 
-  const tracking =
-    status.upstream === undefined
-      ? ""
-      : status.detached
-        ? t("Not on a branch")
-        : !status.upstream
-          ? t("Only on this computer")
-          : !status.ahead && !status.behind
-            ? t("Up to date with {upstream}", { upstream: status.upstream })
-            : [
-                status.ahead && t("{count} to push", { count: status.ahead }),
-                status.behind && t("{count} to pull", { count: status.behind }),
-              ]
-                .filter(Boolean)
-                .join(" · ");
+  const { upstream, ahead, behind, detached } = status;
+  const distance = [
+    ahead && t("{count} to push", { count: ahead }),
+    behind && t("{count} to pull", { count: behind }),
+  ].filter(Boolean);
+  // One short fact beside the button; the tooltip has the whole sentence.
+  const [tracking, trackingDetail] =
+    upstream === undefined
+      ? []
+      : detached
+        ? [t("Not on a branch")]
+        : !upstream
+          ? [t("local only"), t("Only on this computer")]
+          : distance.length
+            ? [distance[0], distance.join(" · ")]
+            : [t("Up to date"), t("Up to date with {upstream}", { upstream })];
   const operationTitle = {
     merge: t("Merging"),
     rebase: t("Rebasing"),
     "cherry-pick": t("Copying a commit"),
     revert: t("Reverting a commit"),
   };
-  const hint = error && gitErrorHint(error);
-  return (
-    <div className="source-repository-control">
-      <div className="git-head">
-        <button
-          type="button"
-          className="git-branch"
-          title={managed ? t("Switch or create a branch") : status.branch}
-          disabled={!managed}
-          onClick={() => openPage("branches")}
-        >
-          <GitBranch size={15} aria-hidden="true" />
-          <span className="git-branch-text">
-            <span className="git-branch-name">{status.branch}</span>
-            {tracking && <span className="git-branch-state">{tracking}</span>}
-          </span>
-          {managed && <ChevronsUpDown size={13} aria-hidden="true" />}
-        </button>
-        <div className="git-sync">
-          {backend.supports("gitNetwork") && (
-            <div className="git-split-button">
-              <button
-                type="button"
-                className={`button${["pull", "push", "publish"].includes(step.step) ? " git-sync-due" : ""}`}
-                title={step.title}
-                disabled={busy || (step.step === "publish" && !overview)}
-                onClick={runStep}
-              >
-                <StepIcon size={14} aria-hidden="true" />
-                <span>{step.label}</span>
-              </button>
-              <button
-                type="button"
-                className="button"
-                title={t("Git remote actions")}
-                aria-label={t("Git remote actions")}
-                aria-haspopup="menu"
-                aria-expanded={menu.isOpen}
-                disabled={busy}
-                onClick={(event) =>
-                  menu.open(
-                    event,
-                    t("Git remote actions"),
-                    syncActions(event.currentTarget),
-                  )
-                }
-              >
-                <ChevronDown size={13} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          <IconButton
-            title={t("Refresh source control")}
-            disabled={busy}
-            onClick={() => {
-              handlers.onRefresh();
-              state.update(root, { historyRevision: historyRevision + 1 });
-            }}
+  const bar = (
+    <div className="git-bar">
+      <button
+        type="button"
+        className="git-branch"
+        title={[
+          managed && t("Switch or create a branch"),
+          [status.branch, trackingDetail ?? tracking]
+            .filter(Boolean)
+            .join(" · "),
+        ]
+          .filter(Boolean)
+          .join("\n")}
+        disabled={!managed}
+        onClick={() => openPage("branches")}
+      >
+        <GitBranch size={14} aria-hidden="true" />
+        <span className="git-branch-text">
+          <span className="git-branch-name">{status.branch}</span>
+          <span className="git-branch-state">{remoteStatus || tracking}</span>
+        </span>
+      </button>
+      {backend.supports("gitNetwork") && (
+        <div className="git-split-button">
+          <button
+            type="button"
+            className={`button${step.step === "fetch" ? "" : " git-sync-due"}`}
+            title={step.title}
+            aria-label={step.count ? step.title : undefined}
+            disabled={busy || (step.step === "publish" && !overview)}
+            onClick={runStep}
           >
-            <RefreshCw size={14} />
-          </IconButton>
-        </div>
-      </div>
-      {remoteStatus && (
-        <div className="git-remote-status" role="status">
-          {remoteStatus}
+            <StepIcon size={13} aria-hidden="true" />
+            <span>{step.label}</span>
+            {step.count && <span className="git-count">{step.count}</span>}
+          </button>
+          <button
+            type="button"
+            className="button"
+            title={t("Git remote actions")}
+            aria-label={t("Git remote actions")}
+            aria-haspopup="menu"
+            aria-expanded={menu.isOpen}
+            disabled={busy}
+            onClick={(event) =>
+              menu.open(
+                event,
+                t("Git remote actions"),
+                syncActions(event.currentTarget),
+              )
+            }
+          >
+            <ChevronDown size={13} aria-hidden="true" />
+          </button>
         </div>
       )}
+    </div>
+  );
+  const hint = error && gitErrorHint(error);
+  return (
+    <div className="source-repository-control" onPointerEnter={reload}>
+      <div
+        className="source-pages"
+        role="tablist"
+        aria-label={t("Source control pages")}
+      >
+        {shownPages.map(({ id: name, label }, index) => (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            id={`${id}-page-${name}`}
+            aria-controls={`${id}-panel`}
+            aria-selected={page === name}
+            tabIndex={page === name ? 0 : -1}
+            onClick={() => setPage(name)}
+            onKeyDown={(event) => {
+              const last = shownPages.length - 1;
+              const next = {
+                ArrowLeft: index ? index - 1 : last,
+                ArrowRight: index < last ? index + 1 : 0,
+                Home: 0,
+                End: last,
+              }[event.key];
+              if (next === undefined) return;
+              event.preventDefault();
+              openPage(shownPages[next].id);
+            }}
+          >
+            {t(label)}
+            {name === "changes" && status.changes.length > 0 && (
+              <span className="count-badge">{status.changes.length}</span>
+            )}
+          </button>
+        ))}
+      </div>
       {status.operation && managed && (
         <div className="git-notice" data-tone="warning" role="status">
           <GitMerge size={15} aria-hidden="true" />
@@ -594,41 +638,6 @@ export default function GitRepository({
         </div>
       )}
       <div
-        className="source-pages"
-        role="tablist"
-        aria-label={t("Source control pages")}
-      >
-        {shownPages.map(({ id: name, label }, index) => (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            id={`${id}-page-${name}`}
-            aria-controls={`${id}-panel`}
-            aria-selected={page === name}
-            tabIndex={page === name ? 0 : -1}
-            onClick={() => setPage(name)}
-            onKeyDown={(event) => {
-              const last = shownPages.length - 1;
-              const next = {
-                ArrowLeft: index ? index - 1 : last,
-                ArrowRight: index < last ? index + 1 : 0,
-                Home: 0,
-                End: last,
-              }[event.key];
-              if (next === undefined) return;
-              event.preventDefault();
-              openPage(shownPages[next].id);
-            }}
-          >
-            {t(label)}
-            {name === "changes" && status.changes.length > 0 && (
-              <span className="count-badge">{status.changes.length}</span>
-            )}
-          </button>
-        ))}
-      </div>
-      <div
         className="source-page"
         role="tabpanel"
         id={`${id}-panel`}
@@ -680,7 +689,9 @@ export default function GitRepository({
             act={act}
             perform={perform}
             onPrompt={setPrompt}
-            onUndoCommit={undoCommit}
+            onUndoCommit={() =>
+              void sync.perform(root, undoCommit, t("Working…"))
+            }
             onRefresh={handlers.onRefresh}
             onAction={handlers.onAction}
             onDiff={onDiff}
@@ -688,9 +699,15 @@ export default function GitRepository({
             onOpenFile={onOpenFile}
             onDiscard={onDiscard}
             onError={onError}
-          />
+          >
+            {bar}
+          </GitChanges>
         )}
       </div>
+      {page !== "changes" && bar}
+      <span className="workspace-visually-hidden" role="status">
+        {remoteStatus}
+      </span>
       {menu.view}
       {prompt && (
         <GitDialog prompt={prompt} onClose={() => setPrompt(undefined)} />

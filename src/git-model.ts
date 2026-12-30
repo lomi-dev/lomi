@@ -48,15 +48,46 @@ const isConflict = ({ index, worktree }: GitChange) =>
   worktree === "U" ||
   (index === worktree && ["A", "D"].includes(index));
 
+export const isStaged = ({ index }: GitChange) =>
+  ![" ", "?", "!"].includes(index);
+export const isUnstaged = ({ worktree }: GitChange) =>
+  ![" ", "!"].includes(worktree);
+
 export function splitChanges(changes: GitChange[]) {
-  const conflicts = changes.filter(isConflict);
-  const rest = changes.filter((change) => !isConflict(change));
+  const files = new Map<string, GitChange>();
+  // Git lists a path twice when it left the index but its file stayed on disk.
+  for (const change of changes) {
+    const other = files.get(change.path);
+    files.set(
+      change.path,
+      other ? { ...other, worktree: change.worktree } : change,
+    );
+  }
+  // Git moves a new file up once it is staged; a ticked row must stay put.
+  const all = [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
+  const rest = all.filter((change) => !isConflict(change));
   return {
-    conflicts,
-    staged: rest.filter((change) => ![" ", "?", "!"].includes(change.index)),
-    unstaged: rest.filter((change) => ![" ", "!"].includes(change.worktree)),
+    conflicts: all.filter(isConflict),
+    files: rest,
+    staged: rest.filter(isStaged),
+    unstaged: rest.filter(isUnstaged),
   };
 }
+
+/** The native command only discards new files and edits of tracked ones. */
+export const canDiscard = ({ index, worktree, path }: GitChange) =>
+  // Git reports an untracked nested repository as `folder/`, history included.
+  !path.endsWith("/") && (index === "?" || ["M", "D", "T"].includes(worktree));
+
+/** Whether the last commit can be taken back without touching shared history. */
+export const canUndoCommit = (status: GitStatus, overview?: GitOverview) =>
+  overview?.headParents.length === 1 &&
+  !status.operation &&
+  !status.detached &&
+  (!status.upstream || !!status.ahead) &&
+  ![...overview.branches, ...overview.remoteBranches, ...overview.tags].some(
+    (ref) => ref.id === overview.head && !("current" in ref && ref.current),
+  );
 
 /** Splits `origin/feature/x` at the longest configured remote name. */
 export function splitRemoteBranch(name: string, overview: GitOverview) {

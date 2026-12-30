@@ -4,6 +4,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api, errorMessage } from "./api";
 import type { GitChange, GitCommitSummary } from "./api";
 import ContextMenu from "./ContextMenu";
+import { canDiscard, isStaged, isUnstaged } from "./git-model";
 import GitHistory from "./GitHistory";
 import { Modal } from "./ui";
 import { useT } from "./i18n";
@@ -109,7 +110,7 @@ export function useGitFileActions(props: {
                 disabled,
                 run: () => props.working!.onStage(change, !file.staged),
               },
-              ...(!file.staged && backend.supports("gitDiscard")
+              ...(canDiscard(change) && backend.supports("gitDiscard")
                 ? [
                     {
                       label: t("Discard changes…"),
@@ -119,17 +120,6 @@ export function useGitFileActions(props: {
                     },
                   ]
                 : []),
-              null,
-              {
-                label: t("Unstaged changes"),
-                disabled: [" ", "!"].includes(change.worktree),
-                run: () => props.onDiff(file.path, false),
-              },
-              {
-                label: t("Staged changes"),
-                disabled: [" ", "?", "!"].includes(change.index),
-                run: () => props.onDiff(file.path, true),
-              },
               null,
             ]
           : []),
@@ -160,10 +150,23 @@ export function useGitFileActions(props: {
             ]
           : []),
         null,
-        {
-          label: t("Open diff"),
-          run: () => props.onDiff(file.path, !!file.staged),
-        },
+        ...(change && isStaged(change) && isUnstaged(change)
+          ? [
+              {
+                label: t("Unstaged changes"),
+                run: () => props.onDiff(file.path, false),
+              },
+              {
+                label: t("Staged changes"),
+                run: () => props.onDiff(file.path, true),
+              },
+            ]
+          : [
+              {
+                label: t("Open diff"),
+                run: () => props.onDiff(file.path, !!file.staged),
+              },
+            ]),
         {
           label: change ? t("View file") : t("View working file"),
           disabled: file.deleted || file.path.endsWith("/"),
