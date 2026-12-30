@@ -238,7 +238,7 @@ fn agent_plan_values(
         validate(stored).map_err(|_| ErrorCode::UnsupportedCapability)?;
         let mut data = json!({
             "appearance": stored["appearance"], "behavior": stored["behavior"],
-            "windowsShell": stored.get("windowsShell").cloned().unwrap_or(json!("powershell")),
+            "windowsShell": stored.get("windowsShell").cloned().unwrap_or(json!("cmd")),
             "agentNotifications": stored.get("agentNotifications").cloned().unwrap_or(json!(true)),
             "alwaysShowTitles": stored.get("alwaysShowTitles").cloned().unwrap_or(json!(false))
         });

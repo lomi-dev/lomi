@@ -116,7 +116,7 @@ fn kind(program: &str) -> String {
 
 pub fn discover() -> Vec<Profile> {
     let default = if cfg!(windows) {
-        "pwsh".into()
+        "cmd".into()
     } else {
         env::var("SHELL").unwrap_or_else(|_| {
             if cfg!(target_os = "macos") {

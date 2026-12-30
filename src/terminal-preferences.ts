@@ -37,7 +37,7 @@ export interface TerminalPreferences {
 export const defaultTerminalPreferences: TerminalPreferences = {
   appearance: {},
   behavior: { ...terminalBehaviorDefaults },
-  windowsShell: "powershell",
+  windowsShell: "cmd",
   agentNotifications: true,
   alwaysShowTitles: false,
 };
@@ -158,7 +158,8 @@ export function restoreTerminalPreferences(
     return {
       appearance: structuredClone(appearance),
       behavior: { ...behavior } as TerminalPreferences["behavior"],
-      windowsShell: data.windowsShell ?? "powershell",
+      windowsShell:
+        data.windowsShell ?? defaultTerminalPreferences.windowsShell,
       agentNotifications: data.agentNotifications ?? true,
       alwaysShowTitles: data.alwaysShowTitles ?? false,
     };

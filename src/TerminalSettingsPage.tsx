@@ -727,12 +727,13 @@ export default function TerminalSettingsPage() {
               })
             }
             reset={
-              preferences.value.windowsShell === "powershell"
+              preferences.value.windowsShell ===
+              defaultTerminalPreferences.windowsShell
                 ? undefined
                 : () =>
                     void persist({
                       ...preferences.value,
-                      windowsShell: "powershell",
+                      windowsShell: defaultTerminalPreferences.windowsShell,
                     })
             }
           />
