@@ -5,6 +5,8 @@ use crate::{files::main_window, terminal::Terminals};
 use lomi_cli_usage::process::process_environment;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use lomi_cli_usage::process::process_in_group;
+#[cfg(windows)]
+pub use lomi_cli_usage::process::process_in_tree;
 pub use lomi_cli_usage::process::TitleProcess;
 use lomi_cli_usage::process::LIMIT;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

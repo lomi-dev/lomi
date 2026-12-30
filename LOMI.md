@@ -501,6 +501,9 @@ or acronym.
   Keep Claude usage cached for three minutes, never retry sooner than the
   backoff, and keep `cliUsageStaleAfterMs` (and `STALE_MS` in `remote-web`)
   above that cache time.
+- Windows has no foreground process group, so a terminal's CLI is the first
+  known agent in the process tree below its shell. CLIs inside WSL and
+  Antigravity usage are not covered there.
 - On macOS, passive CLI credential reads keep Keychain interaction disabled.
   Claude Code rewrites its item through `/usr/bin/security`, which resets the
   item's access list to that tool; when the silent native read is denied, read

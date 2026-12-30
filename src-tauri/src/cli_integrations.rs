@@ -116,16 +116,21 @@ pub async fn inspect_cli_integrations(
         let dismissed = state.0.lock().map_err(|error| error.to_string())?.clone();
         let _guard = config.0.lock().map_err(|error| error.to_string())?;
         terminals.check_title_process(&id, process)?;
-        let features = inspect_features(
-            process.cli,
-            cli_titles::configuration(process),
-            (crate::agent_control::supported_host() && cli_mcp::supported(process.cli))
-                .then(|| cli_titles::mcp_configuration(process)),
-            cli_mcp::registration(&app, false),
-        )
-        .into_iter()
-        .filter(|feature| !dismissed.contains(&(process.cli, feature.feature)))
-        .collect();
+        // Setup cannot locate configuration elsewhere, so offer nothing rather than errors.
+        let features = if cfg!(any(target_os = "linux", target_os = "macos")) {
+            inspect_features(
+                process.cli,
+                cli_titles::configuration(process),
+                (crate::agent_control::supported_host() && cli_mcp::supported(process.cli))
+                    .then(|| cli_titles::mcp_configuration(process)),
+                cli_mcp::registration(&app, false),
+            )
+            .into_iter()
+            .filter(|feature| !dismissed.contains(&(process.cli, feature.feature)))
+            .collect()
+        } else {
+            Vec::new()
+        };
         Ok(CliStatus {
             cli: process.cli,
             features,

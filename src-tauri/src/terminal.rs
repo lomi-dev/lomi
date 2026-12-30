@@ -195,6 +195,10 @@ impl Session {
             let group = self.foreground_group()?;
             return crate::cli_titles::process_in_group(group);
         }
+        #[cfg(windows)]
+        if self.profile.distro.is_none() {
+            return crate::cli_titles::process_in_tree(self.pid?);
+        }
         None
     }
 
@@ -436,7 +440,7 @@ impl Terminals {
 
     /// OSC 9/777 signals count only while a known agent CLI owns the terminal's
     /// foreground; any other program output is untrusted (Audit 2026-12: D2-5).
-    /// Where process detection is unavailable (Windows, WSL) they stay accepted.
+    /// Windows (no foreground process group) and WSL terminals stay accepted.
     pub(crate) fn may_signal_agent(&self, id: Option<&str>) -> bool {
         let Some(session) = id.and_then(|id| self.get(id).ok()) else {
             return false;
@@ -1334,6 +1338,9 @@ impl Session {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             context.foreground_program = self.foreground_program();
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        {
             context.title_cli = self.title_process();
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
