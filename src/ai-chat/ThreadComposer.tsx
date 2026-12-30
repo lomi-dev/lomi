@@ -528,8 +528,6 @@ export default function ThreadComposer({
       >
         <Paperclip size={16} />
       </IconButton>
-      {picker}
-      {effort}
       {permissions}
     </>
   );
@@ -631,6 +629,8 @@ export default function ThreadComposer({
         <div className="thread-composer-bar">
           {lead}
           <span className="thread-composer-spacer" />
+          {picker}
+          {effort}
           {running ? (
             <>
               <IconButton

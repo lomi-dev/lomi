@@ -132,7 +132,7 @@ function useModelGroups(entries: readonly ProviderEntry[], open: boolean) {
 }
 
 /** "Opus" over "opus" says the same thing twice. */
-const plainName = (name: string) => name.toLowerCase().replace(/[\s_-]+/g, "");
+const plainName = (name: string) => name.toLowerCase().replace(/[\s._-]+/g, "");
 const namesDiffer = ({ id, label }: ModelOption) =>
   plainName(label) !== plainName(id);
 

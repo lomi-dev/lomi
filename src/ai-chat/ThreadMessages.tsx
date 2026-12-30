@@ -1190,7 +1190,10 @@ function ErrorNotice({
       )}
       {typed && (
         <details className="thread-notice-details">
-          <summary>{t("Error details")}</summary>
+          <summary>
+            <ChevronRight size={14} aria-hidden="true" />
+            {t("Error details")}
+          </summary>
           <pre>{raw}</pre>
         </details>
       )}

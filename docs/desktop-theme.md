@@ -20,6 +20,13 @@ quiet navigation chrome and one raised content surface.
 - The project switcher is as wide as the project name and the tabs follow it. A
   long name is cut where the left sidebar ends. The active tab is a plain fill
   without an outline. Tabs size to their title up to `--tab-max-width`.
+- The AI chat shows depth with fills, not outlines: code, tool output, changed
+  files, approvals and queued messages sit one step above the pane
+  (`--thread-raised`), the message field one step above them
+  (`--thread-field`). The focused field gets a lighter fill and a deeper shadow
+  (in light mode only the shadow), never a highlighted outline; its caret has
+  the primary color. Attachments and permissions are at the left end of the
+  field, the model, effort and Send at the right.
 - Panels stay close to their content: file and diff headings are one 26 px row,
   Save appears only when there is something to save, and a chat tab has no
   heading (History and New chat float in its corner). A chat in a split keeps

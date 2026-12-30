@@ -3,7 +3,23 @@
   flex: 1 1 auto;
   width: 100%;
   --thread-accent: var(--color-primary);
-  --thread-line: color-mix(in srgb, var(--color-outline) 55%, transparent);
+  /* Depth comes from fills, not outlines: cards sit one step above the pane,
+     the message field one step above the cards. */
+  --thread-raised: var(--color-surface-container);
+  --thread-field: color-mix(
+    in srgb,
+    var(--color-surface-container-high) 45%,
+    var(--color-surface-container)
+  );
+  --thread-field-active: var(--color-surface-container-high);
+  --thread-field-edge: color-mix(
+    in srgb,
+    var(--color-surface-text) 5%,
+    transparent
+  );
+  --thread-field-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.5);
+  --thread-field-shadow-active: 0 12px 32px -8px rgb(0 0 0 / 0.7);
+  --thread-line: color-mix(in srgb, var(--color-surface-text) 8%, transparent);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -15,6 +31,19 @@
   line-height: 1.6;
   /* Queried by the composer and the history menu, which adapt to split panes. */
   container: thread / inline-size;
+}
+/* On white, the field is lifted by its shadow instead of a lighter fill. */
+:root[data-appearance="light"] .thread-pane {
+  --thread-raised: color-mix(
+    in srgb,
+    var(--color-surface-container) 55%,
+    var(--color-surface)
+  );
+  --thread-field: var(--color-surface);
+  --thread-field-active: var(--color-surface);
+  --thread-field-edge: var(--color-outline);
+  --thread-field-shadow: 0 2px 8px -2px rgb(24 24 28 / 0.1);
+  --thread-field-shadow-active: 0 8px 28px -6px rgb(24 24 28 / 0.18);
 }
 .thread-header {
   display: flex;
@@ -137,7 +166,7 @@
 .thread-column,
 .thread-dock {
   width: 100%;
-  max-width: 760px;
+  max-width: 736px;
   margin: 0 auto;
   padding-inline: var(--space-16);
   box-sizing: border-box;
@@ -177,14 +206,18 @@
 }
 .thread-main[data-fresh] > .thread-empty {
   flex: none;
-  padding: var(--space-32) var(--space-16) var(--space-20);
+  padding: var(--space-32) var(--space-16) var(--space-24);
+}
+.thread-main[data-fresh] .ProseMirror {
+  min-height: calc(2lh + var(--space-8));
 }
 .thread-recent {
   box-sizing: border-box;
   flex-shrink: 0;
-  max-width: 760px;
+  max-width: 736px;
   margin: 0 auto;
-  padding: 0 var(--space-16);
+  /* Lines the rows up with the text in the message field. */
+  padding: 0 26px;
 }
 .thread-empty p {
   margin: 0;
@@ -304,29 +337,22 @@
   overflow-x: auto;
 }
 .thread-table table {
-  /* The frame is on the table: a fitted wrapper rounds down and scrolls. */
-  border: 1px solid var(--color-outline);
-  border-radius: 10px;
   border-spacing: 0;
   font-size: var(--font-size-13);
 }
 .thread-table :is(th, td) {
-  padding: var(--space-7) var(--space-14);
+  padding: var(--space-7) var(--space-28) var(--space-7) 0;
   text-align: left;
   vertical-align: top;
 }
+.thread-table :is(th, td):last-child {
+  padding-right: 0;
+}
 .thread-table th {
-  background: var(--color-surface-container);
-  color: var(--color-surface-variant-text);
+  color: var(--color-muted-text);
   font-size: var(--font-size-12);
   font-weight: 500;
   white-space: nowrap;
-}
-.thread-table th:first-child {
-  border-top-left-radius: 9px;
-}
-.thread-table th:last-child {
-  border-top-right-radius: 9px;
 }
 .thread-table td {
   border-top: 1px solid var(--thread-line);
@@ -334,16 +360,15 @@
 .thread-prose :not(pre) > code {
   padding: 1px 5px;
   border-radius: 6px;
-  background: var(--color-surface-container);
+  background: var(--color-surface-container-high);
   font-family: var(--font-family-mono);
   font-size: 0.9em;
 }
 .thread-code {
   margin: 0 0 var(--space-12);
   overflow: hidden;
-  border: 1px solid var(--color-outline);
   border-radius: 12px;
-  background: var(--color-background);
+  background: var(--thread-raised);
 }
 .thread-code-header {
   display: flex;
@@ -360,6 +385,13 @@
   font-family: var(--font-family-mono);
   font-size: 12.5px;
   line-height: 1.6;
+}
+/* The scrollbar shows on demand and stays clear of the rounded corners. */
+.thread-code pre::-webkit-scrollbar-track {
+  margin-inline: 12px;
+}
+.thread-code:not(:hover) pre::-webkit-scrollbar-thumb {
+  background: transparent;
 }
 .thread-code-copy,
 .thread-link {
@@ -389,20 +421,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-6) var(--space-8);
-  padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--color-outline);
+  padding: var(--space-10) var(--space-10) var(--space-10) var(--space-14);
   border-radius: 12px;
-  background: var(--color-surface-container);
+  background: var(--thread-raised);
   color: var(--color-surface-variant-text);
   font-size: var(--font-size-13);
 }
 .thread-notice[role="alert"] {
-  border-color: color-mix(
-    in srgb,
-    var(--color-error) 30%,
-    var(--color-outline)
-  );
-  background: color-mix(in srgb, var(--color-error) 6%, transparent);
+  background: color-mix(in srgb, var(--color-error) 10%, transparent);
   color: var(--color-surface-text);
 }
 .thread-notice > svg {
@@ -414,32 +440,39 @@
 }
 /* What to do about it reads as a button, not as more text. */
 .thread-notice > .thread-link {
-  min-height: 26px;
+  min-height: 28px;
   padding: 0 var(--space-10);
-  border: 1px solid var(--color-outline);
   border-radius: var(--radius-control);
-  background: var(--color-surface-container-high);
+  background: color-mix(in srgb, var(--color-surface-text) 8%, transparent);
   color: var(--color-surface-text);
   font-size: var(--font-size-12);
+}
+.thread-notice > .thread-link:hover {
+  background: color-mix(in srgb, var(--color-surface-text) 14%, transparent);
 }
 
 .thread-composer {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-  padding: var(--space-12) var(--space-10) var(--space-10);
-  border: 1px solid var(--color-outline);
-  border-radius: 18px;
-  background: color-mix(
-    in srgb,
-    var(--color-surface-container) 50%,
-    var(--color-surface)
-  );
-  transition: border-color 140ms ease-out;
+  gap: var(--space-6);
+  padding: var(--space-8);
+  border-radius: 22px;
+  background: var(--thread-field);
+  box-shadow:
+    inset 0 0 0 1px var(--thread-field-edge),
+    var(--thread-field-shadow);
+  transition:
+    background-color 160ms ease-out,
+    box-shadow 160ms ease-out;
 }
+/* The field has the focus almost all the time, so it lifts instead of
+   getting a highlighted outline; the caret carries the accent. */
 .thread-composer:focus-within {
-  border-color: color-mix(in srgb, var(--color-muted-text) 45%, transparent);
+  background: var(--thread-field-active);
+  box-shadow:
+    inset 0 0 0 1px var(--thread-field-edge),
+    var(--thread-field-shadow-active);
 }
 .thread-mentions {
   position: absolute;
@@ -483,9 +516,7 @@
   padding: var(--space-6) var(--space-8) var(--space-2);
   color: var(--color-muted-text);
   font-size: var(--font-size-11);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 500;
 }
 .thread-mention-name {
   flex: none;
@@ -539,6 +570,7 @@
   color: var(--color-muted-text);
 }
 .thread-composer-bar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -558,10 +590,10 @@
 .thread-send {
   display: inline-grid;
   flex: none;
-  margin-left: auto;
+  margin-left: var(--space-4);
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -582,6 +614,7 @@
   transform: scale(0.94);
 }
 .thread-send:disabled {
+  opacity: 1;
   background: var(--color-surface-container-highest);
   color: var(--color-muted-text);
   cursor: default;
@@ -612,13 +645,21 @@
 }
 .thread-picker-trigger:hover:not(:disabled),
 .thread-picker-trigger[aria-expanded="true"] {
-  background: var(--color-surface-container-high);
+  background: var(--color-surface-container-highest);
   color: var(--color-surface-text);
 }
 .thread-picker-trigger > svg:last-child,
 .thread-effort .select-trigger > svg {
   width: 11px;
   opacity: 0.6;
+}
+/* While the agent works these only tell what it runs with. */
+:is(.thread-picker-trigger, .thread-effort .select-trigger):disabled {
+  opacity: 0.65;
+}
+:is(.thread-picker-trigger, .thread-effort .select-trigger):disabled
+  > svg:last-child {
+  visibility: hidden;
 }
 .thread-picker-trigger .cli-agent-icon {
   flex: 0 0 16px;
@@ -652,6 +693,15 @@
 }
 .thread-picker-menu.has-providers {
   width: min(460px, calc(100vw - 16px));
+}
+/* In the message field it hangs from the whole bar, so it stays in the pane. */
+.thread-composer-bar > .thread-picker {
+  position: static;
+}
+.thread-composer-bar .thread-picker-menu {
+  right: 0;
+  left: auto;
+  max-width: 100%;
 }
 /* Fixed height from the longest list, capped, so picking
    another provider swaps the list without moving the menu. */
@@ -905,9 +955,8 @@
   gap: var(--space-8);
   max-width: 240px;
   padding: 3px var(--space-6, 6px) 3px 3px;
-  border: 1px solid var(--thread-line);
   border-radius: 10px;
-  background: var(--color-surface);
+  background: var(--color-surface-container-highest);
   font-size: var(--font-size-12, 12px);
 }
 .thread-chip-thumb {
@@ -981,11 +1030,11 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
+  gap: 2px;
 }
+/* A new question starts a new part of the chat; its answer stays close. */
 .thread-msg-assistant + .thread-msg-user {
-  margin-top: var(--space-20);
+  margin-top: var(--space-28);
 }
 .thread-message-attachments {
   display: flex;
@@ -1043,7 +1092,11 @@
   pointer-events: none;
 }
 .thread-effort:has(> .select-trigger:disabled) > .thread-effort-icon {
-  opacity: var(--opacity-disabled);
+  opacity: 0.65;
+}
+/* Wider than its button, so no label breaks into two lines. */
+.thread-effort > .select-menu {
+  min-width: 156px;
 }
 .thread-effort .select-trigger {
   min-height: 30px;
@@ -1057,7 +1110,7 @@
 }
 .thread-effort .select-trigger:hover:not(:disabled),
 .thread-effort .select-trigger[aria-expanded="true"] {
-  background: var(--color-surface-container-high);
+  background: var(--color-surface-container-highest);
   color: var(--color-surface-text);
 }
 /* Commands run without asking: keep that visible. */
@@ -1277,9 +1330,8 @@ button.thread-activity-row:hover .thread-step-target {
   margin: 0;
   padding: var(--space-8) var(--space-12);
   overflow: auto;
-  border: 1px solid var(--color-outline);
   border-radius: 10px;
-  background: var(--color-background);
+  background: var(--thread-raised);
   color: var(--color-surface-variant-text);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-12);
@@ -1338,8 +1390,8 @@ button.thread-activity-row:hover .thread-step-target {
 }
 .thread-turn-changes {
   overflow: hidden;
-  border: 1px solid var(--color-outline);
   border-radius: 12px;
+  background: var(--thread-raised);
   font-size: var(--font-size-13);
 }
 .thread-turn-changes > :is(.thread-notice, .thread-undo-result) {
@@ -1386,7 +1438,7 @@ button.thread-activity-row:hover .thread-step-target {
   text-align: left;
 }
 .thread-turn-file:hover {
-  background: var(--color-surface-container);
+  background: color-mix(in srgb, var(--color-surface-text) 5%, transparent);
 }
 .thread-turn-file > svg {
   flex-shrink: 0;
@@ -1401,6 +1453,7 @@ button.thread-activity-row:hover .thread-step-target {
 .thread-turn-files {
   margin: 0;
   padding: 0;
+  padding-block: var(--space-4);
   border-top: 1px solid var(--thread-line);
   list-style: none;
 }
@@ -1449,8 +1502,9 @@ button.thread-activity-row:hover .thread-step-target {
 /* Part of the card: its rows run edge to edge. */
 .thread-turn-diff pre {
   max-height: 360px;
-  border-width: 1px 0;
+  border-block: 1px solid var(--thread-line);
   border-radius: 0;
+  background: transparent;
 }
 /* A grid column grows to the widest row, so row tints span the scroll width. */
 .thread-turn-diff pre {
@@ -1506,8 +1560,8 @@ button.thread-activity-row:hover .thread-step-target {
 .thread-approval {
   margin-top: var(--space-6);
   overflow: hidden;
-  border: 1px solid var(--color-outline);
   border-radius: 12px;
+  background: var(--thread-raised);
 }
 .thread-approval-target {
   display: flex;
@@ -1523,7 +1577,6 @@ button.thread-activity-row:hover .thread-step-target {
 }
 .thread-approval :is(.thread-activity-detail, .thread-diff pre) {
   margin: 0;
-  border: 0;
   border-radius: 0;
   background: transparent;
 }
@@ -1573,8 +1626,8 @@ button.thread-activity-row:hover .thread-step-target {
 
 /* Waiting messages sit in one quiet list right above the message field. */
 .thread-queue {
-  border: 1px solid var(--color-outline);
-  border-radius: 12px;
+  border-radius: 14px;
+  background: var(--thread-raised);
   color: var(--color-surface-variant-text);
   font-size: var(--font-size-13);
 }
@@ -1634,7 +1687,18 @@ button.thread-activity-row:hover .thread-step-target {
   color: var(--color-muted-text);
 }
 .thread-notice-details summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: fit-content;
   cursor: pointer;
+  font-size: var(--font-size-12);
+}
+.thread-notice-details[open] summary > svg {
+  transform: rotate(90deg);
+}
+.thread-notice-details summary:hover {
+  color: var(--color-surface-text);
 }
 .thread-notice-details summary:focus-visible,
 .thread-link:focus-visible,
@@ -1696,7 +1760,7 @@ button.thread-activity-row:hover .thread-step-target {
   gap: var(--space-4);
   min-width: 0;
   /* Room between the last option and the Decline/Submit bar. */
-  padding: var(--space-4) var(--space-4) var(--space-12);
+  padding: var(--space-8) var(--space-10) var(--space-12);
 }
 .thread-question-step {
   padding-left: var(--space-4);
@@ -1745,7 +1809,7 @@ button.thread-activity-row:hover .thread-step-target {
 .thread-question-option:hover,
 .thread-question-option:focus-visible,
 .thread-question-own:focus-within {
-  background: var(--color-surface-container-high);
+  background: color-mix(in srgb, var(--color-surface-text) 6%, transparent);
   outline: 0;
 }
 .thread-question-option[aria-checked="true"],
@@ -1759,8 +1823,8 @@ button.thread-activity-row:hover .thread-step-target {
   place-items: center;
   width: 20px;
   height: 20px;
-  border: 1px solid var(--color-outline);
   border-radius: 6px;
+  background: color-mix(in srgb, var(--color-surface-text) 8%, transparent);
   color: var(--color-muted-text);
   font-size: var(--font-size-11);
   font-variant-numeric: tabular-nums;
@@ -1769,13 +1833,12 @@ button.thread-activity-row:hover .thread-step-target {
 .thread-question-option:hover > .thread-question-key,
 .thread-question-option:focus-visible > .thread-question-key,
 .thread-question-own:focus-within > .thread-question-key {
-  border-color: color-mix(in srgb, var(--color-muted-text) 55%, transparent);
+  background: color-mix(in srgb, var(--color-surface-text) 14%, transparent);
   color: var(--color-surface-text);
 }
 /* Selected wins over the hover/focus look above. */
 .thread-question-option[aria-checked="true"] > .thread-question-key,
 .thread-question-own[data-on] > .thread-question-key {
-  border-color: var(--color-primary);
   background: var(--color-primary);
   color: var(--color-primary-text);
 }
@@ -1819,10 +1882,10 @@ button.thread-activity-row:hover .thread-step-target {
   align-items: center;
   justify-content: center;
   width: auto;
-  height: 30px;
-  padding: 0 var(--space-12);
+  height: 32px;
+  padding: 0 var(--space-14);
   border: 0;
-  border-radius: 15px;
+  border-radius: 16px;
   font: inherit;
   font-size: var(--font-size-12);
   font-weight: 600;
@@ -1836,12 +1899,12 @@ button.thread-activity-row:hover .thread-step-target {
   color: var(--color-muted-text);
 }
 .thread-decline:hover:not(:disabled) {
-  background: var(--color-surface-container-high);
+  background: var(--color-surface-container-highest);
   color: var(--color-surface-text);
 }
 .thread-submit:disabled {
   opacity: 1;
-  background: var(--color-surface-container-high);
+  background: var(--color-surface-container-highest);
   color: var(--color-muted-text);
   cursor: default;
 }
@@ -1869,11 +1932,13 @@ button.thread-activity-row:hover .thread-step-target {
 }
 
 .thread-composer .ProseMirror {
-  min-height: calc(1lh + var(--space-4));
+  min-height: calc(1lh + var(--space-8));
   max-height: 220px;
-  padding: var(--space-4) var(--space-4) 0;
+  /* Starts where the icon of the button below it does. */
+  padding: var(--space-8) var(--space-8) 0;
   overflow-y: auto;
   outline: 0;
+  caret-color: var(--thread-accent);
   box-sizing: border-box;
 }
 .thread-composer .ProseMirror p {
@@ -1896,7 +1961,7 @@ button.thread-activity-row:hover .thread-step-target {
   padding: 0 var(--space-6, 6px);
   border: 1px solid var(--thread-line);
   border-radius: 10px;
-  background: var(--color-surface);
+  background: var(--color-surface-container-highest);
   font-size: var(--font-size-12, 12px);
   vertical-align: baseline;
   overflow: hidden;
@@ -1967,7 +2032,7 @@ button.thread-activity-row:hover .thread-step-target {
   color: inherit;
 }
 
-@container thread (max-width: 440px) {
+@container thread (max-width: 520px) {
   .thread-effort .select-trigger > span {
     display: none;
   }
@@ -1976,6 +2041,15 @@ button.thread-activity-row:hover .thread-step-target {
   }
   .thread-picker-label {
     max-width: 90px;
+  }
+}
+/* Icons only: the bar stays one row with the queue and stop buttons. */
+@container thread (max-width: 400px) {
+  .thread-picker-label,
+  .thread-composer-bar
+    :is(.thread-picker-trigger, .select-trigger)
+    > svg:last-child {
+    display: none;
   }
 }
 @container thread (max-width: 300px) {
