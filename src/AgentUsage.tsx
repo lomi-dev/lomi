@@ -23,6 +23,7 @@ import {
   validRemainingPercent,
 } from "./agent-usage";
 import { subscribeChatUsage, withChatTargets } from "./chat-usage";
+import { cliUsageStaleAfterMs } from "./cli-activity";
 import { cliNames } from "./cli-agents";
 import type { CliAgent } from "./cli-agents";
 import type { TerminalContext } from "./terminal-runtime";
@@ -42,8 +43,6 @@ interface PendingRefresh {
   requested: boolean;
   force: boolean;
 }
-
-const staleAfterMs = 45_000;
 
 const currentTargets = (contexts: Record<string, TerminalContext>) =>
   withChatTargets(agentUsageTargets(contexts));
@@ -106,7 +105,7 @@ function isStale(
     entry.status !== "ready" ||
     entry.updatedAt === null ||
     !Number.isFinite(entry.updatedAt) ||
-    now - entry.updatedAt > staleAfterMs
+    now - entry.updatedAt > cliUsageStaleAfterMs
   );
 }
 
@@ -129,7 +128,7 @@ function entryStatus(
       const stale =
         entry.updatedAt === null ||
         !Number.isFinite(entry.updatedAt) ||
-        now - entry.updatedAt > staleAfterMs;
+        now - entry.updatedAt > cliUsageStaleAfterMs;
       return stale ? t("Out of date · showing saved values") : t("Current");
     }
     case "unauthenticated":

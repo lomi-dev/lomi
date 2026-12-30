@@ -16,7 +16,8 @@ export type TerminalProgramStatus =
 // Title and message are base64 of up to 192 and 2048 bytes.
 const maxTerminalProgramStatusLength = 4096;
 
-export const cliUsageStaleAfterMs = 45_000;
+// Above the 3 minutes Claude usage is cached for, plus one 15 s poll.
+export const cliUsageStaleAfterMs = 240_000;
 
 export function aggregateCliActivity(
   activities: Iterable<CliActivity | null | undefined>,

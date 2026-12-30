@@ -497,6 +497,10 @@ or acronym.
   15 s while visible, `workspace.read`): CLIs in its Host terminals, its running
   chat turns and its open chat panes, labelled with the Host name; Keychain
   access is never requested for a Host.
+- Anthropic rate-limits its usage endpoint and answers with `retry-after: 0`.
+  Keep Claude usage cached for three minutes, never retry sooner than the
+  backoff, and keep `cliUsageStaleAfterMs` (and `STALE_MS` in `remote-web`)
+  above that cache time.
 - On macOS, passive CLI credential reads keep Keychain interaction disabled.
   Claude Code rewrites its item through `/usr/bin/security`, which resets the
   item's access list to that tool; when the silent native read is denied, read
