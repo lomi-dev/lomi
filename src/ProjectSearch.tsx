@@ -7,10 +7,10 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  Ellipsis,
-  ListX,
+  Folder,
   RefreshCw,
   Regex,
+  Search,
   WholeWord,
   X,
 } from "./icons";
@@ -120,6 +120,11 @@ export default function ProjectSearch({
     group.push(match);
     groups.set(match.relative, group);
   }
+  const activeFilters = [
+    options.include.trim(),
+    options.exclude.trim(),
+    options.includeIgnored,
+  ].filter(Boolean).length;
   const allCollapsed = groups.size > 0 && collapsed.size === groups.size;
   const toggleGroup = (path: string) =>
     setCollapsed((previous) => {
@@ -132,44 +137,40 @@ export default function ProjectSearch({
   return (
     <div className="sidebar-panel project-search" hidden={hidden}>
       <header className="sidebar-heading">
-        <span>{t("SEARCH")}</span>
         <div>
-          <IconButton
-            title={t("Refresh search")}
-            disabled={!query || composing}
-            onClick={refresh}
-          >
-            <RefreshCw size={14} />
-          </IconButton>
-          <IconButton
-            title={t("Clear search results")}
-            disabled={!query}
-            onClick={() => {
-              setQuery("");
-              input.current?.focus();
-            }}
-          >
-            <ListX size={14} />
-          </IconButton>
-          <IconButton
-            title={
-              allCollapsed ? t("Expand all results") : t("Collapse all results")
-            }
-            disabled={!groups.size || busy}
-            onClick={() =>
-              setCollapsed(allCollapsed ? new Set() : new Set(groups.keys()))
-            }
-          >
-            {allCollapsed ? (
-              <ChevronsUpDown size={14} />
-            ) : (
-              <ChevronsDownUp size={14} />
-            )}
-          </IconButton>
           <IconButton title={t("Back to Explorer")} onClick={onClose}>
             <ArrowLeft size={14} />
           </IconButton>
+          <span>{t("Search")}</span>
         </div>
+        {query && (
+          <div>
+            <IconButton
+              title={
+                allCollapsed
+                  ? t("Expand all results")
+                  : t("Collapse all results")
+              }
+              disabled={!groups.size || busy}
+              onClick={() =>
+                setCollapsed(allCollapsed ? new Set() : new Set(groups.keys()))
+              }
+            >
+              {allCollapsed ? (
+                <ChevronsUpDown size={14} />
+              ) : (
+                <ChevronsDownUp size={14} />
+              )}
+            </IconButton>
+            <IconButton
+              title={t("Refresh search")}
+              disabled={composing}
+              onClick={refresh}
+            >
+              <RefreshCw size={14} />
+            </IconButton>
+          </div>
+        )}
       </header>
       <form
         className="project-search-form"
@@ -178,39 +179,65 @@ export default function ProjectSearch({
           if (!composing) refresh();
         }}
       >
-        <div className="project-search-input">
-          <input
-            ref={input}
-            aria-label={t("Search in files")}
-            title={t("Search saved file contents")}
-            placeholder={t("Search")}
-            value={query}
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(event) => setQuery(event.target.value)}
-            onCompositionStart={() => setComposing(true)}
-            onCompositionEnd={() => setComposing(false)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || composing) return;
-              if (
-                event.key === "ArrowDown" &&
-                !event.altKey &&
-                !event.ctrlKey &&
-                !event.metaKey &&
-                !event.shiftKey
-              ) {
-                const first =
-                  resultList.current?.querySelector<HTMLButtonElement>(
-                    "button:not(:disabled)",
-                  );
-                if (first) {
-                  event.preventDefault();
-                  first.focus();
+        <div className="project-search-field">
+          {relative && (
+            <div className="project-search-scope">
+              <Folder size={12} />
+              <span title={`${root}/${relative}`}>{relative}</span>
+              <IconButton
+                title={t("Search entire project")}
+                onClick={() => onScope("")}
+              >
+                <X size={12} />
+              </IconButton>
+            </div>
+          )}
+          <div className="project-search-input">
+            <Search size={14} />
+            <input
+              ref={input}
+              aria-label={t("Search in files")}
+              title={t("Search saved file contents")}
+              placeholder={t("Search")}
+              value={query}
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(event) => setQuery(event.target.value)}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={() => setComposing(false)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || composing) return;
+                if (
+                  event.key === "ArrowDown" &&
+                  !event.altKey &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.shiftKey
+                ) {
+                  const first =
+                    resultList.current?.querySelector<HTMLButtonElement>(
+                      "button:not(:disabled)",
+                    );
+                  if (first) {
+                    event.preventDefault();
+                    first.focus();
+                  }
                 }
-              }
-            }}
-          />
-          <div className="project-search-options">
+              }}
+            />
+            {query && (
+              <IconButton
+                title={t("Clear search")}
+                onClick={() => {
+                  setQuery("");
+                  input.current?.focus();
+                }}
+              >
+                <X size={14} />
+              </IconButton>
+            )}
+          </div>
+          <div className="project-search-bar">
             {(
               [
                 ["caseSensitive", t("Match case"), CaseSensitive],
@@ -227,74 +254,63 @@ export default function ProjectSearch({
                 <Icon size={16} />
               </IconButton>
             ))}
+            <button
+              type="button"
+              className="search-details-toggle"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen(!filtersOpen)}
+            >
+              <span>{t("Filters")}</span>
+              {activeFilters > 0 && <b>{activeFilters}</b>}
+              <ChevronDown size={12} />
+            </button>
           </div>
-        </div>
-        <div className="project-search-scope">
-          {relative && (
-            <>
-              <span title={`${root}/${relative}`}>{relative}</span>
-              <IconButton
-                title={t("Search entire project")}
-                onClick={() => onScope("")}
-              >
-                <X size={12} />
-              </IconButton>
-            </>
+          {filtersOpen && (
+            <div className="project-search-filters">
+              <label>
+                <span>{t("Include")}</span>
+                <input
+                  placeholder={t("e.g. *.ts, src/**")}
+                  title={t(
+                    "Comma-separated glob patterns, relative to the project. Use ./ to anchor a path.",
+                  )}
+                  value={options.include}
+                  spellCheck={false}
+                  onChange={(event) =>
+                    setOptions({ ...options, include: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                <span>{t("Exclude")}</span>
+                <input
+                  placeholder={t("e.g. dist, **/*.test.ts")}
+                  title={t(
+                    "Comma-separated glob patterns, relative to the project.",
+                  )}
+                  value={options.exclude}
+                  spellCheck={false}
+                  onChange={(event) =>
+                    setOptions({ ...options, exclude: event.target.value })
+                  }
+                />
+              </label>
+              <label className="git-check">
+                <input
+                  type="checkbox"
+                  checked={options.includeIgnored}
+                  onChange={(event) =>
+                    setOptions({
+                      ...options,
+                      includeIgnored: event.target.checked,
+                    })
+                  }
+                />
+                {t("Include ignored files")}
+              </label>
+            </div>
           )}
-          <IconButton
-            title={t("Toggle search details")}
-            aria-expanded={filtersOpen}
-            className={`icon-button search-details-toggle${options.include || options.exclude || options.includeIgnored ? " is-active" : ""}`}
-            onClick={() => setFiltersOpen(!filtersOpen)}
-          >
-            <Ellipsis size={16} />
-          </IconButton>
         </div>
-        {filtersOpen && (
-          <div className="project-search-filters">
-            <label>
-              {t("Files to include")}
-              <input
-                placeholder={t("e.g. *.ts, src/**")}
-                title={t(
-                  "Comma-separated glob patterns, relative to the project. Use ./ to anchor a path.",
-                )}
-                value={options.include}
-                spellCheck={false}
-                onChange={(event) =>
-                  setOptions({ ...options, include: event.target.value })
-                }
-              />
-            </label>
-            <label>
-              {t("Files to exclude")}
-              <input
-                placeholder={t("e.g. dist, **/*.test.ts")}
-                title={t(
-                  "Comma-separated glob patterns, relative to the project.",
-                )}
-                value={options.exclude}
-                spellCheck={false}
-                onChange={(event) =>
-                  setOptions({ ...options, exclude: event.target.value })
-                }
-              />
-            </label>
-            <label className="search-ignore-option">
-              <input
-                type="checkbox"
-                checked={options.includeIgnored}
-                onChange={(event) =>
-                  setOptions({
-                    ...options,
-                    includeIgnored: event.target.checked,
-                  })
-                }
-              />
-              {t("Include ignored files")}
-            </label>
-          </div>
-        )}
       </form>
       <div
         ref={resultList}
@@ -363,7 +379,7 @@ export default function ProjectSearch({
           }
         }}
       >
-        {(busy || (!!query && results?.matches.length === 0)) && (
+        {!!query && !groups.size && (busy || results) && (
           <p className="tree-message" role="status">
             {busy ? t("Searching…") : t("No results for “{query}”.", { query })}
           </p>
@@ -427,12 +443,16 @@ export default function ProjectSearch({
                     >
                       <span className="search-line-number">{match.line}</span>
                       <code>
-                        {match.previewStart > 0 && "…"}
-                        {match.preview.slice(0, start)}
+                        <span className="search-match-lead">
+                          <bdi dir="ltr">
+                            {match.previewStart > 0 && "…"}
+                            {match.preview.slice(0, start).trimStart()}
+                          </bdi>
+                        </span>
                         <mark>
                           {match.preview.slice(start, start + match.length)}
                         </mark>
-                        {match.preview.slice(start + match.length)}
+                        <span>{match.preview.slice(start + match.length)}</span>
                       </code>
                     </button>
                   );

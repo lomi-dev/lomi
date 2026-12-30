@@ -32,6 +32,10 @@ quiet navigation chrome and one raised content surface.
   providers on a darker rail and the models of the chosen one beside it. Model
   names leave out the provider's name; the id shows only when two names match.
   Menus open on the side of their button that has room (`placePopup`).
+- Project search is one filled field in the sidebar: the query, then match case,
+  whole word, regex and Filters, which opens inside the same field and counts
+  the filters in use. Focus lightens the fill, as in the chat. Results use
+  Explorer rows, a neutral fill for the match and no indentation.
 - Panels stay close to their content: file and diff headings are one 26 px row,
   Save appears only when there is something to save, and a chat tab has no
   heading (History and New chat float in its corner). A chat in a split keeps

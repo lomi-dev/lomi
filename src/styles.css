@@ -6186,114 +6186,188 @@ svg {
 .project-search[hidden] {
   display: none;
 }
-.project-search-form {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  gap: var(--space-4);
-  padding: var(--space-8) var(--space-12) 0;
-  font-size: var(--font-size-11);
-}
-.project-search-input {
-  position: relative;
-  display: flex;
+.project-search .sidebar-heading > div {
   align-items: center;
 }
-.project-search-input input {
-  width: 100%;
-  padding: var(--space-8);
-  padding-right: 80px;
-}
-.project-search-options {
-  position: absolute;
-  right: var(--space-4);
-  display: flex;
+/* The back arrow lines up with the panel's text edge. */
+.project-search .sidebar-heading > div:first-child {
   gap: var(--space-2);
+  margin-left: -7px;
 }
-.project-search-options .icon-button {
-  width: 22px;
-  height: 24px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+.project-search-form {
+  flex-shrink: 0;
+  padding: var(--space-4) var(--space-8) var(--space-8);
+}
+/* One filled surface, like the chat's message field: it has the focus most of
+   the time, so it gets lighter instead of outlined. */
+.project-search-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border-radius: var(--radius-pane);
+  background: var(--color-surface-container);
   color: var(--color-surface-variant-text);
+  font-size: var(--font-size-11);
+  transition: background-color 160ms ease-out;
 }
-.project-search-options .icon-button[aria-pressed="true"] {
-  border-color: var(--color-primary);
+.project-search-field:focus-within {
+  background: color-mix(
+    in srgb,
+    var(--color-surface-container-high) 70%,
+    var(--color-surface-container)
+  );
+}
+:root[data-appearance="light"] .project-search-field {
+  background: var(--color-surface);
+  box-shadow:
+    inset 0 0 0 1px var(--color-outline),
+    0 2px 8px -2px rgb(24 24 28 / 0.1);
+}
+.project-search-field input:not([type="checkbox"]) {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
   color: var(--color-surface-text);
+}
+.project-search-field .icon-button {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+}
+.project-search-field .icon-button:hover,
+.project-search-field .icon-button[aria-pressed="true"],
+.search-details-toggle:hover {
+  background: color-mix(in srgb, var(--color-surface-text) 9%, transparent);
+  color: var(--color-surface-text);
+}
+.project-search-field .icon-button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-surface-text) 16%, transparent);
 }
 .project-search-scope {
   display: flex;
+  align-self: flex-start;
   align-items: center;
   gap: var(--space-4);
-  min-width: 0;
-  color: var(--color-surface-variant-text);
+  max-width: 100%;
+  padding-left: var(--space-6);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-surface-text) 6%, transparent);
 }
 .project-search-scope > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.project-search-scope .icon-button {
-  flex-shrink: 0;
-  width: 22px;
-  height: 24px;
-}
-.search-details-toggle {
-  margin-left: auto;
-}
-.search-details-toggle.is-active {
-  color: var(--color-surface-text);
-  background: var(--color-surface-container-highest);
-  box-shadow: inset 0 -2px var(--color-primary);
-}
-.project-search-filters {
+.project-search-input {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-10);
-  padding: var(--space-4) 0 var(--space-8);
-}
-.project-search-filters label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  color: var(--color-surface-variant-text);
-}
-.project-search-filters input {
-  width: 100%;
-  color: var(--color-surface-text);
-}
-.project-search-filters .search-ignore-option {
-  flex-direction: row;
   align-items: center;
   gap: var(--space-6);
+  min-height: 26px;
+  padding-left: var(--space-5);
 }
-.search-ignore-option input {
-  margin: 0;
-  width: auto;
-  accent-color: var(--color-primary);
+.project-search-input > input:not([type="checkbox"]) {
+  padding: 0;
+  font-size: var(--font-size-12);
+}
+.project-search-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.search-details-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  height: 24px;
+  margin-left: auto;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-sm);
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+.search-details-toggle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-details-toggle > b {
+  min-width: 16px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-surface-text) 16%, transparent);
+  color: var(--color-surface-text);
+  font-size: var(--font-size-10);
+  font-weight: 600;
+  line-height: 16px;
+}
+.search-details-toggle[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+.project-search-filters {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  padding: var(--space-4) 0 var(--space-2) var(--space-5);
+}
+.project-search-filters > label:not(.git-check) {
+  display: contents;
+}
+.project-search-filters input:not([type="checkbox"]) {
+  height: 26px;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-surface-text) 5%, transparent);
+  font-family: var(--font-family-mono);
+}
+.project-search-filters input:not([type="checkbox"]):focus {
+  background: color-mix(in srgb, var(--color-surface-text) 11%, transparent);
+}
+.project-search-filters > .git-check {
+  grid-column: 1 / -1;
+  min-height: 26px;
+  font-size: inherit;
 }
 .project-search-results {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding-bottom: var(--space-8);
+  padding: 0 var(--space-6) var(--space-12);
 }
 .project-search-results .tree-message {
   margin: 0;
-  padding: var(--space-8) var(--space-12);
+  padding: var(--space-8);
   overflow-wrap: anywhere;
 }
+/* Regex errors point at a column, which needs equal character widths. */
 .project-search-results .text-error {
+  color: var(--color-error);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-11);
   white-space: pre-wrap;
 }
-.search-file-heading {
+.search-file-group + .search-file-group {
+  margin-top: var(--space-6);
+}
+.search-file-heading,
+.search-match {
   display: flex;
   align-items: center;
   gap: var(--space-6);
   width: 100%;
-  padding: var(--space-6) var(--space-12);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-sm);
   text-align: left;
+}
+.search-file-heading {
+  min-height: var(--tree-row-height);
   font-size: var(--font-size-12);
+  font-weight: 500;
 }
 .search-file-name,
 .search-file-directory {
@@ -6301,59 +6375,77 @@ svg {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.search-file-name {
-  flex-shrink: 1;
-}
 .search-file-directory {
   flex: 1 2;
   font-size: var(--font-size-11);
-  color: var(--color-surface-variant-text);
+  font-weight: 400;
+  color: var(--color-muted-text);
 }
 .search-file-count {
   flex-shrink: 0;
-  min-width: 18px;
   margin-left: auto;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-container-highest);
-  color: var(--color-surface-text);
-  text-align: center;
-  font-size: var(--font-size-10);
-  line-height: 1;
+  color: var(--color-muted-text);
+  font-size: var(--font-size-11);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .search-match {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-8);
-  width: 100%;
-  padding: var(--space-4) var(--space-12) var(--space-4) var(--space-20);
-  text-align: left;
+  min-height: 24px;
+  color: var(--color-surface-variant-text);
+  font-family: var(--font-family-mono);
   font-size: var(--font-size-11);
 }
 .search-file-heading:hover:not(:disabled),
-.search-file-heading:focus-visible,
-.search-match:hover:not(:disabled),
-.search-match:focus-visible,
-.search-match.is-selected {
-  background: var(--color-surface-container-highest);
+.search-match:hover:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-surface-container-high) 65%,
+    transparent
+  );
 }
+.search-file-heading:focus-visible,
+.search-match:focus-visible {
+  outline-offset: -2px;
+}
+.search-match.is-selected,
+.search-match.is-selected:hover {
+  background: var(--lomi-selected, var(--color-surface-container-high));
+}
+/* The text before a match takes at most 45%, so the match stays in view at
+   every sidebar width. */
 .search-match code {
+  display: grid;
+  flex: 1;
+  grid-template-columns: fit-content(45%) minmax(0, max-content) minmax(0, 1fr);
+  min-width: 0;
+  font: inherit;
+}
+.search-match code > * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: pre;
-  font: inherit;
 }
+/* Right-to-left overflow puts the ellipsis at the start; the text itself is
+   isolated as left-to-right. */
+.search-match-lead {
+  direction: rtl;
+}
+/* Without a mark after it, a trailing space would move to the start too. */
+.search-match-lead > bdi::after {
+  content: "\200e";
+}
+/* As wide as the chevron and file icon above, so code starts under the name. */
 .search-line-number {
   flex-shrink: 0;
-  min-width: 2ch;
-  color: var(--color-surface-variant-text);
+  min-width: calc(24px + var(--space-6));
+  margin-right: var(--space-2);
+  color: var(--color-muted-text);
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .search-match mark {
-  border-radius: 2px;
-  color: var(--color-primary-text);
-  background: var(--color-primary);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-surface-text) 18%, transparent);
+  color: var(--color-surface-text);
 }
 .search-match mark:empty {
   display: inline-block;
