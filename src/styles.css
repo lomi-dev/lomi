@@ -847,15 +847,30 @@ svg {
   position: relative;
   min-width: 0;
   flex-shrink: 0;
-  /* Ends where the left sidebar does, so the tabs line up with the stage. */
-  width: clamp(
+  max-width: min(320px, 34vw);
+  /* Ends where the left sidebar does, so the tabs line up with the stage.
+     Without a sidebar the variable is unset and the width falls back to auto. */
+  width: max(
     112px,
     calc(
-      var(--left-sidebar-width, 230px) + var(--space-16) -
-        var(--titlebar-inset) - var(--titlebar-gap)
-    ),
-    min(320px, 34vw)
+      var(--left-sidebar-width) + var(--space-16) - var(--titlebar-inset) -
+        var(--titlebar-gap)
+    )
   );
+}
+.titlebar-project:has(+ .tab-bar) {
+  padding-right: var(--space-12);
+}
+.titlebar-project:has(+ .tab-bar)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: var(--space-4);
+  width: 1px;
+  height: 18px;
+  background: color-mix(in srgb, var(--color-muted-text) 45%, transparent);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 .titlebar-project:has(> .project-switcher-empty) {
   width: auto;

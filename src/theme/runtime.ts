@@ -444,6 +444,8 @@ export function compileTheme(
       flex: "1 0 100%",
       height: "calc(var(--tab-height) + var(--space-8))",
     });
+    // The tabs are on their own row, so there is nothing to separate.
+    rule(`${titlebar} > .titlebar-project::after`, { display: "none" });
     rule(`${titlebar} > .titlebar-space`, { flex: "1" });
     rule(`${titlebar} > .window-controls`, {
       height: "var(--titlebar-height)",
