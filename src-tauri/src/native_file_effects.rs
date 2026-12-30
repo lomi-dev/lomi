@@ -65,6 +65,7 @@ enum EffectOutcome {
     Unknown,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum ProjectEffectOutcome {
     Succeeded(NativeProjectMutationResult),
     Failed(NativeProjectErrorCode),
@@ -192,6 +193,7 @@ pub(crate) fn save(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn save_guarded(
     app: &AppHandle,
     destination: &Path,
@@ -473,7 +475,7 @@ pub(crate) fn project_mutation_guarded(
     const PROJECT_MUTATION_LIMIT: usize = 1024 * 1024;
 
     check().map_err(|code| NativeProjectMutationError::Before(native_project_error_code(code)))?;
-    let root = root.to_str().ok_or_else(|| {
+    let root = root.to_str().ok_or({
         NativeProjectMutationError::Before(NativeProjectErrorCode::UnsupportedCapability)
     })?;
     let payload = serde_json::to_vec(mutation).map_err(|_| {
@@ -603,6 +605,7 @@ pub(crate) fn project_mutation_guarded(
 
 /// Publish one bounded artifact through the canonical Host and recover an
 /// ambiguous reply from its durable status receipt without resending Execute.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn artifact_create_guarded(
     app: &AppHandle,
     root: &Path,
@@ -614,7 +617,7 @@ pub(crate) fn artifact_create_guarded(
     check: &mut dyn FnMut() -> Result<(), ErrorCode>,
 ) -> Result<NativeArtifactCreated, NativeProjectMutationError> {
     check().map_err(|code| NativeProjectMutationError::Before(native_project_error_code(code)))?;
-    let root = root.to_str().ok_or_else(|| {
+    let root = root.to_str().ok_or({
         NativeProjectMutationError::Before(NativeProjectErrorCode::UnsupportedCapability)
     })?;
     let payload_sha256 = revision(payload);
@@ -745,6 +748,7 @@ pub(crate) fn artifact_create_guarded(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stage_and_execute_artifact_guarded(
     app: &AppHandle,
     journal_path: &Path,
@@ -935,6 +939,7 @@ fn resolve_artifact_effect(
     ArtifactEffectOutcome::Unknown
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stage_and_execute_project_guarded(
     app: &AppHandle,
     journal_path: &Path,
@@ -1110,6 +1115,7 @@ pub(crate) fn recover_pending_new_checked(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stage_and_execute(
     app: &AppHandle,
     journal_path: &Path,
@@ -1180,6 +1186,7 @@ fn stage_and_execute(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stage_and_execute_guarded(
     app: &AppHandle,
     journal_path: &Path,
@@ -1806,7 +1813,7 @@ fn read_journal(path: &Path) -> Result<EditorEffectJournal, EditorError> {
     }
     let mut journal: EditorEffectJournal = serde_json::from_slice(&bytes)
         .map_err(|_| EditorError::new("io", "The pending editor save journal is invalid."))?;
-    if !matches!(journal.version, 1 | 2 | 3)
+    if !matches!(journal.version, 1..=3)
         || journal.operations.len() + journal.acknowledgements.len() > JOURNAL_ENTRIES
         || journal.version == 1 && !journal.acknowledgements.is_empty()
     {
@@ -1886,6 +1893,59 @@ fn clear_operation(
     Ok(())
 }
 
+fn flush_acknowledgements(
+    app: &AppHandle,
+    path: &Path,
+    journal: &mut EditorEffectJournal,
+) -> Result<(), EditorError> {
+    // A save must not spend an unbounded number of IPC deadlines draining old
+    // acknowledgements. Retries carry only confirmed IDs and never file effects.
+    let pending: Vec<_> = journal.acknowledgements.iter().take(4).copied().collect();
+    let mut changed = false;
+    for operation_id in pending {
+        match request(
+            app,
+            LocalCall::NativeEditorAcknowledge(NativeIntentTarget {
+                intent_id: operation_id,
+            }),
+        ) {
+            Ok(LocalResult::NativeEditorAcknowledged(confirmed)) if confirmed == operation_id => {
+                journal.acknowledgements.remove(&operation_id);
+                changed = true;
+            }
+            _ => break,
+        }
+    }
+    if changed {
+        write_journal(path, journal)?;
+    }
+    Ok(())
+}
+
+fn new_operation_id() -> Result<NativeIntentId, EditorError> {
+    use ring::rand::SecureRandom;
+    let mut bytes = [0; 16];
+    ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| EditorError::new("io", "Secure randomness is unavailable."))?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    NativeIntentId::from_bytes(bytes)
+        .map_err(|_| EditorError::new("io", "The save operation ID is invalid."))
+}
+
+fn revision(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn valid_hash(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 #[cfg(test)]
 mod local_scope_tests {
     use super::*;
@@ -1954,57 +2014,4 @@ mod local_scope_tests {
             true
         ));
     }
-}
-
-fn flush_acknowledgements(
-    app: &AppHandle,
-    path: &Path,
-    journal: &mut EditorEffectJournal,
-) -> Result<(), EditorError> {
-    // A save must not spend an unbounded number of IPC deadlines draining old
-    // acknowledgements. Retries carry only confirmed IDs and never file effects.
-    let pending: Vec<_> = journal.acknowledgements.iter().take(4).copied().collect();
-    let mut changed = false;
-    for operation_id in pending {
-        match request(
-            app,
-            LocalCall::NativeEditorAcknowledge(NativeIntentTarget {
-                intent_id: operation_id,
-            }),
-        ) {
-            Ok(LocalResult::NativeEditorAcknowledged(confirmed)) if confirmed == operation_id => {
-                journal.acknowledgements.remove(&operation_id);
-                changed = true;
-            }
-            _ => break,
-        }
-    }
-    if changed {
-        write_journal(path, journal)?;
-    }
-    Ok(())
-}
-
-fn new_operation_id() -> Result<NativeIntentId, EditorError> {
-    use ring::rand::SecureRandom;
-    let mut bytes = [0; 16];
-    ring::rand::SystemRandom::new()
-        .fill(&mut bytes)
-        .map_err(|_| EditorError::new("io", "Secure randomness is unavailable."))?;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    NativeIntentId::from_bytes(bytes)
-        .map_err(|_| EditorError::new("io", "The save operation ID is invalid."))
-}
-
-fn revision(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-fn valid_hash(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

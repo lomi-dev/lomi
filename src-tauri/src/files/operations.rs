@@ -2,7 +2,6 @@ use super::{directory, inside, main_window};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::Write,
     path::{Component, Path, PathBuf},
 };
 use tauri::{Manager, Window};

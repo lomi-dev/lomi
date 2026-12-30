@@ -262,7 +262,6 @@ impl Session {
 pub struct Terminals {
     service: Arc<TerminalService>,
     sessions: Arc<Mutex<HashMap<String, Arc<Session>>>>,
-    pub(crate) activity: crate::activity::Activity,
 }
 
 impl Default for Terminals {
@@ -270,7 +269,6 @@ impl Default for Terminals {
         Self {
             service: Arc::new(TerminalService::attended()),
             sessions: Arc::default(),
-            activity: crate::activity::Activity::default(),
         }
     }
 }
@@ -900,9 +898,6 @@ impl Terminals {
             return Err("A terminal input chunk exceeds 256 KiB.".into());
         }
         let session = self.get(id)?;
-        if human && !data.is_empty() {
-            self.activity.record();
-        }
         #[cfg(unix)]
         if let Some(control) = session.control().filter(|_| human) {
             control.lock().map_err(|e| e.to_string())?.manual_input();

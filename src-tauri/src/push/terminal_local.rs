@@ -23,6 +23,7 @@ fn policy(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn deliver(
     app: &AppHandle,
     window: &Window,

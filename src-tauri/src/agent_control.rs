@@ -1247,9 +1247,7 @@ pub async fn agent_control_ui_commit_close(
     {
         let broker = state.required().map_err(|_| ErrorCode::ControlRevoked)?;
         tauri::async_runtime::spawn_blocking(move || {
-            let result = broker.commit_panel_close(&operation_id, &nonce, &ui_epoch);
-
-            result
+            broker.commit_panel_close(&operation_id, &nonce, &ui_epoch)
         })
         .await
         .map_err(|_| ErrorCode::OutcomeUnknown)?

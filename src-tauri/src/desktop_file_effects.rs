@@ -59,6 +59,7 @@ enum DesktopPhase {
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(clippy::large_enum_variant)]
 enum DesktopReceipt {
     Succeeded(DesktopFileChange),
     Failed(DesktopFileErrorCode),
@@ -160,6 +161,7 @@ struct LocalTrashJournal {
     operations: BTreeMap<String, LocalTrashEntry>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum LocalTrashReconstruction {
     NoEffect { empty_stage_remains: bool },
     Ticket(DesktopTrashTicket),
@@ -639,6 +641,7 @@ fn attempt_local_trash_once_with_guard<G, E: std::fmt::Display>(
     }
 }
 
+#[cfg(test)]
 fn attempt_local_trash_once<E: std::fmt::Display>(
     journal: &mut LocalTrashJournal,
     key: &str,
@@ -741,11 +744,6 @@ fn recover_local_trash_locked(app: &tauri::AppHandle) -> Result<Option<String>, 
         }
     }
     Ok(warnings)
-}
-
-pub(crate) fn recover_local_trash(app: &tauri::AppHandle) -> Result<Option<String>, String> {
-    let _lock = local_trash_lock(app)?;
-    recover_local_trash_locked(app)
 }
 
 pub(crate) fn pending_local_trash_warning(
@@ -2429,11 +2427,12 @@ fn settle_receipt(
 fn append_warning(current: &mut Option<String>, next: Option<String>) {
     let Some(next) = next else { return };
     match current {
-        Some(current) if !current.contains(&next) => {
-            if current.len().saturating_add(next.len()).saturating_add(2) <= 4096 {
-                current.push_str("; ");
-                current.push_str(&next);
-            }
+        Some(current)
+            if !current.contains(&next)
+                && current.len().saturating_add(next.len()).saturating_add(2) <= 4096 =>
+        {
+            current.push_str("; ");
+            current.push_str(&next);
         }
         None => *current = Some(next),
         _ => {}
@@ -2558,6 +2557,7 @@ fn remove_operation(
     write_outbox(path, outbox)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stage_and_execute(
     app: &tauri::AppHandle,
     window: &tauri::Window,
@@ -2776,6 +2776,7 @@ pub(crate) fn any_pending_host_effect(app: &tauri::AppHandle) -> Result<bool, St
         .any(entry_has_pending_host_effect))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn file_operation(
     app: &tauri::AppHandle,
     window: &tauri::Window,

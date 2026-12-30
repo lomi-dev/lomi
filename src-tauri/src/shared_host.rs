@@ -2,20 +2,25 @@
 use lomi_remote_protocol::ipc::LocalFileAcknowledgement;
 use lomi_remote_protocol::ipc::{
     LocalAuthClientId, LocalAuthConfiguration, LocalAuthOrigin, LocalAuthProvider, LocalCall,
-    LocalError, LocalLoginPresentation, LocalLoginStart, LocalLoginStatus, LocalNativeGitExecute,
-    LocalNativeGitInput, LocalNativeGitPrepare, LocalNativeGitResult, LocalNativeGitState,
-    LocalNativeResultJson, LocalOperatorIntent, LocalProcessArgument, LocalRelayEndpoint,
-    LocalResult, LocalRootPath, LocalSharing, LocalShellIntegration, LocalShellKind,
-    LocalShellProfileRegister, LocalStreamAck, LocalWorkspaceImport, LocalWorkspaceLogoImage,
-    LocalWorkspaceLogoSet, LocalWorkspaceRead, LocalWorkspaceSummary, LocalWorkspaceTarget,
-    NativeEditorDisposition, NativeIntentId, NativeIntentTarget,
+    LocalError, LocalLoginPresentation, LocalLoginStart, LocalLoginStatus, LocalNativeGitResult,
+    LocalNativeGitState, LocalNativeResultJson, LocalOperatorIntent, LocalProcessArgument,
+    LocalRelayEndpoint, LocalResult, LocalRootPath, LocalSharing, LocalShellIntegration,
+    LocalShellKind, LocalShellProfileRegister, LocalStreamAck, LocalWorkspaceImport,
+    LocalWorkspaceLogoImage, LocalWorkspaceLogoSet, LocalWorkspaceRead, LocalWorkspaceSummary,
+    LocalWorkspaceTarget, NativeEditorDisposition, NativeIntentId, NativeIntentTarget,
     WorkspaceBinding as HostWorkspaceBinding, WorkspaceBindingsRead,
+};
+#[cfg(all(feature = "remote-host", unix))]
+use lomi_remote_protocol::{
+    ipc::{LocalNativeGitExecute, LocalNativeGitInput, LocalNativeGitPrepare},
+    TimeoutMs,
 };
 use lomi_remote_protocol::{
     rpc::{BoundedList, Confirmed},
     FileWatchFrame, HostKeyCommitmentHex, Method, OperationId, RpcCall, RpcRequest, RpcResponse,
-    RpcResult, TerminalStreamFrame, TimeoutMs, WorkspaceStreamFrame,
+    RpcResult, TerminalStreamFrame, WorkspaceStreamFrame,
 };
+#[cfg(all(feature = "remote-host", unix))]
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -45,6 +50,7 @@ pub struct SharedHost {
     native_git_recovery_lock: Arc<Mutex<()>>,
     native_git_active: Arc<Mutex<BTreeSet<NativeIntentId>>>,
     native_git_exchanges: Arc<Mutex<BTreeSet<NativeIntentId>>>,
+    #[cfg(all(feature = "remote-host", unix))]
     native_git_process_lease: Arc<Mutex<Option<NativeGitProcessLease>>>,
     app: Arc<std::sync::OnceLock<tauri::AppHandle>>,
     /// Serializes share/unshare, so stopping after the last unshare cannot race a new share.
@@ -92,12 +98,14 @@ struct NativeGitOutboxEntry {
     expires_at_ms: u64,
 }
 
+#[cfg(all(feature = "remote-host", unix))]
 struct NativeGitProcessLease {
     owner_id: String,
     path: PathBuf,
     file: fs::File,
 }
 
+#[cfg(all(feature = "remote-host", unix))]
 impl Drop for NativeGitProcessLease {
     fn drop(&mut self) {
         let _ = self.file.unlock();
@@ -299,7 +307,7 @@ fn apply_host_bindings(
                 root_path,
                 ..
             } => {
-                let canonical_workspace_id: String = workspace_id.clone().into();
+                let canonical_workspace_id: String = (*workspace_id).into();
                 let root_path = root_path.as_str();
                 if !Path::new(root_path).is_absolute() || root_path.len() > 4096 {
                     return Err("The Host returned an invalid workspace root path.".into());
@@ -395,56 +403,6 @@ const MACOS_HOST_INSTALL_MESSAGE: &str =
     "Install the signed Lomi Remote administrator Host for this macOS account.";
 const MACOS_HOST_RESTART_REQUIRED: &str = "The previous local Host must be stopped before this app can reconnect. Use the signed, administrator-installed Lomi Remote CLI to run `daemon stop --confirm`, then restart this app. This ends Host terminal sessions; private editor drafts remain on this device.";
 
-#[cfg(target_os = "macos")]
-pub(crate) fn connect_or_start_local_host(profile: &Path) -> Result<HostClient, String> {
-    crate::desktop_runtime::require_shared_host()?;
-    lomi_platform::service_macos::custody::prepare_current_user_host_profile(profile)
-        .map_err(|_| MACOS_ADMIN_INSTALL_REQUIRED.to_owned())?;
-    let executable =
-        lomi_platform::service_macos::custody::installed_privileged_host_executable(profile)
-            .map_err(|_| MACOS_ADMIN_INSTALL_REQUIRED.to_owned());
-
-    match lomi_platform::unix::LocalClient::connect(profile) {
-        Ok(client) => {
-            let executable = executable?;
-            client
-                .verify_macos_host_executable(profile, &executable)
-                .map_err(|_| MACOS_HOST_RESTART_REQUIRED.to_owned())?;
-            return Ok(client);
-        }
-        Err(lomi_platform::unix::Error::Incompatible) => return Err("UPDATE_REQUIRED".into()),
-        Err(lomi_platform::unix::Error::PermissionDenied) => {
-            return Err("LOCAL_PERMISSION_DENIED".into());
-        }
-        Err(lomi_platform::unix::Error::InvalidProfile) => {
-            return Err("INVALID_PROFILE".into());
-        }
-        Err(lomi_platform::unix::Error::InvalidEndpoint) => {
-            return Err("INVALID_ENDPOINT".into());
-        }
-        Err(lomi_platform::unix::Error::InvalidFrame) => {
-            return Err("INVALID_LOCAL_FRAME".into());
-        }
-        Err(lomi_platform::unix::Error::Busy) => return Err("HOST_BUSY".into()),
-        Err(lomi_platform::unix::Error::Deadline) => return Err("LOCAL_DEADLINE".into()),
-        Err(lomi_platform::unix::Error::Io(error))
-            if error.kind() == std::io::ErrorKind::PermissionDenied =>
-        {
-            return Err("LOCAL_PERMISSION_DENIED".into());
-        }
-        Err(lomi_platform::unix::Error::Io(_)) => {}
-    }
-
-    let executable = executable?;
-    lomi_host::start(&executable, profile).map_err(|error| error.to_string())?;
-    let client =
-        lomi_platform::unix::LocalClient::connect(profile).map_err(|error| error.to_string())?;
-    client
-        .verify_macos_host_executable(profile, &executable)
-        .map_err(|_| MACOS_HOST_RESTART_REQUIRED.to_owned())?;
-    Ok(client)
-}
-
 fn workspace_binding_import_id(
     binding: &HostWorkspaceBinding,
 ) -> lomi_remote_protocol::WorkspaceId {
@@ -461,11 +419,13 @@ pub(crate) struct NativeGitBinding {
     pub(crate) workspace: lomi_remote_protocol::rpc::WorkspaceState,
 }
 
+#[cfg(all(feature = "remote-host", unix))]
 pub(crate) struct NativeGitHostResponse {
     pub(crate) request_hash: String,
     pub(crate) result: Result<LocalNativeGitResult, String>,
 }
 
+#[cfg(all(feature = "remote-host", unix))]
 pub(crate) struct NativeGitBridge<'a> {
     host: &'a SharedHost,
     app: &'a tauri::AppHandle,
@@ -473,6 +433,7 @@ pub(crate) struct NativeGitBridge<'a> {
     retained: BTreeSet<NativeIntentId>,
 }
 
+#[cfg(all(feature = "remote-host", unix))]
 impl Drop for NativeGitBridge<'_> {
     fn drop(&mut self) {
         if let Ok(mut active) = self.host.native_git_active.lock() {
@@ -599,11 +560,13 @@ struct WorkspaceBindings {
 
 #[derive(serde::Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
+#[allow(clippy::large_enum_variant)]
 pub enum SharedHostStreamEvent {
     Frame(lomi_remote_protocol::ipc::LocalStreamEvent),
     TransportLost,
 }
 
+#[cfg(all(feature = "remote-host", unix))]
 fn hash_local_native_git_input(input: &LocalNativeGitInput) -> Result<String, String> {
     let bytes = serde_json::to_vec(input)
         .map_err(|_| "The native Git request could not be fingerprinted.")?;
@@ -628,6 +591,7 @@ fn native_git_outbox_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(native_git_app_data_dir(app)?.join("native-git-outbox.json"))
 }
 
+#[cfg(all(feature = "remote-host", unix))]
 fn native_git_path_overlaps_control_root(path: &Path, control_root: &Path) -> bool {
     path.starts_with(control_root) || control_root.starts_with(path)
 }
@@ -816,6 +780,7 @@ fn cleanup_native_git_owner_locks(
     Ok(())
 }
 
+#[cfg(all(feature = "remote-host", unix))]
 fn prune_native_git_outbox_for_capacity(outbox: &mut NativeGitOutbox) -> Result<(), String> {
     let unresolved = outbox
         .operations
@@ -1068,6 +1033,7 @@ impl SharedHost {
         })
     }
 
+    #[cfg(all(feature = "remote-host", unix))]
     pub(crate) fn native_git_bridge<'a>(
         &'a self,
         app: &'a tauri::AppHandle,
@@ -1273,6 +1239,7 @@ impl SharedHost {
         Ok(read_native_git_outbox(&path)?.operations.len())
     }
 
+    #[cfg(all(feature = "remote-host", unix))]
     fn ensure_native_git_process_lease(&self, outbox_path: &Path) -> Result<String, String> {
         let owner_id = native_git_process_owner_id().to_owned();
         let Some(path) = native_git_owner_lock_path(outbox_path, &owner_id) else {
@@ -1305,6 +1272,7 @@ impl SharedHost {
         Ok(owner_id)
     }
 
+    #[cfg(all(feature = "remote-host", unix))]
     fn mark_native_git_active(&self, operation_id: NativeIntentId) {
         if let Ok(mut active) = self.native_git_active.lock() {
             active.insert(operation_id);
@@ -1368,6 +1336,7 @@ impl SharedHost {
         Ok(())
     }
 
+    #[cfg(all(feature = "remote-host", unix))]
     fn begin_native_git_outbox(
         &self,
         app: &tauri::AppHandle,
@@ -1419,6 +1388,7 @@ impl SharedHost {
         Ok(())
     }
 
+    #[cfg(all(feature = "remote-host", unix))]
     fn mark_native_git_execute_sent(
         &self,
         app: &tauri::AppHandle,
@@ -1753,6 +1723,7 @@ impl SharedHost {
         Ok(snapshots)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_desktop_file_binding_effects(
         &self,
         app: &tauri::AppHandle,
@@ -1809,7 +1780,7 @@ impl SharedHost {
                 .unwrap_or(&workspace_id);
             if binding.root_path != snapshot.root_path
                 || binding.generation != snapshot.generation
-                || current_canonical_id != String::from(canonical_workspace_id.clone())
+                || current_canonical_id != String::from(canonical_workspace_id)
             {
                 continue;
             }
@@ -1891,7 +1862,7 @@ impl SharedHost {
             .map_err(|_| "Local workspace binding state is unavailable.")?;
         let _file_lock = Self::bindings_file_lock(&path)?;
         let mut bindings = Self::read_bindings(&path)?;
-        let workspace_id: String = workspace_id.clone().into();
+        let workspace_id: String = (*workspace_id).into();
         let root_path = root_path
             .to_str()
             .ok_or("The workspace folder path is not valid UTF-8.")?
@@ -1927,7 +1898,7 @@ impl SharedHost {
         app: &tauri::AppHandle,
         workspace_id: &lomi_remote_protocol::WorkspaceId,
     ) -> Result<std::path::PathBuf, String> {
-        let workspace_id_text: String = workspace_id.clone().into();
+        let workspace_id_text: String = (*workspace_id).into();
         let reconciled = self.reconcile_workspace_bindings(
             app,
             "workspace-binding-reconcile",
@@ -2012,7 +1983,7 @@ impl SharedHost {
         candidates.retain(|(root, _)| root.components().count() == longest);
         let workspace_ids = candidates
             .iter()
-            .map(|(_, workspace_id)| workspace_id.clone())
+            .map(|(_, workspace_id)| *workspace_id)
             .collect::<HashSet<_>>();
         if workspace_ids.len() != 1 {
             return Err(
@@ -2076,6 +2047,8 @@ impl SharedHost {
         self.request_rpc("native-git-mutations", request, None)
     }
 
+    #[cfg(all(feature = "remote-host", unix))]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn native_git_prepare_guarded(
         &self,
         app: &tauri::AppHandle,
@@ -2157,6 +2130,7 @@ impl SharedHost {
         })
     }
 
+    #[cfg(all(feature = "remote-host", unix))]
     pub(crate) fn native_git_execute_guarded(
         &self,
         app: &tauri::AppHandle,
@@ -2191,6 +2165,7 @@ impl SharedHost {
         }
     }
 
+    #[cfg(all(feature = "remote-host", unix))]
     pub(crate) fn native_git_status(
         &self,
         app: &tauri::AppHandle,
@@ -2264,6 +2239,7 @@ impl SharedHost {
         }
     }
 
+    #[cfg(all(feature = "remote-host", unix))]
     fn native_git_request_guarded(
         &self,
         call: LocalCall,
@@ -2470,7 +2446,7 @@ impl SharedHost {
         app: &tauri::AppHandle,
         workspace_id: &lomi_remote_protocol::WorkspaceId,
     ) -> Result<lomi_remote_protocol::WorkspaceId, String> {
-        let workspace_id_text: String = workspace_id.clone().into();
+        let workspace_id_text: String = (*workspace_id).into();
         let result = self.reconcile_workspace_bindings(
             app,
             "workspace-binding-reconcile",
@@ -2527,8 +2503,8 @@ impl SharedHost {
             .map_err(|_| "Local workspace binding state is unavailable.")?;
         let _file_lock = Self::bindings_file_lock(&path)?;
         let mut bindings = Self::read_bindings(&path)?;
-        let import_id: String = import_id.clone().into();
-        let canonical_workspace_id: String = canonical_workspace_id.clone().into();
+        let import_id: String = (*import_id).into();
+        let canonical_workspace_id: String = (*canonical_workspace_id).into();
         let binding = bindings
             .workspaces
             .get_mut(&import_id)
@@ -2557,7 +2533,7 @@ impl SharedHost {
             .map_err(|_| "Local workspace binding state is unavailable.")?;
         let _file_lock = Self::bindings_file_lock(&path)?;
         let bindings = Self::read_bindings(&path)?;
-        let workspace_id: String = workspace_id.clone().into();
+        let workspace_id: String = (*workspace_id).into();
         let binding = bindings
             .workspaces
             .get(&workspace_id)
@@ -2581,7 +2557,7 @@ impl SharedHost {
             .map_err(|_| "Local workspace binding state is unavailable.")?;
         let _file_lock = Self::bindings_file_lock(&path)?;
         let mut bindings = Self::read_bindings(&path)?;
-        let workspace_id: String = workspace_id.clone().into();
+        let workspace_id: String = (*workspace_id).into();
         let binding = bindings
             .workspaces
             .get_mut(&workspace_id)
@@ -2619,7 +2595,7 @@ impl SharedHost {
             .map_err(|_| "Local workspace binding state is unavailable.")?;
         let _file_lock = Self::bindings_file_lock(&path)?;
         let mut bindings = Self::read_bindings(&path)?;
-        let workspace_id: String = workspace_id.clone().into();
+        let workspace_id: String = (*workspace_id).into();
         let Some(binding) = bindings.workspaces.get_mut(&workspace_id) else {
             return Ok(());
         };
@@ -2646,7 +2622,7 @@ impl SharedHost {
             .map_err(|_| "Local workspace binding state is unavailable.")?;
         let _file_lock = Self::bindings_file_lock(&path)?;
         let mut bindings = Self::read_bindings(&path)?;
-        let workspace_id: String = workspace_id.clone().into();
+        let workspace_id: String = (*workspace_id).into();
         let Some(binding) = bindings.workspaces.get_mut(&workspace_id) else {
             return Ok(());
         };
@@ -3729,7 +3705,7 @@ fn collect_host_panes(
     use lomi_remote_protocol::rpc::TerminalLayout;
     match layout {
         TerminalLayout::Pane { pane } => {
-            into.insert(pane.pane_id.clone().into());
+            into.insert(pane.pane_id.into());
         }
         TerminalLayout::Split { first, second, .. } => {
             collect_host_panes(first, into);
@@ -4251,7 +4227,7 @@ pub async fn shared_host_workspace_state(
     let app = app.clone();
     let view = webview.label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
-        let local_workspace_id = workspace_id.clone();
+        let local_workspace_id = workspace_id;
         let host_workspace_id = host.canonical_workspace_id(&app, &workspace_id)?;
         let workspace = match host.request(
             &view,
@@ -4274,6 +4250,7 @@ pub async fn shared_host_workspace_state(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn shared_host_register_shell_profile(
     window: Window,
     webview: Webview,
@@ -4429,6 +4406,7 @@ pub async fn shared_host_terminal_aliases(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn shared_host_save_terminal_alias(
     window: Window,
     webview: Webview,
@@ -4825,6 +4803,7 @@ fn adopt_host_terminals(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn close_host_terminal(
     host: &SharedHost,
     app: &tauri::AppHandle,
@@ -4837,7 +4816,7 @@ fn close_host_terminal(
 ) -> Result<(), String> {
     let operation_id = lomi_remote_protocol::OperationId::try_from(operation_id)
         .map_err(|_| "The terminal operation ID is invalid.")?;
-    let requested_id = workspace_id.clone();
+    let requested_id = workspace_id;
     let aliases = host.terminal_aliases(app, &workspace_id)?;
     let host_pane_id = aliases
         .iter()
@@ -4870,9 +4849,9 @@ fn close_host_terminal(
         return Ok(());
     };
     let mutation = lomi_remote_protocol::MutationContext {
-        operation_id: operation_id.clone(),
+        operation_id,
         context: workspace.context.clone(),
-        expected_revision: workspace.domain_revision.clone(),
+        expected_revision: workspace.domain_revision,
     };
     let call = RpcCall::TerminalClose(lomi_remote_protocol::rpc::TerminalCloseParams {
         mutation,
@@ -4896,7 +4875,7 @@ fn close_host_terminal(
             status_request_id,
             RpcCall::OperationStatus(lomi_remote_protocol::OperationStatusParams {
                 context: workspace.context,
-                operation_id: operation_id.clone(),
+                operation_id,
             }),
         )?;
         let confirmed = matches!(
@@ -4918,6 +4897,7 @@ fn close_host_terminal(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn shared_host_close_terminal(
     window: Window,
     webview: Webview,
@@ -4984,7 +4964,7 @@ pub async fn shared_host_import_workspace(
             .map_err(|_| "The workspace folder path is not valid UTF-8.")?;
         let root_path = lomi_remote_protocol::ipc::LocalRootPath::try_from(root_path)
             .map_err(|_| "The workspace folder path is invalid.")?;
-        let import_id = workspace_id.clone();
+        let import_id = workspace_id;
         let response = host.request(
             &view,
             LocalCall::WorkspaceImport(LocalWorkspaceImport {

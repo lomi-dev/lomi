@@ -240,6 +240,7 @@ fn signal_allowed(session: Option<&str>) -> bool {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn notify_agent(
     window: Window,
     app: tauri::AppHandle,

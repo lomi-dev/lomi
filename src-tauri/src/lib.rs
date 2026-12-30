@@ -33,8 +33,6 @@ pub fn canonical_host_entry() -> Option<i32> {
     shared_host::canonical_host_entry(&std::env::args_os().skip(1).collect::<Vec<_>>())
 }
 
-#[path = "remote/activity.rs"]
-mod activity;
 mod desktop_file_effects;
 mod desktop_runtime;
 mod editor_preferences;

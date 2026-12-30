@@ -115,7 +115,7 @@ mod drop_tests {
         let dropped = std::path::PathBuf::from("/tmp/lomi-drop-test/a.txt");
         DROPPED.lock().unwrap().push(dropped.clone());
         assert!(take_dropped(&[std::path::PathBuf::from("/etc/passwd")]).is_err());
-        assert!(take_dropped(&[dropped.clone()]).is_ok());
+        assert!(take_dropped(std::slice::from_ref(&dropped)).is_ok());
         assert!(take_dropped(&[dropped]).is_err(), "a drop is single use");
     }
 }

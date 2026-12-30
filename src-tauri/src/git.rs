@@ -141,7 +141,6 @@ fn terminate_mutation_tree(tree: &mut lomi_control_core::process_tree::Tree) {
 
 #[cfg(unix)]
 fn set_nonblocking<R: std::os::fd::AsRawFd>(stream: &R) -> std::io::Result<()> {
-    use std::os::fd::AsRawFd;
     let fd = stream.as_raw_fd();
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
     if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
@@ -942,13 +941,6 @@ fn remotes(root: &Path) -> Result<Vec<String>, String> {
         .lines()
         .map(str::to_owned)
         .collect())
-}
-
-fn validate_remote(root: &Path, remote: &str) -> Result<(), String> {
-    if !remotes(root)?.iter().any(|name| name == remote) {
-        return Err("This Git remote is no longer configured. Choose a remote again.".into());
-    }
-    Ok(())
 }
 
 #[tauri::command]

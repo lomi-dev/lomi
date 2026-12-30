@@ -19,6 +19,7 @@ pub(crate) fn encode_preserving(original: &[u8], content: &str) -> Result<Vec<u8
     super::editor::encode(content, encoding).map_err(|_| ErrorCode::ResourceExhausted)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn publish_editor_save(
     app: &tauri::AppHandle,
     destination: &std::path::Path,
@@ -86,6 +87,7 @@ pub(crate) fn publish_project_mutation(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn publish_artifact_create(
     app: &tauri::AppHandle,
     root: &std::path::Path,

@@ -446,6 +446,7 @@ pub(crate) async fn remote_pair_access_set(
 /// Errors: `INVALID_ARGUMENT` (wrong code), `CANCELLED` (the viewer cancelled the code),
 /// `PAIR_EXISTS`, `HOST_UNAVAILABLE`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn remote_pair_redeem(
     window: Window,
     webview: Webview,

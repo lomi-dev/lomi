@@ -894,8 +894,10 @@ mod release_tests {
 
     #[test]
     fn a_failed_session_start_frees_dictation() {
-        let mut inner = Inner::default();
-        inner.active = Some((3, mpsc::channel().0));
+        let mut inner = Inner {
+            active: Some((3, mpsc::channel().0)),
+            ..Default::default()
+        };
         inner.release(2);
         assert!(inner.active.is_some());
         inner.release(3);

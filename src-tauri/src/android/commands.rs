@@ -447,6 +447,7 @@ pub async fn android_stop(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn android_subscribe_frames(
     window: Window,
     state: State<'_, Android>,

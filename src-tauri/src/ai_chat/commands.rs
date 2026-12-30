@@ -517,7 +517,7 @@ async fn workspace_threads(
                         threads.push(thread);
                     }
                 }
-                threads.sort_by(|a, b| b.updated_ms.cmp(&a.updated_ms));
+                threads.sort_by_key(|t| std::cmp::Reverse(t.updated_ms));
             }
             Ok(threads)
         })

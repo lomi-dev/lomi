@@ -107,15 +107,15 @@ pub fn unsafe_display_char(c: char) -> bool {
 
 #[cfg(test)]
 mod display_tests {
-    use super::unsafe_display_char as bad;
+    use super::unsafe_display_char;
 
     #[test]
     fn bidi_and_format_characters_are_unsafe() {
         for c in [
             '\u{202e}', '\u{2066}', '\u{200b}', '\u{2028}', '\u{feff}', '\n',
         ] {
-            assert!(bad(c), "{c:?}");
+            assert!(unsafe_display_char(c), "{c:?}");
         }
-        assert!(!bad('a') && !bad('\u{105}'));
+        assert!(!unsafe_display_char('a') && !unsafe_display_char('\u{105}'));
     }
 }

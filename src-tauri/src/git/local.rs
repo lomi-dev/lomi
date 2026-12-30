@@ -738,7 +738,7 @@ fn selected_path(project_root: &str, relative: &str) -> Result<SelectedPath, Str
         selected.parent().ok_or("Invalid selected path.")?
     };
     let output = super::checked(start, &["rev-parse", "--show-toplevel"])?;
-    let repository_text = std::str::from_utf8(&strip_git_newline(&output))
+    let repository_text = std::str::from_utf8(strip_git_newline(&output))
         .map_err(|_| "The Git repository path is not valid UTF-8.")?;
     let repository = directory(repository_text)?;
     if !selected.starts_with(&repository) {
@@ -832,7 +832,7 @@ fn read_ignore_file(path: &Path) -> Result<(Vec<u8>, Option<fs::Permissions>), S
     if metadata.len() > IGNORE_FILE_LIMIT {
         return Err("The Git ignore file exceeds its 1 MiB limit.".into());
     }
-    let mut file = crate::files::resolved::open_resolved_file(path)
+    let file = crate::files::resolved::open_resolved_file(path)
         .map_err(|error| format!("Cannot safely read Git ignore settings: {error}"))?;
     let opened = file.metadata().map_err(|error| error.to_string())?;
     if !opened.is_file() || opened.len() > IGNORE_FILE_LIMIT {
@@ -929,7 +929,7 @@ fn reject_symlink_components(path: &Path) -> Result<(), String> {
 
 fn common_git_dir(repository: &Path) -> Result<PathBuf, String> {
     let output = checked(repository, &["rev-parse", "--git-common-dir"])?;
-    let text = std::str::from_utf8(&strip_git_newline(&output))
+    let text = std::str::from_utf8(strip_git_newline(&output))
         .map_err(|_| "The Git metadata path is not valid UTF-8.")?;
     let path = Path::new(text);
     let path = if path.is_absolute() {
@@ -1466,7 +1466,7 @@ mod tests {
             Ok("parent") => {
                 let pidfile = std::env::var_os(DETACHED_FIXTURE_PIDFILE).unwrap();
                 let executable = std::env::current_exe().unwrap();
-                let _child = Command::new(executable)
+                let mut child = Command::new(executable)
                     .args(["mutation_runner_detached_pipe_fixture", "--nocapture"])
                     .env(DETACHED_FIXTURE_MODE, "detached")
                     .env(DETACHED_FIXTURE_PIDFILE, &pidfile)
@@ -1477,6 +1477,8 @@ mod tests {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 assert!(Path::new(&pidfile).exists());
+                // Exit without reaping: the live child must keep the pipes open.
+                assert!(child.try_wait().unwrap().is_none());
             }
             _ => {}
         }
@@ -1539,7 +1541,7 @@ mod tests {
 
     #[test]
     fn mutation_commands_drop_git_routing_and_config_injection_environment() {
-        use std::{ffi::OsString, process::Command};
+        use std::ffi::OsString;
 
         let first = repository();
         let second = repository();

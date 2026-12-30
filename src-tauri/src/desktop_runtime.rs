@@ -54,14 +54,6 @@ pub(crate) fn desktop_runtime_info(
     })
 }
 
-pub(crate) fn require_shared_host() -> Result<(), String> {
-    if shared_host_enabled() {
-        Ok(())
-    } else {
-        Err(REMOTE_DISABLED.into())
-    }
-}
-
 pub(crate) fn require_remote_client() -> Result<(), String> {
     if remote_client_enabled() {
         Ok(())
@@ -124,7 +116,6 @@ mod tests {
                 "local"
             }
         );
-        assert_eq!(require_shared_host().is_ok(), shared_host_enabled());
     }
 
     #[test]

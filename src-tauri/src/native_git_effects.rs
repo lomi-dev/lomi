@@ -2,9 +2,9 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use lomi_remote_protocol::{
     rpc::{
         CommitMessage, GitCommitParams, GitMutationContext, GitNetworkParams, GitPreconditions,
-        GitPullParams, GitRemote, GitRemoteSelector, GitRemoteSelectorKind, GitRepository,
-        GitStageParams, GitStagePath, GitStatusEntry, GitStatusParams, GitUnstageParams, PageLimit,
-        PullMode, RefId, RemoteId, RpcCall, RpcResult, WorkspaceReadParams,
+        GitPullParams, GitRemote, GitRemoteSelectorKind, GitRepository, GitStageParams,
+        GitStagePath, GitStatusEntry, GitStatusParams, GitUnstageParams, PageLimit, PullMode,
+        RefId, RemoteId, RpcCall, RpcResult, WorkspaceReadParams,
     },
     Effect, EventCursor, Method, OperationId, OperationReceipt, OperationResult, OperationState,
     OperationStatusParams, RepoStateToken, RepositoryId, RequestId,
@@ -195,10 +195,10 @@ fn run(
         LegacyGitAction::Stage { .. } | LegacyGitAction::Pull
     );
     let current = current_repository(host, &binding, repository, repository_id, needs_all_entries)?;
-    if matches!(&action, LegacyGitAction::Pull) {
-        if !current.entries.is_empty() || current.status.truncated {
-            return Err("Fast-forward pull requires a clean working tree.".into());
-        }
+    if matches!(&action, LegacyGitAction::Pull)
+        && (!current.entries.is_empty() || current.status.truncated)
+    {
+        return Err("Fast-forward pull requires a clean working tree.".into());
     }
 
     let operation_key = repository_key(&binding, repository_id);
@@ -211,7 +211,7 @@ fn run(
     )?;
     let journal_path = journal_path(app)?;
     let mut journal = read_journal(&journal_path)?;
-    match recover_existing(
+    if let Some(()) = recover_existing(
         host,
         &binding,
         &operation_key,
@@ -220,8 +220,7 @@ fn run(
         &journal_path,
         &mut journal,
     )? {
-        Some(()) => return Ok(()),
-        None => {}
+        return Ok(());
     }
 
     let operation_id = new_operation_id()?;
@@ -231,7 +230,7 @@ fn run(
         &current,
         &action,
         selected_reference.as_ref(),
-        operation_id.clone(),
+        operation_id,
     )?;
     let method = call.method();
     let request_fingerprint = request_fingerprint(&call)?;
@@ -242,7 +241,7 @@ fn run(
         );
     }
     let pending = PendingGitEffect {
-        operation_id: operation_id.clone(),
+        operation_id,
         method,
         intent_fingerprint,
         request_fingerprint,
@@ -260,11 +259,7 @@ fn run(
 
     let response = host.native_git_rpc(new_request_id()?, call);
     match response {
-        Ok(lomi_remote_protocol::RpcResponse::Result {
-            result,
-            request_id: _,
-            ..
-        }) => {
+        Ok(lomi_remote_protocol::RpcResponse::Result { result, .. }) => {
             if let Some(receipt) = mutation_receipt(result) {
                 if valid_receipt(&receipt, operation_id, method) {
                     return finish_first_receipt(
@@ -362,7 +357,7 @@ fn current_repository(
 ) -> Result<CurrentRepository, String> {
     let limit =
         PageLimit::try_from(STATUS_PAGE_LIMIT).map_err(|_| "Git status page size is invalid.")?;
-    let first = status_page(host, binding, repository_id, None, None, limit.clone())?;
+    let first = status_page(host, binding, repository_id, None, None, limit)?;
     let expected_state = first.state_token.clone();
     let expected_head = first.head.clone();
     let expected_index = first.index.clone();
@@ -383,7 +378,7 @@ fn current_repository(
             repository_id,
             Some(expected_state.clone()),
             Some(cursor),
-            limit.clone(),
+            limit,
         )?;
         if next.state_token != expected_state
             || next.head != expected_head
@@ -467,7 +462,7 @@ fn build_call(
                 let paths = selected
                     .into_iter()
                     .map(|entry| GitStagePath {
-                        entry_id: entry.entry_id.clone(),
+                        entry_id: entry.entry_id,
                         file_revision: entry.file_revision.clone(),
                     })
                     .collect();
@@ -478,10 +473,7 @@ fn build_call(
                     paths: lomi_remote_protocol::rpc::BoundedList(paths),
                 }))
             } else {
-                let paths = selected
-                    .into_iter()
-                    .map(|entry| entry.entry_id.clone())
-                    .collect();
+                let paths = selected.into_iter().map(|entry| entry.entry_id).collect();
                 Ok(RpcCall::GitUnstage(GitUnstageParams {
                     mutation,
                     repository_id,
@@ -747,6 +739,7 @@ fn recover_existing(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finish_first_receipt(
     host: &SharedHost,
     binding: &NativeGitBinding,
@@ -782,6 +775,7 @@ fn finish_first_receipt(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_after_send(
     host: &SharedHost,
     binding: &NativeGitBinding,
@@ -818,7 +812,7 @@ fn resolve_status(
             new_request_id()?,
             RpcCall::OperationStatus(OperationStatusParams {
                 context: binding.workspace.context.clone(),
-                operation_id: operation_id.clone(),
+                operation_id,
             }),
         );
         let receipt = match response {
@@ -910,7 +904,7 @@ fn intent_fingerprint(
         selected_ref_id: Option<RefId>,
     }
     let bytes = serde_json::to_vec(&Intent {
-        workspace_id: binding.workspace.context.workspace_id.clone(),
+        workspace_id: binding.workspace.context.workspace_id,
         repository_id,
         action,
         selected_remote_id: selected_reference.map(|selected| selected.remote_id.clone()),
@@ -936,7 +930,7 @@ fn request_fingerprint(call: &RpcCall) -> Result<String, String> {
 }
 
 fn repository_key(binding: &NativeGitBinding, repository_id: RepositoryId) -> String {
-    let workspace_id: String = binding.workspace.context.workspace_id.clone().into();
+    let workspace_id: String = binding.workspace.context.workspace_id.into();
     let repository_id: String = repository_id.into();
     hash(format!("{workspace_id}:{repository_id}").as_bytes())
 }
