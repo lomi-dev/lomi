@@ -333,12 +333,17 @@ pub(crate) async fn ai_cli_models(
     app: AppHandle,
     state: State<'_, AiChat>,
     cli: String,
+    refresh: Option<bool>,
 ) -> Result<Vec<cli::CliModel>, String> {
     crate::files::main_window(&window)?;
     supported_cli(&cli)?;
     Ok(state
         .engine(&app)?
-        .cli_models(&cli, crate::cli_usage::claude_access_token)
+        .cli_models(
+            &cli,
+            refresh.unwrap_or(false),
+            crate::cli_usage::claude_access_token,
+        )
         .await)
 }
 

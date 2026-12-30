@@ -8,10 +8,13 @@ import { cachedCliModels, loadCliModels } from "./ProviderModelPicker";
 import type { ProviderEntry } from "./types";
 
 const EFFORT_LABELS: Record<string, string> = {
+  none: msg("None"),
+  off: msg("Off"),
   minimal: msg("Minimal"),
   low: msg("Low"),
   medium: msg("Medium"),
   high: msg("High"),
+  xhigh: msg("Extra high"),
   max: msg("Max"),
 };
 const effortLabel = (id: string) =>

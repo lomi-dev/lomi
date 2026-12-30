@@ -35,7 +35,7 @@ menu. The table is generated from the catalog and a test fails when it is stale.
 | OpenClaw           | `openclaw`  | –            | one click | –                     | –      | –     | npm     |
 | OpenCode           | `opencode`  | OSC 7501     | one click | read-only, edit, full | –      | –     | npm     |
 | OpenHands          | `openhands` | –            | one click | read-only, edit, full | –      | –     | PyPI    |
-| Pi Coding Agent    | `pi`        | OSC 7501     | one click | –                     | –      | –     | npm     |
+| Pi Coding Agent    | `pi`        | OSC 7501     | one click | read-only, edit, full | –      | –     | npm     |
 | Qwen Code          | `qwen`      | OSC 7501     | one click | read-only, edit, full | yes    | –     | npm     |
 | Reasonix           | `reasonix`  | OSC 7501     | one click | read-only, edit, full | –      | –     | npm     |
 

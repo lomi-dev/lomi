@@ -19,6 +19,8 @@ export interface Choice {
   model: string;
 }
 
+/** Stands for the CLI's own model while its list is unknown; older chats still use it. */
+const CLI_DEFAULT = "default";
 // Keyed by backend and CLI: a Host reports its own CLIs' models.
 const cliModels = new Map<string, Promise<CliModel[]>>();
 // Settled lists, read synchronously on mount to avoid an empty first render.
@@ -36,11 +38,12 @@ export function loadCliModels(
   if (refresh) cliModels.delete(key);
   let models = cliModels.get(key);
   if (!models) {
-    models = backend.invoke<CliModel[]>("ai_cli_models", { cli }).then(
+    models = backend.invoke<CliModel[]>("ai_cli_models", { cli, refresh }).then(
       (list) => {
-        // An empty list is usually transient (a CLI rewriting its model cache, a slow
-        // probe), so it is not kept: the next load asks the CLI again.
-        if (list.length) loadedCliModels.set(key, list);
+        // A list without real models is usually transient (a CLI rewriting its model
+        // cache, not signed in yet), so it is not kept: the next load asks the CLI again.
+        if (list.some((model) => model.id !== CLI_DEFAULT))
+          loadedCliModels.set(key, list);
         else cliModels.delete(key);
         return list;
       },
@@ -224,7 +227,9 @@ export default function ProviderModelPicker({
       >
         {entry && <ProviderIcon kind={entry.kind} cli={entry.cli} />}
         <span className="thread-picker-label">
-          {current?.label || value.model || t("Choose a model")}
+          {current?.label ||
+            (value.model === CLI_DEFAULT ? t("CLI default") : value.model) ||
+            t("Choose a model")}
         </span>
         <ChevronDown size={13} aria-hidden="true" />
       </button>
