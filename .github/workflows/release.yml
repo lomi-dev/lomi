@@ -241,48 +241,6 @@ jobs:
           # The GPU overlay in matrix.args must follow it: it lists both workers.
           args: --config src-tauri/tauri.stt.conf.json ${{ matrix.args }} --features stt -- --locked
 
-      # Every updater artifact (the files with a minisign .sig) also gets a
-      # composite ML-DSA-65 + Ed25519 .pqsig, which the app checks before
-      # installing. The tool comes from the pinned lomi-remote checkout.
-      - name: build the post-quantum signing tool without secrets
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f ../lomi-remote/release/pq-sign/Cargo.toml || { echo "The pinned lomi-remote source has no release/pq-sign." >&2; exit 1; }
-          cargo build --locked --release --manifest-path ../lomi-remote/release/pq-sign/Cargo.toml
-
-      - name: sign updater artifacts with the post-quantum key
-        shell: bash
-        env:
-          LOMI_RELEASE_PQ_DESKTOP_KEY: ${{ secrets.LOMI_RELEASE_PQ_DESKTOP_KEY }}
-        run: |
-          set -euo pipefail
-          tool="$PWD/../lomi-remote/release/pq-sign/target/release/lomi-pq-sign"
-          public=$(python3 scripts/updater-public-key.py)
-          mapfile -t sigs < <(find src-tauri/target -path '*/release/bundle/*' -name '*.sig')
-          if [ "${#sigs[@]}" -eq 0 ]; then
-            echo "No updater artifacts found to sign." >&2
-            exit 1
-          fi
-          for sig in "${sigs[@]}"; do
-            artifact="${sig%.sig}"
-            test -f "$artifact" || { echo "Missing updater artifact $artifact." >&2; exit 1; }
-            "$tool" sign --kind desktop-artifact --key-env LOMI_RELEASE_PQ_DESKTOP_KEY "$artifact"
-            "$tool" verify --kind desktop-artifact --public-key "$public" "$artifact"
-          done
-
-      - name: upload post-quantum signatures
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          mapfile -t sigs < <(find src-tauri/target -path '*/release/bundle/*' -name '*.sig')
-          for sig in "${sigs[@]}"; do
-            gh release upload "$RELEASE_TAG" "${sig%.sig}.pqsig" --clobber
-          done
-
       - name: verify AppImage backend selection before publishing
         if: runner.os == 'Linux'
         shell: bash
@@ -337,3 +295,42 @@ jobs:
             gh release upload "$RELEASE_TAG" "$dmg" --clobber
             rm -f "$receipt"
           done
+
+  # Every updater artifact (the assets with a minisign .sig) also gets a composite
+  # ML-DSA-65 + Ed25519 .pqsig. The app asks for `<artifact URL>.pqsig`, so this
+  # signs the assets under their published names: tauri-action renames macOS archives.
+  sign-post-quantum:
+    needs: publish-tauri
+    environment: lomi-release
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up pinned canonical shared sources
+        uses: ./.github/actions/setup-canonical-sources
+        with:
+          desktop-relative-path: .
+          remote-repository: ${{ vars.LOMI_REMOTE_CORE_REPOSITORY }}
+          remote-sha: ${{ vars.LOMI_REMOTE_CORE_SHA }}
+          remote-web-sha: ${{ vars.REMOTE_WEB_SHA }}
+          checkout-token: ${{ secrets.CANONICAL_SOURCE_TOKEN || github.token }}
+
+      - name: install Rust stable
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # dtolnay/rust-toolchain@stable
+
+      - name: build the post-quantum signing tool without secrets
+        run: cargo build --locked --release --manifest-path ../lomi-remote/release/pq-sign/Cargo.toml
+
+      - name: sign updater artifacts with the post-quantum key
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          LOMI_PQ_SIGN: ../lomi-remote/release/pq-sign/target/release/lomi-pq-sign
+          LOMI_RELEASE_PQ_DESKTOP_KEY: ${{ secrets.LOMI_RELEASE_PQ_DESKTOP_KEY }}
+        run: scripts/sign-release-assets.sh "$RELEASE_TAG"

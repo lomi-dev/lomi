@@ -34,9 +34,9 @@ hash of the pinned host source (CLI catalog: `dd7ca185533849a49728ce09da8e748d62
 Every updater artifact must be published with `<artifact>.pqsig`, a composite
 ML-DSA-65 + Ed25519 signature (kind `desktop-artifact`, see
 `lomi-remote/docs/specs/pq-crypto.md` section 6); the app refuses to install
-an update without a valid one, and `RELEASE_PUBLIC_KEY` in
-`src-tauri/src/updater.rs` is a placeholder until the owner supplies the
-production key. Local and debug builds without the pins
+an update without a valid one. The `sign-post-quantum` job adds these files to
+the draft with `scripts/sign-release-assets.sh` after all platforms are built; it
+waits for its own environment approval. Local and debug builds without the pins
 still work fully; only Remote is unavailable.
 
 Before enabling desktop release builds, publish the canonical host source to
