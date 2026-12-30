@@ -483,8 +483,11 @@ fn execute_process(
 
 /// Repository config must not start programs for an agent-initiated mutation:
 /// hooks (the plan never covers `.git/hooks` or `.husky`), fsmonitor and `ext::`
-/// transports. Audit 2026-12: D2-4, X2-4.
-pub(crate) const PROGRAM_HARDENING: [&str; 6] = [
+/// transports. Audit 2026-12: D2-4, X2-4. Background maintenance outlives Git and
+/// would look like an abandoned process.
+pub(crate) const PROGRAM_HARDENING: [&str; 8] = [
+    "-c",
+    "maintenance.auto=false",
     "-c",
     "core.hooksPath=/dev/null",
     "-c",

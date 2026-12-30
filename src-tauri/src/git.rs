@@ -38,10 +38,13 @@ fn mutation_command_with_environment(
     let mut command = Command::new("git");
     // Repo-configured fsmonitor and `ext::` transports are never wanted. Hooks
     // stay: they are the user's own for commits they start in the app.
+    // Background maintenance outlives Git and would look like an abandoned process.
     command
         .args([
             "-c",
             "core.fsmonitor=false",
+            "-c",
+            "maintenance.auto=false",
             "-c",
             "protocol.ext.allow=never",
         ])

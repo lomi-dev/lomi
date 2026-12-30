@@ -1399,9 +1399,8 @@ mod tests {
         }
 
         let head = checked(client.path(), &["rev-parse", "HEAD"]);
-        assert!(pull(root_text(client.path()), true)
-            .unwrap_err()
-            .contains("untracked or ignored file"));
+        let error = pull(root_text(client.path()), true).unwrap_err();
+        assert!(error.contains("untracked or ignored file"), "{error}");
         assert_eq!(checked(client.path(), &["rev-parse", "HEAD"]), head);
         let kept = if directory {
             local.join("held.secret")
@@ -1537,6 +1536,15 @@ mod tests {
         assert!(pidfile.is_file());
         assert!(error.contains("left output open after its process tree exited"));
         assert!(started.elapsed() < std::time::Duration::from_secs(4));
+    }
+
+    /// `git merge` detaches maintenance, which the runner reports as an unknown outcome.
+    #[test]
+    fn mutation_commands_never_start_background_maintenance() {
+        let root = repository();
+        checked(root.path(), &["config", "maintenance.auto", "true"]);
+        let value = checked(root.path(), &["config", "--get", "maintenance.auto"]);
+        assert_eq!(value, b"false\n");
     }
 
     #[test]
