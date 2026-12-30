@@ -464,6 +464,7 @@ export function useExplorerActions(props: Props) {
                         : prompt.entry.isDirectory
                     }
                     size={14}
+                    badge
                   />
                   <input
                     aria-label={t("{title} name", { title })}

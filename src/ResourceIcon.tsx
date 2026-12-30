@@ -26,7 +26,7 @@ export default function ResourceIcon({
   const [failed, setFailed] = useState("");
   const Fallback =
     fallback ?? (folder ? (expanded ? FolderOpen : Folder) : File);
-  if (!theme && badge && !fallback)
+  if (!theme && badge && !folder && !fallback)
     return <FileTypeIcon path={path} size={size} {...props} />;
   if (!theme) return <Fallback size={size} aria-hidden="true" {...props} />;
   const selected = fileIconDefinition(

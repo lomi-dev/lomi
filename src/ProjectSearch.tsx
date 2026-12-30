@@ -396,7 +396,7 @@ export default function ProjectSearch({
                 ) : (
                   <ChevronDown size={12} />
                 )}
-                <ResourceIcon path={path} size={14} />
+                <ResourceIcon path={path} size={14} badge />
                 <span className="search-file-name">{basename(path, root)}</span>
                 <span className="search-file-directory">
                   {parentPath(path, root)}

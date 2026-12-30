@@ -725,6 +725,7 @@ function Directory(props: DirectoryProps) {
                     folder={entry.isDirectory}
                     expanded={open}
                     size={14}
+                    badge
                   />
                   <span className={entry.name.startsWith(".") ? "dotfile" : ""}>
                     {entry.name}
