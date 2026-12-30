@@ -133,7 +133,8 @@ export default function Select({
         onPointerDown={(event) => {
           // Safari blurs an already focused button on mouse down, before its toggle.
           event.preventDefault();
-          trigger.current?.focus({ preventScroll: true });
+          // Coming from a text field, WebKit would draw the keyboard focus ring.
+          trigger.current?.focus({ preventScroll: true, focusVisible: false });
         }}
         onClick={() => {
           trigger.current?.focus({ preventScroll: true });
