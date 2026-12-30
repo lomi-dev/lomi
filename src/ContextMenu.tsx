@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
+import { Check } from "./icons";
 
 export interface ContextAction {
   label: string;
@@ -11,6 +12,8 @@ export interface ContextAction {
   badge?: ReactNode;
   description?: string;
   danger?: boolean;
+  /** Set on the options of a single choice; the chosen one shows a check. */
+  checked?: boolean;
 }
 
 export default function ContextMenu({
@@ -30,7 +33,8 @@ export default function ContextMenu({
   /** Bottom edge to use when the menu does not fit below `y`. */
   above?: number;
   label: string;
-  actions: (ContextAction | null)[];
+  /** `null` draws a divider, a string a section heading. */
+  actions: (ContextAction | string | null)[];
   onClose: () => void;
   align?: "start" | "end";
   trigger?: RefObject<HTMLButtonElement | null>;
@@ -111,10 +115,15 @@ export default function ContextMenu({
       }}
     >
       {actions.map((action, index) =>
-        action ? (
+        typeof action === "string" ? (
+          <div key={index} className="menu-label">
+            {action}
+          </div>
+        ) : action ? (
           <button
             type="button"
-            role="menuitem"
+            role={action.checked === undefined ? "menuitem" : "menuitemradio"}
+            aria-checked={action.checked}
             aria-label={action.label}
             aria-description={action.description}
             tabIndex={-1}
@@ -139,6 +148,7 @@ export default function ContextMenu({
               <span className="menu-item-badge">{action.badge}</span>
             )}
             {action.shortcut && <kbd>{action.shortcut}</kbd>}
+            {action.checked && <Check size={14} />}
           </button>
         ) : (
           <div key={index} role="separator" className="menu-divider" />

@@ -1,8 +1,8 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import ContextMenu, { type ContextAction } from "../ContextMenu";
 import { useT } from "../i18n";
-import { Check, Copy, LoaderCircle, Mic, MicOff, Settings } from "../icons";
+import { Copy, LoaderCircle, Mic, MicOff, Settings } from "../icons";
 import { IconButton } from "../ui";
 import { chooseModel, chosenModel } from "./stt-preferences";
 import {
@@ -22,11 +22,8 @@ function elapsed(since: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-type Menu = {
-  x: number;
-  y: number;
-  models: { id: string; name: string; state: string }[];
-};
+type Model = { id: string; name: string; state: string; languages: string[] };
+type Menu = { anchor: DOMRect; models: Model[] };
 
 export default function MicStatusButton({
   target,
@@ -37,12 +34,13 @@ export default function MicStatusButton({
   /** Status-bar side; the button leads Source Control's group. */
   side: "left" | "right";
 }) {
-  const { t } = useT();
+  const { t, tp } = useT();
   const state = useSyncExternalStore(subscribeDictation, dictationState);
   const [hint, setHint] = useState<string>();
   const [, tick] = useState(0);
   const [available, setAvailable] = useState(false);
   const [menu, setMenu] = useState<Menu>();
+  const trigger = useRef<HTMLButtonElement>(null);
   // Another panel's session owns the microphone.
   // Builds without the `stt` feature have no such command: the button stays hidden.
   useEffect(() => {
@@ -78,6 +76,8 @@ export default function MicStatusButton({
             : t("Dictate"));
 
   function click() {
+    setMenu(undefined);
+    if (menu && !recording) return;
     // A starting microphone can take ~1.5 s to deliver sound; allow stopping.
     if (recording || state.phase === "starting") return stopDictation();
     if (state.unsent) return void copyUnsent().catch(() => {});
@@ -99,53 +99,58 @@ export default function MicStatusButton({
     );
   }
 
-  async function openMenu(x: number, y: number) {
-    const models = await api<Menu["models"]>("stt_list_models").catch(() => []);
+  async function openMenu(button: HTMLButtonElement) {
+    trigger.current = button;
+    const models = await api<Model[]>("stt_list_models").catch(() => []);
     setMenu({
-      x,
-      y,
+      anchor: button.getBoundingClientRect(),
       models: models.filter((model) => model.state === "ready"),
     });
   }
 
-  const actions = (open: Menu): (ContextAction | null)[] => {
+  const actions = (open: Menu): (ContextAction | string | null)[] => {
     const chosen =
       open.models.find((model) => model.id === chosenModel()) ?? open.models[0];
-    const mark = (on: boolean) =>
-      on ? <Check size={14} /> : <span className="stt-menu-spacer" />;
-    const recent = recentTranscripts();
-    const groups: ContextAction[][] = [
-      open.models.map((model) => ({
-        label: model.name,
-        icon: mark(model.id === chosen?.id),
-        run: () => chooseModel(model.id),
-      })),
-      [
-        {
-          label: t("Copy last transcription"),
-          icon: <Copy size={14} />,
-          disabled: !recent.length,
-          run: () => void copyTranscript(recent[0]).catch(() => {}),
-        },
-        // Older transcripts; clicking one copies it.
-        ...recent.slice(1).map((text) => ({
-          label: text.length > 48 ? `${text.slice(0, 47)}…` : text,
-          icon: <span className="stt-menu-spacer" />,
-          description: text,
-          run: () => void copyTranscript(text).catch(() => {}),
-        })),
-      ],
-      [
-        {
-          label: t("Speech settings"),
-          icon: <Settings size={14} />,
-          run: () => void api("open_settings", { page: "speech" }),
-        },
-      ],
+    // Items are keyed by label, so a repeated transcript is listed once.
+    const recent = [...new Set(recentTranscripts())];
+    return [
+      ...(open.models.length
+        ? [
+            t("Speech model"),
+            ...open.models.map(({ id, name, languages }) => ({
+              label: name,
+              badge:
+                languages.length === 1 && languages[0] === "en"
+                  ? t("English")
+                  : tp(
+                      languages.length,
+                      "{count} language",
+                      "{count} languages",
+                    ),
+              checked: id === chosen?.id,
+              run: () => chooseModel(id),
+            })),
+            null,
+          ]
+        : []),
+      ...(recent.length
+        ? [
+            t("Recent transcriptions"),
+            ...recent.map((text) => ({
+              label: text,
+              description: t("Copy"),
+              badge: <Copy size={14} />,
+              run: () => void copyTranscript(text).catch(() => {}),
+            })),
+            null,
+          ]
+        : []),
+      {
+        label: t("Speech settings"),
+        icon: <Settings size={14} />,
+        run: () => void api("open_settings", { page: "speech" }),
+      },
     ];
-    return groups
-      .filter((group) => group.length)
-      .flatMap((group, index) => (index ? [null, ...group] : group));
   };
 
   const button = (
@@ -156,15 +161,12 @@ export default function MicStatusButton({
       aria-pressed={recording}
       aria-busy={busy || undefined}
       aria-haspopup="menu"
+      aria-expanded={!!menu}
       onClick={click}
       onBlur={() => setHint(undefined)}
       onContextMenu={(event) => {
         event.preventDefault();
-        const bounds = event.currentTarget.getBoundingClientRect();
-        void openMenu(
-          event.clientX || bounds.left,
-          event.clientY || bounds.top,
-        );
+        void openMenu(event.currentTarget);
       }}
       onKeyDown={(event) => {
         if (
@@ -172,8 +174,7 @@ export default function MicStatusButton({
           (event.shiftKey && event.key === "F10")
         ) {
           event.preventDefault();
-          const bounds = event.currentTarget.getBoundingClientRect();
-          void openMenu(bounds.left, bounds.top);
+          void openMenu(event.currentTarget);
         }
       }}
     >
@@ -217,8 +218,12 @@ export default function MicStatusButton({
       </span>
       {menu && (
         <ContextMenu
-          x={menu.x}
-          y={menu.y}
+          x={side === "right" ? menu.anchor.right : menu.anchor.left}
+          y={menu.anchor.bottom + 6}
+          above={menu.anchor.top - 6}
+          align={side === "right" ? "end" : "start"}
+          trigger={trigger}
+          className="stt-menu"
           label={t("Dictation")}
           actions={actions(menu)}
           onClose={() => setMenu(undefined)}

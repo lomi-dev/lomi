@@ -3892,9 +3892,33 @@ svg {
 .stt-preview-tentative {
   color: var(--color-muted-text);
 }
-.stt-menu-spacer {
-  width: 14px;
+.stt-menu {
+  width: 320px;
+  max-height: calc(100vh - var(--statusbar-height) - 24px);
+}
+.stt-menu .menu-label {
+  padding-bottom: var(--space-3);
+}
+/* Keeps the languages in one column with and without the check. */
+.stt-menu .menu-item[aria-checked="false"] {
+  padding-right: calc(var(--space-8) + 14px + var(--space-9));
+}
+.stt-menu .menu-item > .menu-item-badge {
+  display: flex;
   flex: none;
+  color: var(--color-muted-text);
+  font-size: var(--font-size-11);
+}
+.stt-menu .menu-item:is(:hover, :focus-visible) > .menu-item-badge {
+  color: var(--color-surface-text);
+}
+.stt-menu .menu-item > span:not(.menu-item-badge) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .stt-live {
   position: absolute;
