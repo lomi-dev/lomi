@@ -17,8 +17,9 @@ quiet navigation chrome and one raised content surface.
   live states. Violet 300/500 marks keyboard focus and text selection.
 - Added lines, `+N` counts and new files use `--lomi-success`, removals use
   `--color-error`; violet never means "added".
-- The project switcher ends where the left sidebar does, so tabs start at the
-  stage edge. Tabs size to their title up to `--tab-max-width`.
+- The project switcher is as wide as the project name and the tabs follow it. A
+  long name is cut where the left sidebar ends. The active tab is a plain fill
+  without an outline. Tabs size to their title up to `--tab-max-width`.
 - Panels stay close to their content: file and diff headings are one 26 px row,
   Save appears only when there is something to save, and a chat tab has no
   heading (History and New chat float in its corner). A chat in a split keeps
