@@ -59,10 +59,8 @@ function sameProcess(
 }
 
 function formatPercent(value: number) {
-  return `${new Intl.NumberFormat(undefined, {
-    maximumFractionDigits: 1,
-    minimumFractionDigits: value > 0 && value < 1 ? 1 : 0,
-  }).format(value)}%`;
+  // A rounded "0%" would read as used up.
+  return value > 0 && value < 1 ? "<1%" : `${Math.round(value)}%`;
 }
 
 function formatQuantity(value: number | null, unit: string | null) {
