@@ -28,6 +28,7 @@ export default function ThreadPermissions({
   return (
     <div
       className="thread-effort"
+      data-permissions={value}
       title={
         disabled ? t("Stop the reply before changing permissions.") : undefined
       }

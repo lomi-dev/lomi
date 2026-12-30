@@ -152,6 +152,7 @@ export const Mic = Lucide.Mic;
 export const GripVertical = Lucide.GripVertical;
 export const MicOff = Lucide.MicOff;
 export const LoaderCircle = Lucide.LoaderCircle;
+export const Lightbulb = Lucide.Lightbulb;
 export const MessageSquare = Lucide.MessageSquare;
 export const Send = Lucide.Send;
 export const Github = Lucide.createLucideIcon("Github", [

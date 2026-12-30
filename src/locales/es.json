@@ -1404,7 +1404,6 @@
   "Loading files…": "Cargando archivos…",
   "Stop": "Detener",
   "Send": "Enviar",
-  "Chat history": "Historial de chats",
   "No chats in this workspace yet.": "Aún no hay chats en este espacio de trabajo.",
   "CLI · ": "CLI · ",
   "Rename chat": "Renombrar chat",
@@ -1419,7 +1418,6 @@
   "The chat is still loading.": "El chat aún se está cargando.",
   "Double-click to rename": "Haz doble clic para renombrar",
   "This thread was deleted.": "Esta conversación se eliminó.",
-  "Pick a provider and model below, then write a message.": "Elige abajo un proveedor y un modelo y escribe un mensaje.",
   "Drop files to attach": "Suelta archivos para adjuntarlos",
   "Start a new chat?": "¿Iniciar un chat nuevo?",
   "The current chat stays in this workspace's history.": "El chat actual permanece en el historial de este espacio de trabajo.",
@@ -2315,11 +2313,6 @@
   "Failed": "Fallido",
   "Thinking": "Pensando",
   "Thought": "Pensamiento",
-  "{count} steps": {
-    "one": "{count} paso",
-    "many": "{count} pasos",
-    "other": "{count} pasos"
-  },
   "Tokens: input {input}, output {output}": "Tokens: entrada {input}, salida {output}",
   "{input} in, {output} out": "{input} ent., {output} sal.",
   "Allow": "Permitir",
@@ -2406,7 +2399,6 @@
   "Lomi": "Lomi",
   "Skills": "Habilidades",
   "Type to filter · ↑↓ to move · Enter to insert": "Escribe para filtrar · ↑↓ para moverte · Intro para insertar",
-  "Answer the agent's question below": "Responde abajo a la pregunta del agente",
   "Select all that apply": "Selecciona todas las que correspondan",
   "Send ({shortcut})": "Enviar ({shortcut})",
   "Stop ({shortcut})": "Detener ({shortcut})",
@@ -2951,5 +2943,70 @@
     "other": "Push de {count} commits"
   },
   "{path} will hold only this version. Edits you made in it while resolving the conflict are lost.": "{path} contendrá solo esta versión. Se perderán los cambios que hiciste en él al resolver el conflicto.",
-  "Use this version": "Usar esta versión"
+  "Use this version": "Usar esta versión",
+  "Recent chats": "Chats recientes",
+  "Search chats": "Buscar chats",
+  "No matching chats": "No hay chats que coincidan",
+  "Today": "Hoy",
+  "Yesterday": "Ayer",
+  "Last 7 days": "Últimos 7 días",
+  "Older": "Anteriores",
+  "Run this command?": "¿Ejecutar este comando?",
+  "Edit this file?": "¿Editar este archivo?",
+  "Allow this step?": "¿Permitir este paso?",
+  "Waiting for your answer": "Esperando tu respuesta",
+  "Thinking…": "Pensando…",
+  "Show less": "Mostrar menos",
+  "Show more": "Mostrar más",
+  "Go to the latest message": "Ir al mensaje más reciente",
+  "Reading {target}": "Leyendo {target}",
+  "Read {target}": "Leído: {target}",
+  "Editing {target}": "Editando {target}",
+  "Edited {target}": "Editado: {target}",
+  "Searching for {target}": "Buscando {target}",
+  "Searched for {target}": "Búsqueda: {target}",
+  "Running {target}": "Ejecutando {target}",
+  "Ran {target}": "Ejecutado: {target}",
+  "Looking up {target}": "Consultando {target}",
+  "Looked up {target}": "Consultado: {target}",
+  "Subagent: {target}": "Subagente: {target}",
+  "Write a follow-up…": "Escribe otro mensaje…",
+  "Ask {agent}": "Escribe a {agent}",
+  "Ask {agent} · @ for files, / for commands": "Escribe a {agent} · @ archivos, / comandos",
+  "Ask {agent} · / for commands": "Escribe a {agent} · / comandos",
+  "Read {count} files": {
+    "one": "Leído {count} archivo",
+    "many": "Leídos {count} de archivos",
+    "other": "Leídos {count} archivos"
+  },
+  "Edited {count} files": {
+    "one": "Editado {count} archivo",
+    "many": "Editados {count} de archivos",
+    "other": "Editados {count} archivos"
+  },
+  "Ran {count} commands": {
+    "one": "Ejecutado {count} comando",
+    "many": "Ejecutados {count} de comandos",
+    "other": "Ejecutados {count} comandos"
+  },
+  "Looked up {count} pages": {
+    "one": "Consultada {count} página",
+    "many": "Consultadas {count} de páginas",
+    "other": "Consultadas {count} páginas"
+  },
+  "Used {count} subagents": {
+    "one": "Usado {count} subagente",
+    "many": "Usados {count} de subagentes",
+    "other": "Usados {count} subagentes"
+  },
+  "Used {count} tools": {
+    "one": "Usada {count} herramienta",
+    "many": "Usadas {count} de herramientas",
+    "other": "Usadas {count} herramientas"
+  },
+  "Searched the project {count} times": {
+    "one": "Búsqueda en el proyecto",
+    "many": "{count} de búsquedas en el proyecto",
+    "other": "{count} búsquedas en el proyecto"
+  }
 }

@@ -19,6 +19,11 @@ const aliases: Record<string, string> = {
   yml: "yaml",
   markdown: "md",
 };
+/** Display name of a fenced block's language, such as "TypeScript" for `ts`. */
+export const languageName = (language: string) => {
+  const key = language.toLowerCase();
+  return editorLanguage(`x.${aliases[key] ?? key}`)?.name ?? language;
+};
 const parsers = new Map<string, Promise<Parser | null>>();
 
 function parserFor(language: string): Promise<Parser | null> {

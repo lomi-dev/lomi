@@ -8,21 +8,21 @@ import {
 } from "react";
 import { errorMessage } from "../api";
 import { useT } from "../i18n";
-import { History, Plus } from "../icons";
+import { History, Pencil, Plus, Trash2 } from "../icons";
 import { registerChatUsage, registerRemoteChatUsage } from "../chat-usage";
 import { newId, type ThreadTab } from "../model";
 import LomiSymbol from "../LomiSymbol";
 import { IconButton, Modal } from "../ui";
 import { useAttachments } from "./attachment-store";
-import { useChatBackend } from "./chat-backend";
+import { localChat, useChatBackend } from "./chat-backend";
 import EffortSelect, { loadEfforts, useEfforts } from "./EffortSelect";
-import { hasPendingApproval, isPendingQuestion } from "./activity";
+import { isPendingQuestion } from "./activity";
 import { isNewCommand } from "./commands";
 import { effortFor, initialEffort } from "./effort";
 import ProviderModelPicker, { type Choice } from "./ProviderModelPicker";
 import { decide, editable } from "./send-queue";
 import ThreadComposer from "./ThreadComposer";
-import ThreadHistory from "./ThreadHistory";
+import ThreadHistory, { RecentChats } from "./ThreadHistory";
 import ThreadMessages from "./ThreadMessages";
 import ThreadPermissions from "./ThreadPermissions";
 import {
@@ -79,6 +79,7 @@ export default function ThreadPane({
   const [choice, setChoice] = useState<Choice>();
   // New chats only; undefined keeps the prefill from the defaults.
   const [effortChoice, setEffortChoice] = useState<string | null>();
+  const [permissionsChoice, setPermissionsChoice] = useState<Permissions>();
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [rewinding, setRewinding] = useState(false);
@@ -102,6 +103,7 @@ export default function ThreadPane({
   useEffect(() => {
     setChoice(undefined);
     setEffortChoice(undefined);
+    setPermissionsChoice(undefined);
   }, [tab.threadId]);
   // Workbench routes native file drops over this pane here (see Workbench.tsx).
   useEffect(() => {
@@ -321,6 +323,9 @@ export default function ThreadPane({
           },
           chat,
         );
+        // Before the first send: the agent gets exactly the access shown here.
+        if (entry.kind === "cli" && permissions !== summary.permissions)
+          summary = await updateThread(summary, { permissions }, chat);
         threadId = summary.threadId;
         getThreadView(threadId, chat).seed(summary);
         onChange({ threadId, title: summary.title });
@@ -513,7 +518,7 @@ export default function ThreadPane({
   };
 
   async function changePermissions(next: Permissions) {
-    if (!thread) return;
+    if (!thread) return setPermissionsChoice(next);
     try {
       await updateThread(thread, { permissions: next }, chat);
       await view?.refresh();
@@ -559,9 +564,6 @@ export default function ThreadPane({
         : Promise.resolve(),
     [threadId, chat],
   );
-  const waiting = items.some(
-    (item) => item.streaming && hasPendingApproval(item.activity),
-  );
   const pendingQuestion =
     items
       .filter((item) => item.streaming)
@@ -583,8 +585,10 @@ export default function ThreadPane({
     }
   }
 
-  const openThread = (next: ThreadSummary) =>
+  const openThread = (next: ThreadSummary) => {
+    setHistoryOpen(false);
     onChange({ threadId: next.threadId, title: next.title });
+  };
   const startNewChat = () => {
     setConfirmNew(false);
     setError("");
@@ -598,6 +602,12 @@ export default function ThreadPane({
   const shownError = error || state.error;
   const title = thread?.title ?? tab.title;
   const fresh = !tab.threadId;
+  // The Host starts chats read-only, whatever this device's defaults say.
+  const permissions =
+    thread?.permissions ??
+    permissionsChoice ??
+    (chat === localChat ? settings?.defaults.permissions : undefined) ??
+    "read-only";
 
   return (
     <section
@@ -634,6 +644,9 @@ export default function ThreadPane({
         )}
         <IconButton
           title={t("History")}
+          data-menu-trigger
+          aria-haspopup="dialog"
+          aria-expanded={historyOpen}
           aria-pressed={historyOpen}
           onClick={() => setHistoryOpen((open) => !open)}
         >
@@ -644,7 +657,7 @@ export default function ThreadPane({
         </IconButton>
       </header>
       <div className="thread-body">
-        <div className="thread-main">
+        <div className="thread-main" data-fresh={fresh || undefined}>
           {tab.threadId && !state.loaded && (
             <p className="thread-empty" role="status">
               {t("Loading chat…")}
@@ -660,11 +673,8 @@ export default function ThreadPane({
           )}
           {!state.missing && fresh && !items.length && (
             <div className="thread-empty">
-              <LomiSymbol size={30} />
+              <LomiSymbol size={28} />
               <p className="thread-empty-title">{t("What are we building?")}</p>
-              <p className="thread-note">
-                {t("Pick a provider and model below, then write a message.")}
-              </p>
             </div>
           )}
           {!state.missing && (!!items.length || !fresh) && (
@@ -689,11 +699,6 @@ export default function ThreadPane({
             {blockReason && !state.missing && (
               <div className="thread-notice" role="status">
                 {blockReason}
-              </div>
-            )}
-            {waiting && (
-              <div className="thread-notice" role="status">
-                {t("Waiting for your approval")}
               </div>
             )}
             {shownError && (
@@ -753,30 +758,27 @@ export default function ThreadPane({
                             {tp(files, "{count} file", "{count} files")}
                           </span>
                         )}
-                        <button
-                          type="button"
-                          className="button"
-                          aria-describedby={`${queueId}-${item.id}`}
-                          disabled={!composerEmpty}
+                        <IconButton
                           title={
-                            !composerEmpty
-                              ? t(
+                            composerEmpty
+                              ? t("Edit")
+                              : t(
                                   "Clear the message field to edit this message.",
                                 )
-                              : undefined
                           }
+                          aria-describedby={`${queueId}-${item.id}`}
+                          disabled={!composerEmpty}
                           onClick={() => editQueued(item.id)}
                         >
-                          {t("Edit")}
-                        </button>
-                        <button
-                          type="button"
-                          className="button"
+                          <Pencil size={13} />
+                        </IconButton>
+                        <IconButton
+                          title={t("Remove")}
                           aria-describedby={`${queueId}-${item.id}`}
                           onClick={() => removeQueued(item.id)}
                         >
-                          {t("Remove")}
-                        </button>
+                          <Trash2 size={13} />
+                        </IconButton>
                       </li>
                     );
                   })}
@@ -797,7 +799,21 @@ export default function ThreadPane({
                   (tab.threadId !== null && !state.loaded)
                 }
                 sendKey={settings?.behavior.sendKey ?? "enter"}
-                placeholder={t("Message")}
+                placeholder={
+                  running
+                    ? t("Write a follow-up…")
+                    : !entry
+                      ? t("Message")
+                      : entry.kind !== "cli" || !chat.supports("commands")
+                        ? t("Ask {agent}", { agent: entry.label })
+                        : tab.threadId && chat.supports("mentions")
+                          ? t("Ask {agent} · @ for files, / for commands", {
+                              agent: entry.label,
+                            })
+                          : t("Ask {agent} · / for commands", {
+                              agent: entry.label,
+                            })
+                }
                 focusKey={focusKey || undefined}
                 lastUserText={
                   items
@@ -837,9 +853,9 @@ export default function ThreadPane({
                   />
                 }
                 permissions={
-                  thread?.kind === "cli" ? (
+                  (thread ?? entry)?.kind === "cli" ? (
                     <ThreadPermissions
-                      value={thread.permissions}
+                      value={permissions}
                       disabled={running || sending}
                       onChange={(next) => void changePermissions(next)}
                     />
@@ -857,23 +873,32 @@ export default function ThreadPane({
               />
             )}
           </div>
+          {fresh && (
+            <RecentChats
+              project={projectPath}
+              workspaceId={workspaceId}
+              entries={entries}
+              onOpen={openThread}
+            />
+          )}
         </div>
-        {historyOpen && (
-          <ThreadHistory
-            project={projectPath}
-            workspaceId={workspaceId}
-            activeId={tab.threadId}
-            onOpen={openThread}
-            onRenamed={(next) => {
-              if (next.threadId === tab.threadId)
-                onChange({ title: next.title });
-            }}
-            onDeleted={(id) => {
-              if (id === tab.threadId) startNewChat();
-            }}
-          />
-        )}
       </div>
+      {historyOpen && (
+        <ThreadHistory
+          project={projectPath}
+          workspaceId={workspaceId}
+          activeId={tab.threadId}
+          entries={entries}
+          onOpen={openThread}
+          onRenamed={(next) => {
+            if (next.threadId === tab.threadId) onChange({ title: next.title });
+          }}
+          onDeleted={(id) => {
+            if (id === tab.threadId) startNewChat();
+          }}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
       {dragging && (
         <div className="thread-drop" aria-hidden="true">
           {t("Drop files to attach")}

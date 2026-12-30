@@ -131,6 +131,11 @@ function useModelGroups(entries: readonly ProviderEntry[], open: boolean) {
   return groups;
 }
 
+/** "Opus" over "opus" says the same thing twice. */
+const plainName = (name: string) => name.toLowerCase().replace(/[\s_-]+/g, "");
+const namesDiffer = ({ id, label }: ModelOption) =>
+  plainName(label) !== plainName(id);
+
 /** One searchable list of models, grouped by provider. */
 export default function ProviderModelPicker({
   entries,
@@ -204,7 +209,17 @@ export default function ProviderModelPicker({
           ) : (
             <div
               className="thread-picker-body"
-              style={{ "--picker-rows": rows } as CSSProperties}
+              style={
+                {
+                  "--picker-rows": rows,
+                  // Rows that also show the model id are two lines tall.
+                  "--picker-row": visible.some((group) =>
+                    group.models.some(namesDiffer),
+                  )
+                    ? "46px"
+                    : "36px",
+                } as CSSProperties
+              }
             >
               {visible.length > 1 && (
                 <ul
@@ -254,7 +269,7 @@ export default function ProviderModelPicker({
                           <span className="thread-picker-name">
                             {model.label}
                           </span>
-                          {model.label !== model.id && <code>{model.id}</code>}
+                          {namesDiffer(model) && <code>{model.id}</code>}
                         </span>
                         {active && <Check size={14} aria-hidden="true" />}
                       </button>

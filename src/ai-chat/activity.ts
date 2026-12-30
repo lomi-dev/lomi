@@ -1,4 +1,9 @@
-import type { Activity, ThreadLive, ThreadMessage } from "./types.ts";
+import type {
+  Activity,
+  ActivityKind,
+  ThreadLive,
+  ThreadMessage,
+} from "./types.ts";
 import type { LiveChunk } from "./thread-runtime.ts";
 
 export type Part =
@@ -31,7 +36,7 @@ export function upsertActivity(
 /**
  * Splits text at activity offsets (UTF-16 indexes, clamped) into text parts
  * and groups of consecutive same-offset activities. Always ends with a text
- * part, possibly empty, so a streaming caret has a place to render.
+ * part, possibly empty.
  */
 export function interleave(
   text: string,
@@ -115,7 +120,7 @@ export function liveText(
 /** Completed activities beyond `limit` collapse; running, failed and pending stay. */
 export function collapseGroup(
   group: readonly Activity[],
-  limit = 3,
+  limit = 1,
 ): { collapsed: Activity[]; visible: Activity[] } {
   const done = group.filter(
     (item) =>
@@ -135,6 +140,43 @@ export function collapseGroup(
         item.kind === "notice",
     ),
   };
+}
+
+/** What a folded group did, in order; a file read or edited twice counts once. */
+export function stepCounts(
+  group: readonly Activity[],
+): { kind: ActivityKind; count: number }[] {
+  const seen = new Map<ActivityKind, Set<string>>();
+  for (const { id, kind, title } of group) {
+    if (kind === "reasoning") continue;
+    const known = seen.get(kind) ?? new Set();
+    // Codex joins the paths of one edit with ", ".
+    const names =
+      kind === "edit" ? title.split(", ") : [kind === "read" ? title : id];
+    for (const name of names) known.add(name);
+    seen.set(kind, known);
+  }
+  return [...seen].map(([kind, { size }]) => ({ kind, count: size }));
+}
+
+/** Some agents send titles such as "Read a.txt"; those need no verb from us. */
+export const namesItself = (title: string) =>
+  /^(read|edit|writ|creat|updat|search|grep|glob|find|list|fetch|open)\w*:? /i.test(
+    title,
+  );
+
+/** History section of a past moment, by local calendar day. */
+export function dayGroup(
+  ms: number,
+  now: number,
+): "today" | "yesterday" | "week" | "older" {
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  if (ms >= midnight.getTime()) return "today";
+  midnight.setDate(midnight.getDate() - 1);
+  if (ms >= midnight.getTime()) return "yesterday";
+  midnight.setDate(midnight.getDate() - 6);
+  return ms >= midnight.getTime() ? "week" : "older";
 }
 
 export interface DiffLine {

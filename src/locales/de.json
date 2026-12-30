@@ -1385,7 +1385,6 @@
   "Loading files…": "Dateien werden geladen…",
   "Stop": "Stopp",
   "Send": "Senden",
-  "Chat history": "Chatverlauf",
   "No chats in this workspace yet.": "In diesem Arbeitsbereich gibt es noch keine Chats.",
   "CLI · ": "CLI · ",
   "Rename chat": "Chat umbenennen",
@@ -1400,7 +1399,6 @@
   "The chat is still loading.": "Der Chat wird noch geladen.",
   "Double-click to rename": "Zum Umbenennen doppelklicken",
   "This thread was deleted.": "Dieser Thread wurde gelöscht.",
-  "Pick a provider and model below, then write a message.": "Wähle unten einen Anbieter und ein Modell und schreibe dann eine Nachricht.",
   "Drop files to attach": "Dateien zum Anhängen hierher ziehen",
   "Start a new chat?": "Neuen Chat starten?",
   "The current chat stays in this workspace's history.": "Der aktuelle Chat bleibt im Verlauf dieses Arbeitsbereichs.",
@@ -2291,10 +2289,6 @@
   "Failed": "Fehlgeschlagen",
   "Thinking": "Denkt nach",
   "Thought": "Nachgedacht",
-  "{count} steps": {
-    "one": "{count} Schritt",
-    "other": "{count} Schritte"
-  },
   "Tokens: input {input}, output {output}": "Tokens: Eingabe {input}, Ausgabe {output}",
   "{input} in, {output} out": "{input} ein, {output} aus",
   "Allow": "Erlauben",
@@ -2377,7 +2371,6 @@
   "Lomi": "Lomi",
   "Skills": "Skills",
   "Type to filter · ↑↓ to move · Enter to insert": "Tippen zum Filtern · ↑↓ zum Bewegen · Enter zum Einfügen",
-  "Answer the agent's question below": "Beantworte die Frage des Agenten unten",
   "Select all that apply": "Alle zutreffenden auswählen",
   "Send ({shortcut})": "Senden ({shortcut})",
   "Stop ({shortcut})": "Stopp ({shortcut})",
@@ -2909,5 +2902,63 @@
     "other": "{count} Commits pushen"
   },
   "{path} will hold only this version. Edits you made in it while resolving the conflict are lost.": "{path} enthält danach nur diese Version. Änderungen, die du beim Lösen des Konflikts darin gemacht hast, gehen verloren.",
-  "Use this version": "Diese Version verwenden"
+  "Use this version": "Diese Version verwenden",
+  "Recent chats": "Letzte Chats",
+  "Search chats": "Chats suchen",
+  "No matching chats": "Keine passenden Chats",
+  "Today": "Heute",
+  "Yesterday": "Gestern",
+  "Last 7 days": "Letzte 7 Tage",
+  "Older": "Älter",
+  "Run this command?": "Diesen Befehl ausführen?",
+  "Edit this file?": "Diese Datei bearbeiten?",
+  "Allow this step?": "Diesen Schritt erlauben?",
+  "Waiting for your answer": "Warten auf deine Antwort",
+  "Thinking…": "Denkt nach…",
+  "Show less": "Weniger anzeigen",
+  "Show more": "Mehr anzeigen",
+  "Go to the latest message": "Zur neuesten Nachricht",
+  "Reading {target}": "Liest {target}",
+  "Read {target}": "{target} gelesen",
+  "Editing {target}": "Bearbeitet {target}",
+  "Edited {target}": "{target} bearbeitet",
+  "Searching for {target}": "Sucht nach {target}",
+  "Searched for {target}": "Nach {target} gesucht",
+  "Running {target}": "Führt {target} aus",
+  "Ran {target}": "{target} ausgeführt",
+  "Looking up {target}": "Ruft {target} ab",
+  "Looked up {target}": "{target} abgerufen",
+  "Subagent: {target}": "Subagent: {target}",
+  "Write a follow-up…": "Weitere Nachricht schreiben…",
+  "Ask {agent}": "Nachricht an {agent}",
+  "Ask {agent} · @ for files, / for commands": "Nachricht an {agent} · @ Dateien, / Befehle",
+  "Ask {agent} · / for commands": "Nachricht an {agent} · / Befehle",
+  "Read {count} files": {
+    "one": "{count} Datei gelesen",
+    "other": "{count} Dateien gelesen"
+  },
+  "Edited {count} files": {
+    "one": "{count} Datei bearbeitet",
+    "other": "{count} Dateien bearbeitet"
+  },
+  "Ran {count} commands": {
+    "one": "{count} Befehl ausgeführt",
+    "other": "{count} Befehle ausgeführt"
+  },
+  "Looked up {count} pages": {
+    "one": "{count} Seite abgerufen",
+    "other": "{count} Seiten abgerufen"
+  },
+  "Used {count} subagents": {
+    "one": "{count} Subagent verwendet",
+    "other": "{count} Subagenten verwendet"
+  },
+  "Used {count} tools": {
+    "one": "{count} Tool verwendet",
+    "other": "{count} Tools verwendet"
+  },
+  "Searched the project {count} times": {
+    "one": "Im Projekt gesucht",
+    "other": "{count}-mal im Projekt gesucht"
+  }
 }

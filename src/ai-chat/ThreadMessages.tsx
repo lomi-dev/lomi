@@ -18,12 +18,12 @@ import { emit } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { errorMessage } from "../api";
 import { useSystemClock } from "../system-time";
-import { useT } from "../i18n";
+import { msg, useT } from "../i18n";
 import { Modal } from "../ui";
 import {
+  ArrowDown,
   Check,
   ChevronRight,
-  Circle,
   CircleAlert,
   Copy,
   FileDiff,
@@ -31,6 +31,7 @@ import {
   Globe,
   Info,
   Layers,
+  Lightbulb,
   MessageSquare,
   Pencil,
   Puzzle,
@@ -38,9 +39,10 @@ import {
   Terminal,
   Undo2,
 } from "../icons";
+import ResourceIcon from "../ResourceIcon";
 import { MessageAttachments } from "./Attachments";
 import { useChatBackend } from "./chat-backend";
-import { highlightCode } from "./code-highlight";
+import { highlightCode, languageName } from "./code-highlight";
 import type { HighlightSpan } from "./code-highlight";
 import { splitBlocks } from "./markdown-blocks";
 import {
@@ -60,7 +62,9 @@ import {
   isPendingQuestion,
   interleave,
   lineDiff,
+  namesItself,
   relativeTitle,
+  stepCounts,
 } from "./activity";
 import type {
   Activity,
@@ -113,7 +117,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   return (
     <div className="thread-code">
       <div className="thread-code-header">
-        <span>{language ?? "text"}</span>
+        <span>{language ? languageName(language) : t("Text")}</span>
         <button
           type="button"
           className="thread-code-copy"
@@ -164,6 +168,11 @@ const components: Components = {
       <span>{children}</span>
     ),
   img: ({ alt }) => <span>{alt}</span>,
+  table: ({ children }) => (
+    <div className="thread-table">
+      <table>{children}</table>
+    </div>
+  ),
 };
 
 const Block = memo(function Block({ text }: { text: string }) {
@@ -194,7 +203,7 @@ const Markup = memo(function Markup({
 });
 
 const kindIcons: Record<ActivityKind, typeof Terminal> = {
-  reasoning: MessageSquare,
+  reasoning: Lightbulb,
   read: FileText,
   edit: Pencil,
   search: Search,
@@ -205,6 +214,108 @@ const kindIcons: Record<ActivityKind, typeof Terminal> = {
   question: MessageSquare,
   other: Puzzle,
 };
+
+/** Wording of a step: while it runs, and once it is done. */
+const stepText: Partial<Record<ActivityKind, [string, string]>> = {
+  read: [msg("Reading {target}"), msg("Read {target}")],
+  edit: [msg("Editing {target}"), msg("Edited {target}")],
+  search: [msg("Searching for {target}"), msg("Searched for {target}")],
+  execute: [msg("Running {target}"), msg("Ran {target}")],
+  fetch: [msg("Looking up {target}"), msg("Looked up {target}")],
+  agent: [msg("Subagent: {target}"), msg("Subagent: {target}")],
+};
+
+function StepLabel({ activity, cwd }: { activity: Activity; cwd: string }) {
+  const { t } = useT();
+  const running = activity.status === "running";
+  // Backends send English reasoning titles; the label is always localized.
+  if (activity.kind === "reasoning")
+    return running ? t("Thinking") : t("Thought");
+  const text = stepText[activity.kind]?.[running ? 0 : 1];
+  const target = (
+    <span
+      className="thread-step-target"
+      data-code={activity.kind === "execute" || undefined}
+    >
+      {relativeTitle(activity.title, cwd)}
+    </span>
+  );
+  if (!text || namesItself(activity.title)) return target;
+  // Split at the placeholder: every language keeps its own word order.
+  const [before, after] = t(text, { target: "\n" }).split("\n");
+  return (
+    <>
+      {before}
+      {target}
+      {after}
+    </>
+  );
+}
+
+const useStepDiff = ({ diff }: Activity) =>
+  useMemo(() => (diff ? lineDiff(diff.before, diff.after) : []), [diff]);
+
+function DiffCounts({ added, removed }: { added: number; removed: number }) {
+  return (
+    <>
+      {added > 0 && <span className="thread-turn-add">+{added}</span>}
+      {removed > 0 && (
+        <span className="thread-turn-del">
+          {"\u2212"}
+          {removed}
+        </span>
+      )}
+    </>
+  );
+}
+
+const StepDiffCounts = ({ activity }: { activity: Activity }) => {
+  const diff = useStepDiff(activity);
+  const added = diff.filter((line) => line.sign === "+").length;
+  return <DiffCounts added={added} removed={diff.length - added} />;
+};
+
+/** What a step did in full: its change, its command with the output, or its result. */
+function StepDetail({ activity }: { activity: Activity }) {
+  const { kind, title, detail } = activity;
+  const diff = useStepDiff(activity);
+  return (
+    <>
+      {diff.length > 0 && (
+        <div className="thread-diff">
+          <pre>
+            {diff.map((line, index) => (
+              <div
+                key={index}
+                className="thread-diff-line"
+                data-sign={line.sign}
+              >
+                <span className="thread-diff-sign">
+                  {line.sign === "-" ? "\u2212" : "+"}
+                </span>
+                <span>{line.text}</span>
+              </div>
+            ))}
+          </pre>
+        </div>
+      )}
+      {kind === "reasoning" && detail ? (
+        <div className="thread-prose thread-thought">
+          <Markup text={detail} />
+        </div>
+      ) : (
+        (detail || kind === "execute") && (
+          <pre className="thread-activity-detail">
+            {kind === "execute" && (
+              <span className="thread-command">{title}</span>
+            )}
+            {detail}
+          </pre>
+        )
+      )}
+    </>
+  );
+}
 
 interface ApprovalContext {
   respond: (requestId: string, decision: ApprovalDecision) => Promise<void>;
@@ -239,9 +350,6 @@ function ApprovalCard({ activity, cwd }: { activity: Activity; cwd: string }) {
   const allow = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLLIElement>(null);
   const Icon = kindIcons[activity.kind];
-  const diff = activity.diff
-    ? lineDiff(activity.diff.before, activity.diff.after)
-    : [];
   useEffect(() => {
     if (focusId !== approval.requestId) return;
     const active = document.activeElement;
@@ -268,60 +376,54 @@ function ApprovalCard({ activity, cwd }: { activity: Activity; cwd: string }) {
       role="group"
       aria-label={t("Permission request")}
     >
-      <div className="thread-approval-label">{t("Permission request")}</div>
-      <div className="thread-approval-head">
-        <Icon size={13} aria-hidden="true" />
-        <span className="thread-activity-title" title={activity.title}>
-          {relativeTitle(activity.title, cwd)}
-        </span>
-      </div>
-      {activity.diff && (
-        <div className="thread-diff">
-          <div className="thread-diff-path">{activity.diff.path}</div>
-          <pre>
-            {diff.map((line, index) => (
-              <div
-                key={index}
-                className="thread-diff-line"
-                data-sign={line.sign}
-              >
-                {line.sign === "-" ? "\u2212" : "+"} {line.text}
-              </div>
-            ))}
-          </pre>
+      {activity.kind !== "execute" && (
+        <div className="thread-approval-target" title={activity.title}>
+          <Icon size={15} aria-hidden="true" />
+          <span className="thread-step-target">
+            {relativeTitle(activity.title, cwd)}
+          </span>
+          <StepDiffCounts activity={activity} />
         </div>
       )}
-      {activity.detail && (
-        <pre className="thread-activity-detail">{activity.detail}</pre>
-      )}
-      <div className="thread-approval-actions">
-        <button
-          ref={allow}
-          type="button"
-          className="button button-primary"
-          disabled={busy}
-          onClick={() => answer("allow")}
-        >
-          {t("Allow")}
-        </button>
-        {approval.canRemember && (
+      <StepDetail activity={activity} />
+      <div className="thread-approval-bar">
+        <span className="thread-live" data-waiting="">
+          <span className="thread-live-dot" aria-hidden="true" />
+          {activity.kind === "execute"
+            ? t("Run this command?")
+            : activity.kind === "edit"
+              ? t("Edit this file?")
+              : t("Allow this step?")}
+        </span>
+        <div className="thread-approval-actions">
           <button
             type="button"
             className="button"
             disabled={busy}
-            onClick={() => answer("allow_session")}
+            onClick={() => answer("deny")}
           >
-            {t("Allow for this session")}
+            {t("Deny")}
           </button>
-        )}
-        <button
-          type="button"
-          className="button"
-          disabled={busy}
-          onClick={() => answer("deny")}
-        >
-          {t("Deny")}
-        </button>
+          {approval.canRemember && (
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => answer("allow_session")}
+            >
+              {t("Allow for this session")}
+            </button>
+          )}
+          <button
+            ref={allow}
+            type="button"
+            className="button button-primary"
+            disabled={busy}
+            onClick={() => answer("allow")}
+          >
+            {t("Allow")}
+          </button>
+        </div>
       </div>
       {error && (
         <div className="thread-notice" role="alert">
@@ -334,21 +436,6 @@ function ApprovalCard({ activity, cwd }: { activity: Activity; cwd: string }) {
 
 // Secret answers (passwords) are masked and never echoed back.
 const isSecret = (item: QuestionItem) => !!item.secret;
-
-/** Pending question: it is answered in the composer below. */
-function QuestionPending() {
-  const { t } = useT();
-  return (
-    <li className="thread-activity-item thread-info-item">
-      <div className="thread-info-row">
-        <MessageSquare size={13} aria-hidden="true" />
-        <span className="thread-question-asked">
-          {t("Answer the agent's question below")}
-        </span>
-      </div>
-    </li>
-  );
-}
 
 /** Answered, declined or expired question, one compact line per item. */
 function QuestionSummary({ activity }: { activity: Activity }) {
@@ -441,36 +528,16 @@ function ActivityRow({ activity, cwd }: { activity: Activity; cwd: string }) {
     return <ApprovalCard activity={activity} cwd={cwd} />;
   if (activity.kind === "notice") return <NoticeRow activity={activity} />;
   if (activity.question)
-    return isPendingQuestion(activity) ? (
-      <QuestionPending />
-    ) : (
+    // A pending one is asked in the composer; the live line points to it.
+    return isPendingQuestion(activity) ? null : (
       <QuestionSummary activity={activity} />
     );
   const Icon = kindIcons[activity.kind];
   const running = activity.status === "running";
-  const StatusIcon =
-    activity.status === "failed"
-      ? CircleAlert
-      : activity.status === "completed"
-        ? null
-        : Circle;
-  const status = running
-    ? t("Running")
-    : activity.status === "failed"
-      ? t("Failed")
-      : t("Completed");
-  // Backends send English reasoning titles; the label is always localized.
-  const reasoning = activity.kind === "reasoning";
-  const label = reasoning
-    ? running
-      ? t("Thinking")
-      : t("Thought")
-    : relativeTitle(activity.title, cwd);
-  const expandable = !!(activity.detail || activity.diff);
-  const diff =
-    open && activity.diff
-      ? lineDiff(activity.diff.before, activity.diff.after)
-      : [];
+  const failed = activity.status === "failed";
+  // The row cuts a long command short, so a command always opens.
+  const expandable =
+    !!(activity.detail || activity.diff) || activity.kind === "execute";
   const state = activity.approval?.state;
   const settled =
     state === "allowed"
@@ -482,20 +549,22 @@ function ActivityRow({ activity, cwd }: { activity: Activity; cwd: string }) {
           : null;
   const content = (
     <>
-      <Icon size={13} aria-hidden="true" />
+      <Icon size={14} aria-hidden="true" />
       <span
         className="thread-activity-title"
-        title={reasoning ? undefined : activity.title}
-      >
-        {label}
-      </span>
-      <span
-        className="thread-activity-status"
         data-running={running || undefined}
+        title={activity.kind === "reasoning" ? undefined : activity.title}
       >
-        {StatusIcon && <StatusIcon size={12} aria-hidden="true" />}
-        <span className="thread-visually-hidden">{status}</span>
+        <StepLabel activity={activity} cwd={cwd} />
       </span>
+      {activity.diff && <StepDiffCounts activity={activity} />}
+      {failed ? (
+        <span className="thread-step-failed">{t("Failed")}</span>
+      ) : (
+        <span className="thread-visually-hidden">
+          {running ? t("Running") : t("Completed")}
+        </span>
+      )}
       {settled && (
         <span className="thread-approval-state" data-state={settled.state}>
           {settled.label}
@@ -526,25 +595,7 @@ function ActivityRow({ activity, cwd }: { activity: Activity; cwd: string }) {
       )}
       {open && (
         <div className="thread-activity-panel">
-          {activity.diff && (
-            <div className="thread-diff">
-              <div className="thread-diff-path">{activity.diff.path}</div>
-              <pre>
-                {diff.map((line, index) => (
-                  <div
-                    key={index}
-                    className="thread-diff-line"
-                    data-sign={line.sign}
-                  >
-                    {line.sign === "-" ? "\u2212" : "+"} {line.text}
-                  </div>
-                ))}
-              </pre>
-            </div>
-          )}
-          {activity.detail && (
-            <pre className="thread-activity-detail">{activity.detail}</pre>
-          )}
+          <StepDetail activity={activity} />
         </div>
       )}
     </li>
@@ -558,9 +609,42 @@ function ActivityGroup({
   group: readonly Activity[];
   cwd: string;
 }) {
-  const { tp } = useT();
+  const { t, tp, locale } = useT();
   const [open, setOpen] = useState(false);
   const { collapsed, visible } = collapseGroup(group);
+  const summary = stepCounts(collapsed)
+    .map(({ kind, count }, index) => {
+      const text =
+        kind === "read"
+          ? tp(count, "Read {count} file", "Read {count} files")
+          : kind === "edit"
+            ? tp(count, "Edited {count} file", "Edited {count} files")
+            : kind === "execute"
+              ? tp(count, "Ran {count} command", "Ran {count} commands")
+              : kind === "search"
+                ? tp(
+                    count,
+                    "Searched the project",
+                    "Searched the project {count} times",
+                  )
+                : kind === "fetch"
+                  ? tp(
+                      count,
+                      "Looked up {count} page",
+                      "Looked up {count} pages",
+                    )
+                  : kind === "agent"
+                    ? tp(
+                        count,
+                        "Used {count} subagent",
+                        "Used {count} subagents",
+                      )
+                    : tp(count, "Used {count} tool", "Used {count} tools");
+      return index
+        ? text.charAt(0).toLocaleLowerCase(locale) + text.slice(1)
+        : text;
+    })
+    .join(", ");
   return (
     <ul className="thread-activity">
       {collapsed.length > 0 && (
@@ -571,14 +655,15 @@ function ActivityGroup({
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
+            <Check size={14} aria-hidden="true" />
+            <span className="thread-activity-title">
+              {summary || t("Thought")}
+            </span>
             <ChevronRight
               size={12}
               className="thread-activity-chevron"
               aria-hidden="true"
             />
-            <span className="thread-activity-title">
-              {tp(collapsed.length, "{count} step", "{count} steps")}
-            </span>
           </button>
           {open && (
             <ul className="thread-activity thread-activity-nested">
@@ -596,21 +681,50 @@ function ActivityGroup({
   );
 }
 
+/** Shows that the agent is at work, for how long, or that it waits for the user. */
+function LiveStatus({ item }: { item: ChatItemView }) {
+  const { t } = useT();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const approving = item.activity.some(isPending);
+  const waiting = approving
+    ? t("Waiting for your approval")
+    : item.activity.some(isPendingQuestion)
+      ? t("Waiting for your answer")
+      : null;
+  return (
+    // The approval card shows the same state itself.
+    <div
+      className={approving ? "thread-visually-hidden" : "thread-live"}
+      data-waiting={waiting ? "" : undefined}
+    >
+      <span className="thread-live-dot" aria-hidden="true" />
+      <span role="status">
+        {waiting ??
+          (item.text || item.activity.length ? t("Working…") : t("Thinking…"))}
+      </span>
+      {!waiting && (
+        <span className="thread-live-time" aria-hidden="true">
+          {formatCountdown(now - item.createdMs)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function UsageLine({ usage }: { usage: Usage }) {
   const { t, locale } = useT();
   const input = compactNumber(usage.inputTokens, locale);
   const output = compactNumber(usage.outputTokens, locale);
+  const label = t("Tokens: input {input}, output {output}", { input, output });
   return (
-    <p
-      className="thread-note thread-usage"
-      aria-label={t("Tokens: input {input}, output {output}", {
-        input,
-        output,
-      })}
-    >
+    <span className="thread-usage" aria-label={label} title={label}>
       {t("{input} in, {output} out", { input, output })}
       {usage.costUsd !== null && ` \u00b7 $${usage.costUsd.toFixed(4)}`}
-    </p>
+    </span>
   );
 }
 
@@ -674,10 +788,10 @@ function FileDiffView({
             <span className="thread-diff-num" aria-hidden="true">
               {row.newLine ?? ""}
             </span>
-            <span>
-              {row.kind === "add" ? "+" : row.kind === "del" ? "\u2212" : " "}
-              {row.text}
+            <span className="thread-diff-sign">
+              {row.kind === "add" ? "+" : row.kind === "del" ? "\u2212" : ""}
             </span>
+            <span>{row.text}</span>
           </div>
         ))}
       </pre>
@@ -696,7 +810,8 @@ function TurnChangesCard({
 }) {
   const { t, tp } = useT();
   const backend = useChatBackend();
-  const [open, setOpen] = useState(false);
+  // A long list stays folded so it does not push the conversation away.
+  const [open, setOpen] = useState(changes.files.length <= 5);
   const [shown, setShown] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -745,28 +860,20 @@ function TurnChangesCard({
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          <ChevronRight
-            size={14}
-            className="thread-turn-chevron"
-            aria-hidden="true"
-          />
           <FileDiff size={14} aria-hidden="true" />
-          <span>
+          <span className="thread-turn-title">
             {tp(
               changes.files.length,
               "{count} file changed",
               "{count} files changed",
             )}
           </span>
-          {additions > 0 && (
-            <span className="thread-turn-add">+{additions}</span>
-          )}
-          {deletions > 0 && (
-            <span className="thread-turn-del">
-              {"\u2212"}
-              {deletions}
-            </span>
-          )}
+          <DiffCounts added={additions} removed={deletions} />
+          <ChevronRight
+            size={12}
+            className="thread-turn-chevron"
+            aria-hidden="true"
+          />
         </button>
         {changes.undone || !remaining.length ? (
           <span className="thread-note">{t("Changes undone")}</span>
@@ -826,15 +933,13 @@ function TurnChangesCard({
                 disabled={busy}
                 onClick={() => setShown(shown === file.path ? null : file.path)}
               >
-                <span className="thread-turn-status" data-status={file.status}>
-                  {statusLetter[file.status]}
-                </span>
+                <ResourceIcon path={file.path} size={15} badge />
                 <span className="thread-turn-path" title={file.path}>
-                  <span className="thread-turn-dir">
-                    {file.path.slice(0, file.path.lastIndexOf("/") + 1)}
-                  </span>
                   <span className="thread-turn-name">
                     {file.path.slice(file.path.lastIndexOf("/") + 1)}
+                  </span>
+                  <span className="thread-turn-dir">
+                    {file.path.slice(0, file.path.lastIndexOf("/"))}
                   </span>
                 </span>
                 {isUndone(file) && (
@@ -843,18 +948,11 @@ function TurnChangesCard({
                 {file.binary ? (
                   <span className="thread-note">{t("binary")}</span>
                 ) : (
-                  <>
-                    {file.additions > 0 && (
-                      <span className="thread-turn-add">+{file.additions}</span>
-                    )}
-                    {file.deletions > 0 && (
-                      <span className="thread-turn-del">
-                        {"\u2212"}
-                        {file.deletions}
-                      </span>
-                    )}
-                  </>
+                  <DiffCounts added={file.additions} removed={file.deletions} />
                 )}
+                <span className="thread-turn-status" data-status={file.status}>
+                  {statusLetter[file.status]}
+                </span>
               </button>
               {shown === file.path && (
                 <FileDiffView
@@ -1189,14 +1287,43 @@ function EditFromHere({
   );
 }
 
-/** Send time and a copy button, revealed while the message is hovered. */
+/** A pasted log must not bury the conversation: long messages open on demand. */
+function UserText({ text }: { text: string }) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const long = text.length > 1200 || text.split("\n").length > 14;
+  return (
+    <div className="thread-bubble">
+      <div
+        className="thread-bubble-text"
+        data-clamped={(long && !open) || undefined}
+      >
+        {text}
+      </div>
+      {long && (
+        <button
+          type="button"
+          className="thread-link"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? t("Show less") : t("Show more")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Copy, send time and tokens; the last reply keeps them visible, others show them on hover. */
 function MessageMeta({
   createdMs,
   text,
+  usage,
   edit,
 }: {
   createdMs: number;
   text: string;
+  usage?: Usage | null;
   /** Extra actions, shown for user messages. */
   edit?: ReactNode;
 }) {
@@ -1211,20 +1338,6 @@ function MessageMeta({
   const date = new Date(createdMs);
   return (
     <div className="thread-msg-meta">
-      <time
-        dateTime={date.toISOString()}
-        title={date.toLocaleString(locale, {
-          dateStyle: "medium",
-          timeStyle: "short",
-          ...clock,
-        })}
-      >
-        {date.toLocaleTimeString(locale, {
-          hour: "numeric",
-          minute: "2-digit",
-          ...clock,
-        })}
-      </time>
       {text && (
         <button
           type="button"
@@ -1242,6 +1355,21 @@ function MessageMeta({
         </button>
       )}
       {edit}
+      <time
+        dateTime={date.toISOString()}
+        title={date.toLocaleString(locale, {
+          dateStyle: "medium",
+          timeStyle: "short",
+          ...clock,
+        })}
+      >
+        {date.toLocaleTimeString(locale, {
+          hour: "numeric",
+          minute: "2-digit",
+          ...clock,
+        })}
+      </time>
+      {usage && <UsageLine usage={usage} />}
     </div>
   );
 }
@@ -1277,7 +1405,7 @@ const Message = memo(function Message({
     return (
       <div className="thread-msg thread-msg-user">
         <MessageAttachments attachments={item.attachments} />
-        {item.text && <div className="thread-bubble">{item.text}</div>}
+        {item.text && <UserText text={item.text} />}
         <MessageMeta
           createdMs={item.createdMs}
           text={item.text}
@@ -1306,14 +1434,17 @@ const Message = memo(function Message({
           return (
             <ActivityGroup key={index} group={part.activities} cwd={cwd} />
           );
-        const last = index === parts.length - 1;
-        if (!part.text && !(last && item.streaming)) return null;
+        if (!part.text.trim()) return null;
         return (
           <div key={index} className="thread-prose">
-            <Markup text={part.text} streaming={item.streaming && last} />
+            <Markup
+              text={part.text}
+              streaming={item.streaming && index === parts.length - 1}
+            />
           </div>
         );
       })}
+      {item.streaming && <LiveStatus item={item} />}
       {item.stopped && <p className="thread-note">{t("Stopped.")}</p>}
       {item.error && (
         <ErrorNotice
@@ -1334,9 +1465,12 @@ const Message = memo(function Message({
           changes={item.changes}
         />
       )}
-      {!item.streaming && item.usage && <UsageLine usage={item.usage} />}
       {!item.streaming && (
-        <MessageMeta createdMs={item.createdMs} text={item.text} />
+        <MessageMeta
+          createdMs={item.createdMs}
+          text={item.text}
+          usage={item.usage}
+        />
       )}
     </div>
   );
@@ -1378,6 +1512,8 @@ export default function ThreadMessages({
   const lastTop = useRef(0);
   /** Scroll geometry captured before older messages are prepended. */
   const anchor = useRef<{ height: number; top: number } | null>(null);
+  /** Scrolled up far enough to offer the way back. */
+  const [away, setAway] = useState(false);
   const last = items.at(-1);
   const lastReply = items.filter((item) => item.role === "assistant").at(-1);
   const firstId = items[0]?.id;
@@ -1472,48 +1608,67 @@ export default function ThreadMessages({
     observer.observe(column.current);
     return () => observer.disconnect();
   }, []);
+  const waiting = !!last?.streaming && last.activity.some(isPending);
   return (
-    <div
-      ref={scroller}
-      className="thread-scroll"
-      onScroll={(event) => {
-        const el = event.currentTarget;
-        if (el.scrollHeight - el.scrollTop - el.clientHeight < 48)
-          pinned.current = true;
-        else if (el.scrollTop < lastTop.current) pinned.current = false;
-        lastTop.current = el.scrollTop;
-        if (hasMore && el.scrollTop < 80) loadEarlier();
-      }}
-    >
-      <div ref={column} className="thread-column">
-        {hasMore && (
-          <button
-            type="button"
-            className="button thread-earlier"
-            disabled={loadingEarlier}
-            onClick={loadEarlier}
-          >
-            {loadingEarlier ? t("Loading…") : t("Load earlier messages")}
-          </button>
-        )}
-        <Approvals.Provider value={approvals}>
-          {items.map((item, index) => (
-            <Message
-              key={item.id}
-              item={item}
-              threadId={threadId}
-              cwd={cwd}
-              provider={provider}
-              retryable={item.id === lastReply?.id}
-              userId={links[index].userId}
-              rewindFiles={links[index].files}
-              lock={lock}
-              onRewind={onRewind}
-              onResend={onResend}
-            />
-          ))}
-        </Approvals.Provider>
+    <div className="thread-view">
+      <div
+        ref={scroller}
+        className="thread-scroll"
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+          if (below < 48) pinned.current = true;
+          else if (el.scrollTop < lastTop.current) pinned.current = false;
+          lastTop.current = el.scrollTop;
+          setAway(!pinned.current && below > 160);
+          if (hasMore && el.scrollTop < 80) loadEarlier();
+        }}
+      >
+        <div ref={column} className="thread-column">
+          {hasMore && (
+            <button
+              type="button"
+              className="button thread-earlier"
+              disabled={loadingEarlier}
+              onClick={loadEarlier}
+            >
+              {loadingEarlier ? t("Loading…") : t("Load earlier messages")}
+            </button>
+          )}
+          <Approvals.Provider value={approvals}>
+            {items.map((item, index) => (
+              <Message
+                key={item.id}
+                item={item}
+                threadId={threadId}
+                cwd={cwd}
+                provider={provider}
+                retryable={item.id === lastReply?.id}
+                userId={links[index].userId}
+                rewindFiles={links[index].files}
+                lock={lock}
+                onRewind={onRewind}
+                onResend={onResend}
+              />
+            ))}
+          </Approvals.Provider>
+        </div>
       </div>
+      {away && (
+        <button
+          type="button"
+          className="thread-jump"
+          aria-label={waiting ? undefined : t("Go to the latest message")}
+          title={waiting ? undefined : t("Go to the latest message")}
+          onClick={() => {
+            const element = scroller.current;
+            if (element) element.scrollTop = element.scrollHeight;
+          }}
+        >
+          {waiting && t("Waiting for your approval")}
+          <ArrowDown size={15} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }

@@ -3,16 +3,19 @@ import test from "node:test";
 import {
   collapseGroup,
   compactNumber,
+  dayGroup,
   formatCountdown,
   hasPendingApproval,
   interleave,
   lineDiff,
-  mergeActivity,
-  mergedHasMore,
-  mergeMessages,
-  relativeTitle,
   liveText,
+  mergeActivity,
+  mergeMessages,
+  mergedHasMore,
+  namesItself,
+  relativeTitle,
   seedLive,
+  stepCounts,
   upsertActivity,
 } from "./activity.ts";
 import type { Activity, ThreadMessage } from "./types.ts";
@@ -90,7 +93,8 @@ test("lineDiff trims unchanged leading and trailing lines", () => {
 
 test("collapseGroup collapses only above the threshold", () => {
   const three = [act("1", 0), act("2", 0), act("3", 0)];
-  assert.equal(collapseGroup(three).collapsed.length, 0);
+  assert.equal(collapseGroup([three[0]]).collapsed.length, 0);
+  assert.equal(collapseGroup(three, 3).collapsed.length, 0);
   const many = [
     ...three,
     act("4", 0),
@@ -103,6 +107,48 @@ test("collapseGroup collapses only above the threshold", () => {
     visible.map((v) => v.id),
     ["5", "6"],
   );
+});
+
+test("stepCounts counts files once and leaves out reasoning", () => {
+  const step = (id: string, kind: Activity["kind"], title: string) => ({
+    ...act(id, 0),
+    kind,
+    title,
+  });
+  assert.deepEqual(
+    stepCounts([
+      step("1", "reasoning", "Thinking"),
+      step("2", "read", "/p/a.ts"),
+      step("3", "read", "/p/a.ts"),
+      step("4", "edit", "/p/a.ts, /p/b.ts"),
+      step("5", "execute", "bun test"),
+      step("6", "execute", "bun test"),
+    ]),
+    [
+      { kind: "read", count: 1 },
+      { kind: "edit", count: 2 },
+      { kind: "execute", count: 2 },
+    ],
+  );
+});
+
+test("namesItself detects titles that already say what happened", () => {
+  assert.ok(namesItself("Read a.txt"));
+  assert.ok(namesItself("Searching for foo"));
+  assert.ok(!namesItself("/p/read me.md"));
+  assert.ok(!namesItself("readme.md"));
+  assert.ok(!namesItself("src/a.ts"));
+});
+
+test("dayGroup follows calendar days, not 24-hour spans", () => {
+  const now = new Date(2026, 11, 30, 1, 0).getTime();
+  const at = (day: number, hour: number) =>
+    dayGroup(new Date(2026, 11, day, hour).getTime(), now);
+  assert.equal(at(30, 0), "today");
+  assert.equal(at(29, 23), "yesterday");
+  assert.equal(at(28, 23), "week");
+  assert.equal(at(23, 0), "week");
+  assert.equal(at(22, 23), "older");
 });
 
 test("relativeTitle and compactNumber", () => {

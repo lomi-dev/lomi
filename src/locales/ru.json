@@ -1423,7 +1423,6 @@
   "Loading files…": "Загрузка файлов…",
   "Stop": "Остановить",
   "Send": "Отправить",
-  "Chat history": "История чатов",
   "No chats in this workspace yet.": "В этой рабочей области пока нет чатов.",
   "CLI · ": "CLI · ",
   "Rename chat": "Переименовать чат",
@@ -1438,7 +1437,6 @@
   "The chat is still loading.": "Чат ещё загружается.",
   "Double-click to rename": "Дважды щёлкните, чтобы переименовать",
   "This thread was deleted.": "Этот диалог был удалён.",
-  "Pick a provider and model below, then write a message.": "Выберите ниже провайдера и модель, затем напишите сообщение.",
   "Drop files to attach": "Перетащите файлы, чтобы прикрепить",
   "Start a new chat?": "Начать новый чат?",
   "The current chat stays in this workspace's history.": "Текущий чат останется в истории этой рабочей области.",
@@ -2339,12 +2337,6 @@
   "Failed": "Не удалось",
   "Thinking": "Думает",
   "Thought": "Размышление",
-  "{count} steps": {
-    "one": "{count} шаг",
-    "few": "{count} шага",
-    "many": "{count} шагов",
-    "other": "{count} шага"
-  },
   "Tokens: input {input}, output {output}": "Токены: вход {input}, выход {output}",
   "{input} in, {output} out": "{input} вх., {output} вых.",
   "Allow": "Разрешить",
@@ -2435,7 +2427,6 @@
   "Lomi": "Lomi",
   "Skills": "Навыки",
   "Type to filter · ↑↓ to move · Enter to insert": "Введите для фильтра · ↑↓ для перемещения · Enter для вставки",
-  "Answer the agent's question below": "Ответьте ниже на вопрос агента",
   "Select all that apply": "Выберите все подходящие",
   "Send ({shortcut})": "Отправить ({shortcut})",
   "Stop ({shortcut})": "Остановить ({shortcut})",
@@ -2995,5 +2986,77 @@
     "other": "Push: {count} коммита"
   },
   "{path} will hold only this version. Edits you made in it while resolving the conflict are lost.": "В {path} останется только эта версия. Правки, внесённые в файл при разрешении конфликта, будут потеряны.",
-  "Use this version": "Использовать эту версию"
+  "Use this version": "Использовать эту версию",
+  "Recent chats": "Недавние чаты",
+  "Search chats": "Поиск чатов",
+  "No matching chats": "Подходящих чатов нет",
+  "Today": "Сегодня",
+  "Yesterday": "Вчера",
+  "Last 7 days": "Последние 7 дней",
+  "Older": "Ранее",
+  "Run this command?": "Выполнить эту команду?",
+  "Edit this file?": "Изменить этот файл?",
+  "Allow this step?": "Разрешить этот шаг?",
+  "Waiting for your answer": "Ожидание вашего ответа",
+  "Thinking…": "Думает…",
+  "Show less": "Свернуть",
+  "Show more": "Показать полностью",
+  "Go to the latest message": "К последнему сообщению",
+  "Reading {target}": "Читает {target}",
+  "Read {target}": "Прочитано: {target}",
+  "Editing {target}": "Изменяет {target}",
+  "Edited {target}": "Изменено: {target}",
+  "Searching for {target}": "Ищет {target}",
+  "Searched for {target}": "Поиск: {target}",
+  "Running {target}": "Выполняет {target}",
+  "Ran {target}": "Выполнено: {target}",
+  "Looking up {target}": "Открывает {target}",
+  "Looked up {target}": "Открыто: {target}",
+  "Subagent: {target}": "Субагент: {target}",
+  "Write a follow-up…": "Напишите ещё сообщение…",
+  "Ask {agent}": "Напишите {agent}",
+  "Ask {agent} · @ for files, / for commands": "Напишите {agent} · @ файлы, / команды",
+  "Ask {agent} · / for commands": "Напишите {agent} · / команды",
+  "Read {count} files": {
+    "one": "Прочитан {count} файл",
+    "few": "Прочитано {count} файла",
+    "many": "Прочитано {count} файлов",
+    "other": "Прочитано {count} файла"
+  },
+  "Edited {count} files": {
+    "one": "Изменён {count} файл",
+    "few": "Изменено {count} файла",
+    "many": "Изменено {count} файлов",
+    "other": "Изменено {count} файла"
+  },
+  "Ran {count} commands": {
+    "one": "Выполнена {count} команда",
+    "few": "Выполнено {count} команды",
+    "many": "Выполнено {count} команд",
+    "other": "Выполнено {count} команды"
+  },
+  "Looked up {count} pages": {
+    "one": "Открыта {count} страница",
+    "few": "Открыто {count} страницы",
+    "many": "Открыто {count} страниц",
+    "other": "Открыто {count} страницы"
+  },
+  "Used {count} subagents": {
+    "one": "Использован {count} субагент",
+    "few": "Использовано {count} субагента",
+    "many": "Использовано {count} субагентов",
+    "other": "Использовано {count} субагента"
+  },
+  "Used {count} tools": {
+    "one": "Использован {count} инструмент",
+    "few": "Использовано {count} инструмента",
+    "many": "Использовано {count} инструментов",
+    "other": "Использовано {count} инструмента"
+  },
+  "Searched the project {count} times": {
+    "one": "{count} поиск по проекту",
+    "few": "{count} поиска по проекту",
+    "many": "{count} поисков по проекту",
+    "other": "{count} поиска по проекту"
+  }
 }

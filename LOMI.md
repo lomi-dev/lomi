@@ -255,7 +255,8 @@ or acronym.
   Settings → Defaults sets the model, reasoning effort, fallback, permissions
   (read-only by default, edit, full access after confirmation) and workspace
   (project or a private empty folder) for new threads; each thread keeps the
-  values it was created with. The composer changes a CLI thread's model,
+  values it was created with. A new CLI chat shows its access in the composer
+  and sets it before the first send. The composer changes a CLI thread's model,
   effort and permissions between replies (full access after confirmation);
   the warm process restarts with the resumed session. Read-only threads also
   deny every write or command prompt inside Lomi, independently of the CLI.
@@ -337,7 +338,13 @@ or acronym.
   another CLI moves the thread to it: the engine clears the native session
   and the new agent receives the conversation so far as bounded text, as
   after a rewind. API and CLI chats never move to the other kind.
-- Chat history is scoped to the workspace: threads store `workspace_id` and
+- `src/ai-chat/ThreadMessages.tsx` names each step in words ("Read …",
+  "Ran …") and folds two or more finished ones into a summary
+  (`stepCounts` in `activity.ts`); failed steps and waiting approvals stay
+  visible. One live line under a running reply shows its state and time.
+- Chat history opens as a searchable popover (`ThreadHistory.tsx`), and a new
+  chat lists the most recent ones under the composer. It is scoped to the
+  workspace: threads store `workspace_id` and
   `ai_threads_list` returns that workspace's threads plus legacy threads
   without one. "New chat" asks for confirmation when the current chat has
   messages.
