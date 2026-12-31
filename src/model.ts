@@ -234,6 +234,11 @@ export type Tab =
   | AndroidTab
   | ThreadTab
   | PluginPanel;
+/** Tabs that can share a pane layout; diffs and commits keep their own tab. */
+export const isPanelTab = (
+  tab: Tab,
+): tab is Exclude<Tab, CommitTab | DiffTab> =>
+  tab.type !== "commit" && tab.type !== "diff";
 // Default titles are stored in English and translated only for display.
 export const tabTitle = (tab: Tab) => tab.customTitle ?? t(tab.title);
 export type TabDropSide = "left" | "right" | "top" | "bottom";
@@ -933,12 +938,7 @@ export function canMergeTabs(
   side: TabDropSide,
   size: LayoutSize,
 ): boolean {
-  if (
-    source.id === target.id ||
-    source.type === "commit" ||
-    source.type === "diff" ||
-    (target.type !== "terminal" && target.type !== "thread")
-  )
+  if (source.id === target.id || !isPanelTab(source) || !isPanelTab(target))
     return false;
   const first = minimumLayoutSize(
     target.type === "terminal" ? target.layout : target,
@@ -965,19 +965,20 @@ export function mergeTabs(
   const found = workspace.tabs.find((tab) => tab.id === targetId);
   if (
     !source ||
-    source.type === "commit" ||
-    source.type === "diff" ||
-    (found?.type !== "terminal" && found?.type !== "thread") ||
+    !found ||
+    !isPanelTab(source) ||
+    !isPanelTab(found) ||
     !canMergeTabs(source, found, side, size)
   )
     return workspace;
-  // A standalone thread becomes a layout container that keeps its pane id.
+  // A standalone panel moves into a new layout container. The container needs
+  // its own id: movePaneToTab rejects a tab that shares an id with its pane.
   const target: TerminalTab =
     found.type === "terminal"
       ? found
       : {
           type: "terminal",
-          id: found.id,
+          id: newId(),
           title: found.title,
           ...(found.customTitle !== undefined
             ? { customTitle: found.customTitle }
@@ -1013,7 +1014,7 @@ export function mergeTabs(
     tabs: workspace.tabs
       .filter((tab) => tab.id !== source.id)
       .map((tab) =>
-        tab.id === target.id
+        tab === found
           ? {
               ...target,
               layout,

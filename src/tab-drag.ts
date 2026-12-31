@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import { useEffect, useRef } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
-import { canMergeTabs, splitGeometry, tabTitle } from "./model";
+import { canMergeTabs, isPanelTab, splitGeometry, tabTitle } from "./model";
 import type { Tab, TabDropSide } from "./model";
 
 interface Props {
@@ -116,9 +116,8 @@ export function useTabDrag(props: Props) {
         !area ||
         !source ||
         !target ||
-        source.type === "commit" ||
-        source.type === "diff" ||
-        (target.type !== "terminal" && target.type !== "thread") ||
+        !isPanelTab(source) ||
+        !isPanelTab(target) ||
         source.id === target.id ||
         x < area.left ||
         x > area.right ||

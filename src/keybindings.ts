@@ -237,7 +237,7 @@ export const actions = [
   {
     id: "dockTab",
     label: msg("Dock current tab"),
-    description: msg("Dock this tab into another terminal tab."),
+    description: msg("Dock this tab into another tab."),
     group: msg("Workspace"),
     shortcut: null,
   },

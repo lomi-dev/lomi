@@ -1934,7 +1934,7 @@
   "Reset zoom": "Zoom zurücksetzen",
   "Restore the interface to its original size (100%).": "Die Oberfläche auf ihre ursprüngliche Größe (100 %) zurücksetzen.",
   "Choose another panel and a docking side in this tab.": "Einen anderen Bereich und eine Andockseite in diesem Tab wählen.",
-  "Dock this tab into another terminal tab.": "Diesen Tab in einen anderen Terminal-Tab andocken.",
+  "Dock this tab into another tab.": "Diesen Tab in einen anderen Tab andocken.",
   "Checking remote workspace support…": "Unterstützung für Remote-Arbeitsbereiche wird geprüft…",
   "The terminals do not fit in the available space.": "Die Terminals passen nicht in den verfügbaren Platz.",
   "The saved session is corrupt or unsupported. The original file was preserved.": "Die gespeicherte Sitzung ist beschädigt oder wird nicht unterstützt. Die Originaldatei blieb erhalten.",

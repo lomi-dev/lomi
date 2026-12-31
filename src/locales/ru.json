@@ -1980,7 +1980,7 @@
   "Reset zoom": "Сбросить масштаб",
   "Restore the interface to its original size (100%).": "Вернуть интерфейсу исходный размер (100%).",
   "Choose another panel and a docking side in this tab.": "Выбрать другую панель и сторону закрепления в этой вкладке.",
-  "Dock this tab into another terminal tab.": "Закрепить эту вкладку в другой вкладке терминала.",
+  "Dock this tab into another tab.": "Закрепить эту вкладку в другой вкладке.",
   "Checking remote workspace support…": "Проверка поддержки удалённых рабочих областей…",
   "The terminals do not fit in the available space.": "Терминалы не помещаются в доступное пространство.",
   "The saved session is corrupt or unsupported. The original file was preserved.": "Сохранённый сеанс повреждён или не поддерживается. Исходный файл сохранён.",

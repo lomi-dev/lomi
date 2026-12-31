@@ -120,6 +120,7 @@ import {
   addWorkspace,
   filesInTab,
   fileTabs,
+  isPanelTab,
   layoutPanes,
   updateFilePosition,
   updateFilePreviewView,
@@ -3118,10 +3119,9 @@ export default function Workbench() {
                 ? layoutPanes(tab.layout).find((p) => p.id !== tab.activePaneId)
                     ?.id
                 : undefined
-              : workspace.tabs.find(
-                  (t) => t.type === "terminal" && t.id !== tab.id,
-                )?.id;
-          if (!target || tab.type === "diff" || tab.type === "commit") {
+              : workspace.tabs.find((t) => isPanelTab(t) && t.id !== tab.id)
+                  ?.id;
+          if (!target || !isPanelTab(tab)) {
             setError(t("There is no compatible docking target."));
             break;
           }
@@ -5400,80 +5400,86 @@ export default function Workbench() {
                   onOpenCommit={(commit) => openHistoryCommit(commit, tab.root)}
                   onError={setError}
                 />
-              ) : tab.type === "android" ? (
-                <Suspense
-                  fallback={<div role="status">{t("Loading Android…")}</div>}
-                >
-                  <builtinViews.android
-                    key={tab.id}
-                    tab={tab}
-                    onClose={() => void closeTab(tab.id)}
-                  />
-                </Suspense>
-              ) : tab.type === "thread" ? (
-                // The merge target for tab drops; a chat tab splits into panels like terminals.
+              ) : tab.type !== "terminal" ? (
+                // The merge target for tab drops: any panel splits like terminals.
                 <div className="terminal-layout" ref={terminalLayout}>
-                  <Suspense
-                    fallback={<div role="status">{t("Loading chat…")}</div>}
-                  >
-                    <builtinViews.thread
+                  {tab.type === "android" ? (
+                    <Suspense
+                      fallback={
+                        <div role="status">{t("Loading Android…")}</div>
+                      }
+                    >
+                      <builtinViews.android
+                        key={tab.id}
+                        tab={tab}
+                        onClose={() => void closeTab(tab.id)}
+                      />
+                    </Suspense>
+                  ) : tab.type === "thread" ? (
+                    <Suspense
+                      fallback={<div role="status">{t("Loading chat…")}</div>}
+                    >
+                      <builtinViews.thread
+                        key={tab.id}
+                        tab={tab}
+                        projectPath={project.path}
+                        workspaceId={workspace.id}
+                        onFocus={() => {}}
+                        onClose={() => void closeTab(tab.id)}
+                        onChange={(change) => changeThread(tab.id, change)}
+                      />
+                    </Suspense>
+                  ) : tab.type === "browser" ? (
+                    <builtinViews.browser
                       key={tab.id}
                       tab={tab}
-                      projectPath={project.path}
-                      workspaceId={workspace.id}
+                      onClose={() => void closeTab(tab.id)}
+                    />
+                  ) : tab.type === "plugin" ? (
+                    <PluginPanel
+                      panel={tab}
+                      active
+                      setState={(value) =>
+                        change((state) =>
+                          updatePluginPanel(state, tab.id, value),
+                        )
+                      }
                       onFocus={() => {}}
                       onClose={() => void closeTab(tab.id)}
-                      onChange={(change) => changeThread(tab.id, change)}
                     />
-                  </Suspense>
+                  ) : (
+                    <Suspense
+                      fallback={
+                        <div className="empty-message" role="status">
+                          {t("Loading editor…")}
+                        </div>
+                      }
+                    >
+                      <builtinViews.file
+                        key={tab.id}
+                        tab={tab}
+                        onOpenFile={(root, relative) =>
+                          void openFile(relative, root)
+                        }
+                        onPreviewView={(view) =>
+                          change((state) =>
+                            updateFilePreviewView(state, tab.id, view),
+                          )
+                        }
+                        onPreviewResize={(ratio) =>
+                          change((state) =>
+                            updateFilePreviewRatio(state, tab.id, ratio),
+                          )
+                        }
+                        onPosition={(position) =>
+                          change((state) =>
+                            updateFilePosition(state, tab.id, position),
+                          )
+                        }
+                      />
+                    </Suspense>
+                  )}
                 </div>
-              ) : tab.type === "browser" ? (
-                <builtinViews.browser
-                  key={tab.id}
-                  tab={tab}
-                  onClose={() => void closeTab(tab.id)}
-                />
-              ) : tab.type === "plugin" ? (
-                <PluginPanel
-                  panel={tab}
-                  active
-                  setState={(value) =>
-                    change((state) => updatePluginPanel(state, tab.id, value))
-                  }
-                  onFocus={() => {}}
-                  onClose={() => void closeTab(tab.id)}
-                />
-              ) : tab.type === "file" ? (
-                <Suspense
-                  fallback={
-                    <div className="empty-message" role="status">
-                      {t("Loading editor…")}
-                    </div>
-                  }
-                >
-                  <builtinViews.file
-                    key={tab.id}
-                    tab={tab}
-                    onOpenFile={(root, relative) =>
-                      void openFile(relative, root)
-                    }
-                    onPreviewView={(view) =>
-                      change((state) =>
-                        updateFilePreviewView(state, tab.id, view),
-                      )
-                    }
-                    onPreviewResize={(ratio) =>
-                      change((state) =>
-                        updateFilePreviewRatio(state, tab.id, ratio),
-                      )
-                    }
-                    onPosition={(position) =>
-                      change((state) =>
-                        updateFilePosition(state, tab.id, position),
-                      )
-                    }
-                  />
-                </Suspense>
               ) : (
                 <div className="terminal-layout" ref={terminalLayout}>
                   <SplitView
@@ -6047,9 +6053,7 @@ export default function Workbench() {
                       options={
                         docking.mode === "dockTab"
                           ? workspace.tabs
-                              .filter(
-                                (t) => t.type === "terminal" && t.id !== tab.id,
-                              )
+                              .filter((t) => isPanelTab(t) && t.id !== tab.id)
                               .map((t) => ({ value: t.id, label: tabTitle(t) }))
                           : tab.type === "terminal"
                             ? layoutPanes(tab.layout)

@@ -99,7 +99,8 @@ or acronym.
   paths and positions, read-only file diffs with a repository path and staged/working
   comparison, browsers with an HTTP(S) URL, Android phones with a device UUID, or commit views with a repository
   path and full commit hash.
-  Dragging terminal, browser, or file tabs into a terminal layout preserves pane IDs,
+  Any tab except a diff or commit accepts dropped tabs; a standalone panel then
+  moves into a new layout container with its own ID. Dragging tabs into a layout preserves pane IDs,
   editor buffers, and running PTYs; moved terminal panes may override the tab's default shell profile, including after restoration.
   Ctrl/Alt-dragging a pane heading onto another workspace tab moves that pane;
   tab edges, gaps, and the new-tab button extract it into a separate tab. Publish

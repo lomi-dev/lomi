@@ -1957,7 +1957,7 @@
   "Reset zoom": "Restablecer zoom",
   "Restore the interface to its original size (100%).": "Restaura la interfaz a su tamaño original (100 %).",
   "Choose another panel and a docking side in this tab.": "Elige otro panel y un lado de acoplamiento en esta pestaña.",
-  "Dock this tab into another terminal tab.": "Acopla esta pestaña a otra pestaña de terminal.",
+  "Dock this tab into another tab.": "Acopla esta pestaña a otra pestaña.",
   "Checking remote workspace support…": "Comprobando la compatibilidad con espacios de trabajo remotos…",
   "The terminals do not fit in the available space.": "Los terminales no caben en el espacio disponible.",
   "The saved session is corrupt or unsupported. The original file was preserved.": "La sesión guardada está dañada o no es compatible. Se conservó el archivo original.",
